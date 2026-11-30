@@ -823,6 +823,38 @@ public static class ComponentModel
                 if (type.Solids.Count == 0 && type.Mesh is null) Add(-halfW, halfW, -halfD, halfD, 0, h);
                 break;
 
+            case ComponentForm.Checkout:
+            {
+                // Its desk, the conveyor along the customer's side - its front - and the till's screen at the cashier's end, standing over the desk.
+                var desk = Math.Min(900, h);
+                Add(-halfW, halfW, -halfD, halfD, 0, desk - 30);
+                Add(-halfW, halfW * 0.35, 0, halfD, desk - 30, desk, PartFinish.Dark);
+                Add(-halfW, halfW * 0.35, -halfD, 0, desk - 30, desk);
+                Add(halfW * 0.35, halfW, -halfD, halfD, desk - 30, desk);
+                if (h > desk + 50) Add(halfW * 0.55, halfW * 0.85, -halfD * 0.6, -halfD * 0.2, desk, h, PartFinish.Dark);
+                break;
+            }
+
+            case ComponentForm.ClothesRail:
+            {
+                // Two uprights on their feet, the rail between their tops, and the clothes hung from it.
+                var post = Math.Min(30, w * 0.05);
+                Add(-halfW, -halfW + post, -post / 2, post / 2, 0, h, PartFinish.Metal);
+                Add(halfW - post, halfW, -post / 2, post / 2, 0, h, PartFinish.Metal);
+                Add(-halfW, -halfW + post, -halfD, halfD, 0, 25, PartFinish.Metal);
+                Add(halfW - post, halfW, -halfD, halfD, 0, 25, PartFinish.Metal);
+                Add(-halfW, halfW, -12, 12, h - 30, h, PartFinish.Metal);
+                if (h > 600) Add(-halfW + post + 30, halfW - post - 30, -halfD * 0.8, halfD * 0.8, h * 0.35, h - 80);
+                break;
+            }
+
+            case ComponentForm.CashMachine:
+                // Its body, the hood over its screen and the keypad shelf on its face.
+                Add(-halfW, halfW, -halfD, halfD - 60, 0, h);
+                Add(-halfW * 0.8, halfW * 0.8, halfD - 60, halfD, h * 0.58, h * 0.8, PartFinish.Dark);
+                Add(-halfW * 0.5, halfW * 0.5, halfD - 60, halfD, h * 0.46, h * 0.53, PartFinish.Dark);
+                break;
+
             case ComponentForm.Shelving:
             {
                 var upright = Math.Min(40, w * 0.06);
@@ -1284,6 +1316,12 @@ public static class ComponentModel
                 Add(halfW * 0.05, halfW * 0.7, halfD - 2, halfD, h * 0.42, h * 0.58, PartFinish.White);
                 break;
 
+            case ComponentForm.DoorEntryPanel or ComponentForm.DoorEntryHandset or ComponentForm.FusedSpur:
+                // Its plate on the wall, and the buttons, screen or switch on its face.
+                Add(-halfW, halfW, -halfD, halfD - 4, 0, h);
+                Add(-halfW * 0.6, halfW * 0.6, halfD - 4, halfD, h * 0.45, h * 0.85, type.Form == ComponentForm.FusedSpur ? PartFinish.White : PartFinish.Dark);
+                break;
+
             case ComponentForm.FireAlarmCallPoint or ComponentForm.DoorRelease:
                 // Its red box on the wall - a door release's green - and the white element pressed to raise the alarm or let the lock go.
                 Add(-halfW, halfW, -halfD, halfD - 4, 0, h);
@@ -1677,6 +1715,22 @@ public static class ComponentModel
                 Inside(-halfW, halfW, -halfD, -halfD + Math.Min(40, d * 0.3));
                 break;
 
+            case ComponentForm.Checkout:
+                // Its conveyor along the customer's side, and the till.
+                Inside(-halfW, halfW * 0.35, 0, halfD);
+                Inside(halfW * 0.55, halfW * 0.85, -halfD * 0.6, -halfD * 0.2);
+                break;
+
+            case ComponentForm.ClothesRail:
+                // Its rail between its uprights.
+                shapes.Add(frame.Line(-halfW, 0, halfW, 0));
+                break;
+
+            case ComponentForm.CashMachine:
+                // Its face.
+                Inside(-halfW * 0.8, halfW * 0.8, halfD - 60, halfD);
+                break;
+
             case ComponentForm.Basin:
                 Inside(-halfW * 0.7, halfW * 0.7, -halfD * 0.55, halfD * 0.7);
                 break;
@@ -1736,7 +1790,8 @@ public static class ComponentModel
                 shapes.Add(frame.Ellipse(-halfW * 0.6, halfW * 0.6, -halfD * 0.6, halfD * 0.6, 16));
                 break;
 
-            case ComponentForm.FireAlarmCallPoint or ComponentForm.FireAlarmSounder or ComponentForm.VisualAlarm or ComponentForm.FireAlarmPanel or ComponentForm.DoorRelease:
+            case ComponentForm.FireAlarmCallPoint or ComponentForm.FireAlarmSounder or ComponentForm.VisualAlarm or ComponentForm.FireAlarmPanel or ComponentForm.DoorRelease
+                or ComponentForm.DoorEntryPanel or ComponentForm.DoorEntryHandset or ComponentForm.FusedSpur:
                 // Its face on the wall, lettered.
                 Inside(-halfW, halfW, halfD - Math.Min(15, d * 0.3), halfD);
                 break;
@@ -2271,6 +2326,10 @@ public static class ComponentModel
         ComponentForm.FireHydrant => "FH",
         ComponentForm.FireAlarmCallPoint => "CP",
         ComponentForm.DoorRelease => "DR",
+        ComponentForm.DoorEntryPanel => "DE",
+        ComponentForm.CashMachine => "ATM",
+        ComponentForm.DoorEntryHandset => "EP",
+        ComponentForm.FusedSpur => "FS",
         ComponentForm.FireAlarmSounder => "SO",
         ComponentForm.VisualAlarm => "VAD",
         ComponentForm.SmokeDetector => "SD",
@@ -2290,7 +2349,8 @@ public static class ComponentModel
             or ComponentForm.StopValve or ComponentForm.GasMeter or ComponentForm.Sprinkler or ComponentForm.SprinklerValve
             or ComponentForm.FireMainInlet or ComponentForm.FireMainOutlet or ComponentForm.EmergencyLight or ComponentForm.ExitSign
             or ComponentForm.FireAlarmCallPoint or ComponentForm.FireAlarmSounder or ComponentForm.VisualAlarm or ComponentForm.SmokeDetector
-            or ComponentForm.HeatDetector or ComponentForm.FireAlarmPanel or ComponentForm.DoorRelease);
+            or ComponentForm.HeatDetector or ComponentForm.FireAlarmPanel or ComponentForm.DoorRelease
+            or ComponentForm.DoorEntryPanel or ComponentForm.DoorEntryHandset or ComponentForm.FusedSpur);
 
     /// <summary>How far a gas fire stands out from the wall behind its hearth, mm.</summary>
     public static double FireDepth(ComponentType type) => Math.Min(150, type.Depth * 0.5);

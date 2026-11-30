@@ -3119,7 +3119,7 @@ public partial class MainWindow : Window
         if (targets.All(target => target.TypeId == type.Id)) return;
 
         // A stair hung by its head from a terrace or a balcony stays hung there, laid out back from it in its new type.
-        _history.Execute(new StairRelaidCommand(_document, targets.OfType<Stair>(), new SetElementsTypeCommand(targets, type)));
+        _history.Execute(new StairRelaidCommand(_document, targets.OfType<Stair>(), new SetElementsTypeCommand(targets, type, _document)));
         AfterHistoryChange();
         StatusHint.Text = targets.Count == 1 ? $"Now {type.Name}." : $"{targets.Count} now {type.Name}.";
     }
@@ -4280,6 +4280,12 @@ public partial class MainWindow : Window
     private static readonly ParameterDefinition PreviousUseParameter = new("Previous Use", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition Regulation6Parameter = new("Requirements (Regulation 6)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition PhasedEvacuationParameter = new("Phased Evacuation (AD B Vol 2)", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Graphics);
+
+    /// <summary>A wheelchair user dwelling wheelchair accessible, M4(3)(2)(b) - else adaptable, (a) (Approved Document M 3.33, 3.34, 3.42, 3.43).</summary>
+    private static readonly ParameterDefinition WheelchairAccessibleParameter = new("Wheelchair Accessible (M4(3)(2)(b))", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Graphics);
+
+    /// <summary>The people working in a building other than a home at one time, for the Workplace Regulations' toilets and washbasins; 0 to count desks.</summary>
+    private static readonly ParameterDefinition PeopleAtWorkParameter = new("People at Work (Workplace Regulations, 0 = one a desk)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition ReduceImposedParameter = new("Imposed Loads Reduced by Area", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Graphics);
 
     /// <summary>Whether planning makes Approved Document G's optional requirement a condition: 110 litres a person a day, not 125.</summary>
@@ -4384,7 +4390,8 @@ public partial class MainWindow : Window
     private static readonly HashSet<ParameterDefinition> EnglishOnlyParameters = new()
     {
         SnowZoneParameter,
-        WaterOptionalParameter, ClayShrinkageParameter, HeatingLocationParameter, DwellingSizeParameter
+        WaterOptionalParameter, ClayShrinkageParameter, HeatingLocationParameter, DwellingSizeParameter,
+        WheelchairAccessibleParameter, PeopleAtWorkParameter
     };
 
     private IReadOnlyList<ParameterValue> PlanViewParameters(string levelName)
@@ -4467,6 +4474,17 @@ public partial class MainWindow : Window
                 _document.ProjectInformation.PhasedEvacuation = phased;
                 Plan.RefreshModel();
                 if (Plan.ShowClearances) ShowClearances(true);
+            }),
+            ParameterValue.Bind(WheelchairAccessibleParameter, () => _document.ProjectInformation.WheelchairAccessible, accessible =>
+            {
+                _document.ProjectInformation.WheelchairAccessible = accessible;
+                Plan.RefreshModel();
+                if (Plan.ShowClearances) ShowClearances(true);
+            }),
+            ParameterValue.Bind(PeopleAtWorkParameter, () => (double)_document.ProjectInformation.PeopleAtWork, people =>
+            {
+                _document.ProjectInformation.PeopleAtWork = (int)Math.Clamp(Math.Round(people), 0, 99999);
+                Plan.RefreshModel();
             }),
             ParameterValue.Bind(WaterOptionalParameter, () => _document.ProjectInformation.WaterOptionalRequirement, optional =>
             {

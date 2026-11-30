@@ -28,8 +28,9 @@ public sealed class NewProjectSteps : Grid
     /// </summary>
     public static readonly string[] BuildingTypes =
     {
-        "Detached house", "Semi-detached house", "Terraced house", "Bungalow", "Townhouse", "Duplex", "Flat", "Apartments", "Extension", "Office", "Shop", "Restaurant", "Hotel", "Hostel",
-        "Care home", "Hospital", "School", "Library", "Theatre", "Sports centre", "Factory", "Warehouse", "Other"
+        "Detached house", "Semi-detached house", "Terraced house", "Bungalow", "Townhouse", "Duplex", "Flat", "Apartments", "Extension", "Office", "Bank", "Shop", "Supermarket",
+        "Shopping centre", "Restaurant", "Cafe", "Hotel", "Hostel", "Care home", "Hospital", "School", "Library", "Theatre", "Cinema", "Sports centre", "Gym", "Place of worship",
+        "Factory", "Warehouse", "Other"
     };
 
     private ProjectTemplate _template = ProjectTemplate.EnglandHouse;

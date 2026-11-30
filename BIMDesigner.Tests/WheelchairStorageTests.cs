@@ -63,13 +63,14 @@ public class WheelchairStorageTests
 
         // None on the entrance storey: said of the front door (3.25a).
         var (document, front, ground) = House();
-        var said = Assert.Single(Visitable.Problems(document));
+        // Round 167 asks the living room's entry phone too (3.44i): only 3.25's is looked at here.
+        var said = Assert.Single(Visitable.Problems(document), problem => problem.Said.Contains("3.25"));
         Assert.Same(front, said.Element);
         Assert.Contains("M4(3) 3.25a", said.Said);
 
         // Put down: none said - and under M4(2), none asked at all.
         Put(document, ground);
-        Assert.Empty(Visitable.Problems(document));
+        Assert.DoesNotContain(Visitable.Problems(document), problem => problem.Said.Contains("3.25"));
         document.All<Component>().ToList().ForEach(piece => document.Remove(piece));
         document.ProjectInformation.ClearanceStandard = ClearanceStandard.ApprovedDocumentM;
         Assert.DoesNotContain(Visitable.Problems(document), problem => problem.Said.Contains("3.25"));

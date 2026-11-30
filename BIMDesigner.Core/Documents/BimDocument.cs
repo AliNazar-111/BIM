@@ -46,6 +46,19 @@ public sealed class ProjectInformation
     public bool PhasedEvacuation { get; set; }
 
     /// <summary>
+    /// Whether a wheelchair user dwelling is wheelchair accessible - M4(3)(2)(b), fitted out for a wheelchair user from the start, where the
+    /// local planning authority allocates or nominates who lives there - rather than wheelchair adaptable, M4(3)(2)(a), easily made so
+    /// (Approved Document M 0.5, 3.33, 3.34, 3.42, 3.43; round 168). Read only under M4(3).
+    /// </summary>
+    public bool WheelchairAccessible { get; set; }
+
+    /// <summary>
+    /// How many people work in a building other than a home at any one time - a restaurant's, a shop's or a gym's staff, its customers not
+    /// counted - for the toilets and washbasins the Workplace Regulations ask (L24 Table 1); 0 to count one for each desk (round 170).
+    /// </summary>
+    public int PeopleAtWork { get; set; }
+
+    /// <summary>
     /// Whether members are checked for imposed loads reduced by the area each carries and the floors over it: BS EN 1991-1-1 6.3.1.2(10) and (11) with the UK National Annex, or ASCE 7-16 4.7.
     /// Reducing them is allowed, not asked; off, they are taken whole.
     /// </summary>
@@ -2691,6 +2704,53 @@ public sealed class BimDocument
             {
                 TypeMark = "FA5", Colour = new ColourRgb(0xD0, 0x22, 0x1C), Cost = 45m, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1355,
                 Description = "A manual call point, direct operation, to BS EN 54-11 Type A: pressed to raise the alarm (Approved Document B Volume 2 1.10)"
+            },
+            // A shop's and a shopping centre's fittings (round 171): shelving to stand in the aisles and against the walls, a checkout, a clothes
+            // rail, a display table and a cash machine.
+            new ComponentType("Shelving - Gondola 1250 x 900, 1800 High", BuiltInCategory.Furniture, ComponentForm.Shelving, 1250, 900, 1800)
+            {
+                TypeMark = "SH1", Colour = new ColourRgb(0xD8, 0xDA, 0xDC), Cost = 320m,
+                Description = "A double-sided gondola shelving bay standing in a shop's aisles, 1800 high"
+            },
+            new ComponentType("Shelving - Wall Bay 1000 x 500, 2100 High", BuiltInCategory.Furniture, ComponentForm.Shelving, 1000, 500, 2100)
+            {
+                TypeMark = "SH2", Colour = new ColourRgb(0xD8, 0xDA, 0xDC), Cost = 240m, AgainstWall = true,
+                Description = "A wall shelving bay in a shop, its back to the wall, 2100 high"
+            },
+            new ComponentType("Checkout - 1800 x 900", BuiltInCategory.Furniture, ComponentForm.Checkout, 1800, 900, 1250)
+            {
+                TypeMark = "CO1", Colour = new ColourRgb(0x9A, 0xA2, 0xAA), Cost = 2800m,
+                Description = "A shop's checkout: a desk 900 high, a conveyor along its customer's side and the till's screen at the cashier's end"
+            },
+            new ComponentType("Clothes Rail - 1500 x 500", BuiltInCategory.Furniture, ComponentForm.ClothesRail, 1500, 500, 1600)
+            {
+                TypeMark = "CR1", Colour = new ColourRgb(0x6E, 0x74, 0x7A), Cost = 140m,
+                Description = "A shop's clothes rail on two uprights, 1600 high, the clothes hung along it"
+            },
+            new ComponentType("Table - Display 1500 x 900", BuiltInCategory.Furniture, ComponentForm.Table, 1500, 900, 750)
+            {
+                TypeMark = "DT1", Colour = new ColourRgb(0xC9, 0xB0, 0x8E), Cost = 380m,
+                Description = "A shop's display table, its goods laid out on it"
+            },
+            new ComponentType("Cash Machine - Through Wall", BuiltInCategory.SpecialtyEquipment, ComponentForm.CashMachine, 600, 750, 1700)
+            {
+                TypeMark = "ATM1", Colour = new ColourRgb(0x5A, 0x5E, 0x63), Cost = 18000m, AgainstWall = true,
+                Description = "A cash machine through a bank's, a shop's or a shopping centre's wall, its screen and keypad on its face"
+            },
+            new ComponentType("Door Entry Panel - Audio and Video", BuiltInCategory.ElectricalFixtures, ComponentForm.DoorEntryPanel, 130, 35, 280)
+            {
+                TypeMark = "DE1", Colour = new ColourRgb(0x5A, 0x5E, 0x63), Cost = 420m, Placement = ComponentPlacement.FaceBased, DefaultElevation = 810,
+                Description = "A door entry panel on the wall outside an entrance, its controls with their middle 950 above the ground and 300 from a projecting corner (Approved Document M 2.14k, 3.14n, 3.22k)"
+            },
+            new ComponentType("Door Entry Handset - Video", BuiltInCategory.ElectricalFixtures, ComponentForm.DoorEntryHandset, 120, 30, 200)
+            {
+                TypeMark = "DE2", Colour = white, Cost = 160m, Placement = ComponentPlacement.FaceBased, DefaultElevation = 850,
+                Description = "An entry phone inside a dwelling, answering the door entry panel and letting the door go, its middle 950 above the floor (Approved Document M 1.18a, 3.44b)"
+            },
+            new ComponentType("Fused Spur - Switched 13 A, Door Opener", BuiltInCategory.ElectricalFixtures, ComponentForm.FusedSpur, 86, 30, 86)
+            {
+                TypeMark = "E14", Colour = white, Cost = 22m, Placement = ComponentPlacement.FaceBased, DefaultElevation = 2150,
+                Description = "A switched fused connection unit over a door's hinge side, for a powered door opener to be fitted (Approved Document M 3.22l)"
             },
             new ComponentType("Emergency Door Release - Green, BS 7273-4 Type A", BuiltInCategory.FireAlarmDevices, ComponentForm.DoorRelease, 90, 60, 90)
             {

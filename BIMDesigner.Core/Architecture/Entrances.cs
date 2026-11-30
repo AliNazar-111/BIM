@@ -36,12 +36,16 @@ namespace BIMDesigner.Core.Architecture;
 /// M4(3) a flat's entrance on a storey other than the communal entrance's with a lift stopping there - the approach step-free whatever storey
 /// the dwelling is on (2.6, 3.7); M4(1) lets a stair do (1.10). The common stair is a general access stair already (round 150; 1.12, 2.17, 3.17).
 ///
-/// Not done: door entry controls (2.14k, 3.14n, 3.22k) and the fused spur for a door opener (3.22l), there being no such fittings; opening
-/// forces and power assisted opening (3.14l); a lift's load, controls, signals and dwell time (1.11b, e to k, 2.16e, f, 3.16e, f); lobbies
+/// Round 166: door entry controls, where there are any - a Door Entry Panel within 2 m of the principal communal entrance under M4(2) and
+/// M4(3), or of a wheelchair user's principal private entrance - with their middle 900 to 1000 above the finished ground and 300 from a
+/// projecting corner (2.14k, 3.14n, 3.22k); inside a home an entry phone where switches go (1.18a, 2.30b, 3.44b, Services); and a wheelchair
+/// user's principal private entrance with a fused spur by its hinge side, within 1 m of that jamb and nearer it than the other, for a powered
+/// door opener (3.22l).
+///
+/// Not done: opening forces and power assisted opening (3.14l); a lift's load, controls, signals and dwell time (1.11b, e to k, 2.16e, f, 3.16e, f); lobbies
 /// further in than the entrance; a flat with its own door out, and a flat off an open access deck, whose landing, cover and light are not
-/// asked; the ground surface (1.9c, 2.14j, 3.14m); parking and drop-off (2.12, 2.13, 3.12, 3.13); the approach route's widths inside the
-/// common parts (2.9c, 3.9b); the approach to communal facilities (2.4, 3.4); a flat's own WC and doors on its entrance storey under M4(1)
-/// (1.15 to 1.17), which Visitable gives a house alone.
+/// asked; the ground surface (1.9c, 2.14j, 3.14m); drop-off points (2.13, 3.13) - a block's parking is Outside's (round 165); the approach to communal facilities
+/// (2.4, 3.4). The common corridors' widths (2.9c, 3.9b) and each flat's own entrance storey are Visitable's (round 164).
 /// </summary>
 public static class Entrances
 {
@@ -140,7 +144,7 @@ public static class Entrances
     public static bool PrivateEntrance(BimDocument document, Door door)
     {
         if (!Block(document)) return House(document) && door == Visitable.Entrance(document);
-        return OntoCommon(document, door) && DwellingSide(document, door) is { } room && Principal(document).TryGetValue(Dwellings.Of(room), out var principal) && principal == door;
+        return OntoCommon(document, door) && DwellingSide(document, door) is { } room && Principals(document).TryGetValue(Dwellings.Of(room), out var principal) && principal == door;
     }
 
     /// <summary>Whether a door is between a room named into a dwelling and the common parts.</summary>
@@ -153,7 +157,7 @@ public static class Entrances
     }
 
     /// <summary>In a block, each flat's principal private entrance, by its name: of its doors onto the common parts, the lowest, the widest, the first drawn.</summary>
-    private static IReadOnlyDictionary<string, Door> Principal(BimDocument document) => Kept<IReadOnlyDictionary<string, Door>>(document, "principal", () =>
+    public static IReadOnlyDictionary<string, Door> Principals(BimDocument document) => Kept<IReadOnlyDictionary<string, Door>>(document, "principal", () =>
         document.All<Door>()
             .Select((door, order) => (Door: door, Order: order))
             .Where(entry => document.FindType<DoorType>(entry.Door.TypeId) is { CurtainPanel: false } && OntoCommon(document, entry.Door))
@@ -192,7 +196,7 @@ public static class Entrances
         if (!Block(document) || document.Find<Wall>(door.HostWallId) is not { } wall) return false;
         var (swing, other) = Doors.RoomsBeside(document, door);
         return new[] { swing, other }.Any(room => room is not null && Dwellings.Of(room) is { Length: > 0 } name
-                                                   && Principal(document).TryGetValue(name, out var principal)
+                                                   && Principals(document).TryGetValue(name, out var principal)
                                                    && document.Find<Wall>(principal.HostWallId)?.LevelId == wall.LevelId);
     }
 
@@ -278,6 +282,11 @@ public static class Entrances
             problems.Add(($"its reveal on the side it opens to is {deep:0} deep, its frame set in the middle of the wall.",
                 $"Approved Document M ({reveal}) asks the reveal on the leading side of {what} - usually the inside - 200 deep at most, from the door's face closed to the wall's face."));
 
+        // A wheelchair user's own entrance: a fused spur by its hinge side, for a powered door opener (3.22l, round 166).
+        if (role == Role.PrivateEntrance && standard == ClearanceStandard.ApprovedDocumentM3 && !Spurred(document, door, type))
+            problems.Add(("no fused spur by its hinge side.",
+                $"Approved Document M (M4(3) 3.22l) asks for a fused spur on the hinge side of {what}, suitable for fitting a powered door opener - put up the Fused Spur - Switched 13 A, Door Opener within 1 m of that jamb."));
+
         // The room it opens into: a lobby or porch's doors apart; under M4(3) a turning circle inside.
         var inside = role == Role.PrivateEntrance && block ? DwellingSide(document, door) : Inside(document, door);
         if (inside is not null && asks.Lobby is { } lobby && Lobby(document, door, inside, $"Approved Document M ({lobby}) asks, where there is a lobby or porch at {what}, for its doors 1500 apart at least and 1500 between their swings.") is { } lobbied)
@@ -287,6 +296,45 @@ public static class Entrances
                 $"Approved Document M ({turning}) asks for a 1500 clear turning circle inside {what}, in the entrance area in front of the door when closed - room in the {inside.Name.ToLowerInvariant()} 750 clear of its sides, or the Turning Circle component put down there."));
 
         return problems;
+    }
+
+    /// <summary>Whether a fused spur is on a door's hinge side: within 1 m of its hinge jamb, on its wall or another, and nearer it than the latch jamb.</summary>
+    private static bool Spurred(BimDocument document, Door door, DoorType type)
+    {
+        if (document.Find<Wall>(door.HostWallId) is not { } wall || document.GetWallType(wall) is not { } wallType) return true;
+        var (from, to) = door.GetSpan(type);
+        var (hinge, latch) = door.FlipHand ? (to, from) : (from, to);
+        var (hingeAt, latchAt) = (wall.PointAt(wallType.Structure, hinge, 0), wall.PointAt(wallType.Structure, latch, 0));
+        return document.All<Component>().Any(piece => piece.LevelId == wall.LevelId && document.FindType<ComponentType>(piece.TypeId)?.Form == ComponentForm.FusedSpur
+                                                       && piece.Location.DistanceTo(hingeAt) <= 1000 && piece.Location.DistanceTo(hingeAt) < piece.Location.DistanceTo(latchAt));
+    }
+
+    /// <summary>
+    /// What a door entry panel falls short of, outside a home's entrance (round 166): within 2 m of the principal communal entrance under M4(2)
+    /// and M4(3), or of a wheelchair user's principal private entrance, its middle 900 to 1000 above the finished ground and 300 at least from a
+    /// projecting corner (2.14k, 3.14n, 3.22k); nothing where no such entrance is near it.
+    /// </summary>
+    public static IEnumerable<(string Said, string Rule)> PanelProblems(BimDocument document, Component piece, ComponentType type, ClearanceStandard standard)
+    {
+        if (standard != document.ProjectInformation.ClearanceStandard || standard is not (ClearanceStandard.ApprovedDocumentM or ClearanceStandard.ApprovedDocumentM3)) yield break;
+        var near = document.All<Door>()
+            .Select(door => (Door: door, Wall: document.Find<Wall>(door.HostWallId)))
+            .Where(entry => entry.Wall is not null && entry.Wall.LevelId == piece.LevelId && document.GetWallType(entry.Wall) is not null)
+            .Select(entry => (entry.Door, Apart: entry.Wall!.PointAt(document.GetWallType(entry.Wall)!.Structure, entry.Door.DistanceAlongWall, 0).DistanceTo(piece.Location), Role: RoleOf(document, entry.Door)))
+            .Where(entry => entry.Apart <= 2000 && (entry.Role == Role.CommunalEntrance || entry.Role == Role.PrivateEntrance && standard == ClearanceStandard.ApprovedDocumentM3))
+            .OrderBy(entry => entry.Apart)
+            .FirstOrDefault();
+        if (near.Door is null) yield break;
+
+        var paragraph = near.Role == Role.CommunalEntrance ? standard == ClearanceStandard.ApprovedDocumentM3 ? "M4(3) 3.14n" : "M4(2) 2.14k" : "M4(3) 3.22k";
+        var what = near.Role == Role.CommunalEntrance ? "the principal communal entrance" : "the principal private entrance";
+        var rule = $"Approved Document M ({paragraph}) asks door entry controls at {what} mounted 900 to 1000 above the finished ground level, and 300 at least from any projecting corner.";
+        var ground = Terrains.GroundAt(document, piece.Location) ?? document.FindLevel(piece.LevelId)?.Elevation ?? 0;
+        var middle = ComponentHosting.BaseElevation(document, piece, type) + type.Height / 2 - ground;
+        if (middle < 900 - 0.5 || middle > 1000 + 0.5)
+            yield return ($"its middle is {middle:0} above the ground there.", rule);
+        if (Services.FromCorner(document, piece, type) is { } apart && apart < 300 - 0.5)
+            yield return ($"it is {apart:0} from a corner.", rule);
     }
 
     /// <summary>Whether a light switched on by itself stands outside a door, within 2.5 m of its outer face - not in a room.</summary>

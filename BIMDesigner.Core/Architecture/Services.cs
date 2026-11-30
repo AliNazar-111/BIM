@@ -32,7 +32,8 @@ public static class Services
     /// </summary>
     public static (double Least, double Most, double Corner, string Rule)? Reach(ComponentType type, ClearanceStandard standard)
     {
-        var accessory = type.Form is ComponentForm.Socket or ComponentForm.Switch or ComponentForm.ShaverSocket;
+        // An entry phone inside a dwelling is one of the controls 1.18a lists - door bells, entry phones (round 166).
+        var accessory = type.Form is ComponentForm.Socket or ComponentForm.Switch or ComponentForm.ShaverSocket or ComponentForm.DoorEntryHandset;
         var control = type.Form == ComponentForm.Thermostat;
         var board = type.Form == ComponentForm.ConsumerUnit;
         if (!accessory && !control && !board) return null;
@@ -148,6 +149,10 @@ public static class Services
             if (corner > 0 && FromCorner(document, piece, type) is { } apart && apart < corner - 0.5)
                 problems.Add(new PlacementProblem(piece, $"it is {apart:0} from an inside corner.", rule, footprint));
         }
+
+        // A door entry panel outside a home's entrance (Approved Document M 2.14k, 3.14n, 3.22k, round 166).
+        if (type.Form == ComponentForm.DoorEntryPanel && !standard.IsUs())
+            problems.AddRange(Entrances.PanelProblems(document, piece, type, standard).Select(problem => new PlacementProblem(piece, problem.Said, problem.Rule, footprint)));
 
         switch (type.Form)
         {

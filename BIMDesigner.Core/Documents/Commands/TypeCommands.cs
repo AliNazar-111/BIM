@@ -83,7 +83,7 @@ public static class TypeDuplicates
 
         var steps = new List<IUndoableCommand> { new AddTypeCommand(document, copy) };
         var given = retype.Where(element => element.TypeId == type.Id).ToList();
-        if (given.Count > 0) steps.Add(new SetElementsTypeCommand(given, copy));
+        if (given.Count > 0) steps.Add(new SetElementsTypeCommand(given, copy, document));
         return (new CompositeCommand($"Duplicate Type {copy.Name}", steps), copy);
     }
 }
@@ -160,7 +160,9 @@ public sealed class RenameTypeCommand : IUndoableCommand
 /// <summary>
 /// Gives several elements the same type as one step, as picking a type for a selection does. A
 /// chimney given a new type takes on its size, flues and fireplace too: a brick stack made a
-/// twin-wall flue becomes a 200 mm pipe, not a 450 mm one.
+/// twin-wall flue becomes a 200 mm pipe, not a 450 mm one. A fitting standing at its old type's
+/// usual height goes to the new one's - a pedestal basin made a wall hung one is hung at 550, not
+/// left on the floor (round 169); one set to a height of its own keeps it.
 /// </summary>
 public sealed class SetElementsTypeCommand : IUndoableCommand
 {
@@ -168,14 +170,23 @@ public sealed class SetElementsTypeCommand : IUndoableCommand
     private readonly Guid _newTypeId;
     private readonly ChimneyType? _chimneyType;
     private readonly List<(Chimney Chimney, double Width, double Depth, int Flues, ChimneyFireplace Fireplace)> _chimneys;
+    private readonly List<(Component Piece, double Elevation)> _raised;
+    private readonly double _height;
 
-    public SetElementsTypeCommand(IEnumerable<Element> elements, ElementType type)
+    public SetElementsTypeCommand(IEnumerable<Element> elements, ElementType type, BimDocument? document = null)
     {
         _elements = elements.Distinct().Select(element => (element, element.TypeId)).ToList();
         _newTypeId = type.Id;
         _chimneyType = type as ChimneyType;
         _chimneys = _elements.Select(entry => entry.Element).OfType<Chimney>()
             .Select(chimney => (chimney, chimney.Width, chimney.Depth, chimney.Flues, chimney.Fireplace)).ToList();
+        _height = (type as ComponentType)?.DefaultElevation ?? 0;
+        _raised = type is ComponentType && document is not null
+            ? _elements.Select(entry => entry.Element).OfType<Component>()
+                .Where(piece => document.FindType<ComponentType>(piece.TypeId) is { } old
+                                && Math.Abs(piece.Elevation - old.DefaultElevation) < 0.5 && Math.Abs(_height - old.DefaultElevation) > 0.5)
+                .Select(piece => (piece, piece.Elevation)).ToList()
+            : new List<(Component, double)>();
         Name = _elements.Count == 1 ? $"Change Type to {type.Name}" : $"Change {_elements.Count} to {type.Name}";
     }
 
@@ -184,6 +195,7 @@ public sealed class SetElementsTypeCommand : IUndoableCommand
     public void Redo()
     {
         foreach (var (element, _) in _elements) element.TypeId = _newTypeId;
+        foreach (var (piece, _) in _raised) piece.Elevation = _height;
         if (_chimneyType is not { } type) return;
 
         foreach (var (chimney, _, _, _, _) in _chimneys)
@@ -198,6 +210,7 @@ public sealed class SetElementsTypeCommand : IUndoableCommand
     public void Undo()
     {
         foreach (var (element, oldTypeId) in _elements) element.TypeId = oldTypeId;
+        foreach (var (piece, elevation) in _raised) piece.Elevation = elevation;
         foreach (var (chimney, width, depth, flues, fireplace) in _chimneys)
             (chimney.Width, chimney.Depth, chimney.Flues, chimney.Fireplace) = (width, depth, flues, fireplace);
     }

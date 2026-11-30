@@ -239,7 +239,11 @@ public class LiningsAndRoofsVolume2Tests
             ["Hotel"] = PurposeGroup.ResidentialOther, ["Hostel"] = PurposeGroup.ResidentialOther, ["Care home"] = PurposeGroup.ResidentialInstitutional,
             ["Hospital"] = PurposeGroup.ResidentialInstitutional, ["School"] = PurposeGroup.AssemblyAndRecreation, ["Library"] = PurposeGroup.AssemblyAndRecreation,
             ["Theatre"] = PurposeGroup.AssemblyAndRecreation, ["Sports centre"] = PurposeGroup.AssemblyAndRecreation, ["Factory"] = PurposeGroup.Industrial,
-            ["Warehouse"] = PurposeGroup.Storage, ["Other"] = PurposeGroup.Office
+            ["Warehouse"] = PurposeGroup.Storage, ["Other"] = PurposeGroup.Office,
+            // Round 171: a bank is an office; a supermarket, a shopping centre and a cafe shops; a cinema, a gym and a place of worship assembly.
+            ["Bank"] = PurposeGroup.Office, ["Supermarket"] = PurposeGroup.ShopAndCommercial, ["Shopping centre"] = PurposeGroup.ShopAndCommercial,
+            ["Cafe"] = PurposeGroup.ShopAndCommercial, ["Cinema"] = PurposeGroup.AssemblyAndRecreation, ["Gym"] = PurposeGroup.AssemblyAndRecreation,
+            ["Place of worship"] = PurposeGroup.AssemblyAndRecreation
         };
         Assert.Equal(expected.Keys.Order(), BIMDesigner.UI.StartUp.NewProjectSteps.BuildingTypes.Order());
 

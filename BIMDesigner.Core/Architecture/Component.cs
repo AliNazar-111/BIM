@@ -344,7 +344,25 @@ public enum ComponentForm
     /// A wheelchair user's storage and transfer space: room to charge and store two wheelchairs and change between an outdoor and an indoor
     /// one, 1700 wide and 1100 deep, its back to a wall, a space 1200 clear in front of it (Approved Document M Volume 1 3.25, Diagram 3.6).
     /// </summary>
-    WheelchairStorage
+    WheelchairStorage,
+
+    /// <summary>A door entry panel on the wall outside an entrance: its call buttons, speaker and camera (Approved Document M 2.14k, 3.14n, 3.22k).</summary>
+    DoorEntryPanel,
+
+    /// <summary>A door entry handset or screen inside a dwelling, answering the panel and letting the door go - an entry phone (Approved Document M 1.18a).</summary>
+    DoorEntryHandset,
+
+    /// <summary>A switched fused connection unit - a fused spur - feeding a fixed appliance: beside a door, a powered door opener (Approved Document M 3.22l).</summary>
+    FusedSpur,
+
+    /// <summary>A shop's checkout: its desk with a conveyor along the customer's side and the till at the cashier's end (round 171).</summary>
+    Checkout,
+
+    /// <summary>A shop's clothes rail on its two uprights and feet, the clothes hung along it (round 171).</summary>
+    ClothesRail,
+
+    /// <summary>A cash machine - an ATM - through a wall or standing free: its screen and keypad on its face (round 171).</summary>
+    CashMachine
 }
 
 /// <summary>

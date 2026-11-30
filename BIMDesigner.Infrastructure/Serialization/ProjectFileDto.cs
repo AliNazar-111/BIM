@@ -1456,6 +1456,12 @@ internal sealed class ProjectInformationDto
 
     public bool PhasedEvacuation { get; set; }
 
+    /// <summary>A wheelchair user dwelling wheelchair accessible, M4(3)(2)(b), not adaptable; none in a file from before.</summary>
+    public bool? WheelchairAccessible { get; set; }
+
+    /// <summary>The people at work in a building other than a home (the Workplace Regulations); none in a file from before, or to count desks.</summary>
+    public int? PeopleAtWork { get; set; }
+
     public bool ReduceImposedLoads { get; set; }
 
     /// <summary>Whether Approved Document G's optional requirement of 110 litres a person a day applies.</summary>

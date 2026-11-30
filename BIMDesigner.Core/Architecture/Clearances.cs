@@ -465,9 +465,9 @@ public static class Clearances
         if (OffTheFloor(document, component, type)) return Array.Empty<(ClearanceZone, IReadOnlyList<string>)>();
 
         // A visitable house's WC: the one on the storey visitors use - the entrance storey, or the principal storey where the entrance storey
-        // has no habitable room (M4(1) 1.13, 1.17a); a WC on any other storey has no access zone asked of it (round 148). A flat's, wherever it is.
-        if (standard == ClearanceStandard.ApprovedDocumentM1 && Bathrooms.IsWc(type) && Visitable.Applies(document)
-            && Visitable.Storeys(document) is { Count: > 0 } visited && !visited.Contains(component.LevelId))
+        // has no habitable room (M4(1) 1.13, 1.17a); a WC on any other storey has no access zone asked of it (round 148). A flat's on its own (round 164).
+        if (standard == ClearanceStandard.ApprovedDocumentM1 && Bathrooms.IsWc(type) && Visitable.HomeAt(document, component) is { } home
+            && Visitable.Storeys(document, home) is { Count: > 0 } visited && !visited.Contains(component.LevelId))
             return Array.Empty<(ClearanceZone, IReadOnlyList<string>)>();
 
         // A kitchen's units and a dining table in a building other than a dwelling: M4(2)'s and the NKBA's spaces are a home's (round 118).
@@ -562,13 +562,19 @@ public static class Clearances
     /// </summary>
     private static IReadOnlyList<Component> SpareWcs(BimDocument document, Guid levelId, ClearanceStandard standard)
     {
-        // A house's: in a block of flats each flat has its own WC to keep clear.
-        if (standard != ClearanceStandard.ApprovedDocumentM1 || !Visitable.Applies(document)) return Array.Empty<Component>();
-        var wcs = document.All<Component>()
-            .Where(component => component.LevelId == levelId && document.FindType<ComponentType>(component.TypeId) is { } type && Bathrooms.IsWc(type) && Domestic.Rules(document, component))
-            .ToList();
-        var clear = wcs.FirstOrDefault(wc => Of(document, wc, standard) is { Count: > 0 } zones && zones.All(zone => zone.In.Count == 0));
-        return clear is null ? Array.Empty<Component>() : wcs.Where(wc => wc != clear).ToList();
+        // Each home's: a house's, or each flat's of a block its own (round 164).
+        if (standard != ClearanceStandard.ApprovedDocumentM1) return Array.Empty<Component>();
+        var spare = new List<Component>();
+        foreach (var home in document.All<Component>()
+                     .Where(component => component.LevelId == levelId && document.FindType<ComponentType>(component.TypeId) is { } type && Bathrooms.IsWc(type) && Domestic.Rules(document, component))
+                     .GroupBy(component => Visitable.HomeAt(document, component)))
+        {
+            if (home.Key is null) continue;
+            var clear = home.FirstOrDefault(wc => Of(document, wc, standard) is { Count: > 0 } zones && zones.All(zone => zone.In.Count == 0));
+            if (clear is not null) spare.AddRange(home.Where(wc => wc != clear));
+        }
+
+        return spare;
     }
 
     /// <summary>Every zone on a storey that something is standing in, and what - the fittings', then the doors'.</summary>

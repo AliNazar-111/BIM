@@ -82,6 +82,8 @@ public static partial class ProjectFile
                 MaterialChange = document.ProjectInformation.MaterialChange == MaterialChange.None ? null : document.ProjectInformation.MaterialChange.ToString(),
                 PreviousUse = document.ProjectInformation.PreviousUse.Length == 0 ? null : document.ProjectInformation.PreviousUse,
                 PhasedEvacuation = document.ProjectInformation.PhasedEvacuation,
+                WheelchairAccessible = document.ProjectInformation.WheelchairAccessible ? true : null,
+                PeopleAtWork = document.ProjectInformation.PeopleAtWork > 0 ? document.ProjectInformation.PeopleAtWork : null,
                 ReduceImposedLoads = document.ProjectInformation.ReduceImposedLoads,
                 WaterOptionalRequirement = document.ProjectInformation.WaterOptionalRequirement,
                 Ground = document.ProjectInformation.Ground.ToString(),
@@ -1897,6 +1899,8 @@ public static partial class ProjectFile
         document.ProjectInformation.MaterialChange = ParseEnum(dto.Project.MaterialChange, MaterialChange.None);
         document.ProjectInformation.PreviousUse = dto.Project.PreviousUse ?? string.Empty;
         document.ProjectInformation.PhasedEvacuation = dto.Project.PhasedEvacuation;
+        document.ProjectInformation.WheelchairAccessible = dto.Project.WheelchairAccessible == true;
+        document.ProjectInformation.PeopleAtWork = dto.Project.PeopleAtWork is > 0 and < 100000 ? dto.Project.PeopleAtWork.Value : 0;
         document.ProjectInformation.ReduceImposedLoads = dto.Project.ReduceImposedLoads;
         document.ProjectInformation.WaterOptionalRequirement = dto.Project.WaterOptionalRequirement;
         document.ProjectInformation.Ground = ParseEnum(dto.Project.Ground, GroundType.FirmClay);

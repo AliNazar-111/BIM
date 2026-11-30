@@ -67,13 +67,15 @@ public static class HorizontalEscape
         if (Any("hospital", "hospice", "infirmary", "sanatorium", "prison", "custodial", "detention") || Any("care", "nursing") && Any("home", "homes")) return PurposeGroup.ResidentialInstitutional;
         if (Any("hotel", "motel", "hostel", "boarding", "guest", "guesthouse", "residence", "residences", "dormitory") || Any("student") && Any("accommodation", "housing")) return PurposeGroup.ResidentialOther;
         if (Any("office", "offices", "bank")) return PurposeGroup.Office;
-        if (Any("shop", "shops", "retail", "supermarket", "store", "stores", "restaurant", "cafe", "takeaway", "hairdresser", "salon", "showroom", "market", "pub", "bar", "commercial"))
+        // A shopping centre, a mall or an arcade is shops - not assembly by its "centre" (round 171).
+        if (Any("shop", "shops", "shopping", "mall", "malls", "arcade", "precinct", "retail", "supermarket", "hypermarket", "store", "stores", "restaurant", "cafe", "café", "takeaway",
+                "hairdresser", "salon", "showroom", "market", "pub", "bar", "commercial"))
             return PurposeGroup.ShopAndCommercial;
         if (Any("factory", "industrial", "workshop", "works", "manufacturing", "mill")) return PurposeGroup.Industrial;
         if (Any("warehouse", "storage", "depot", "distribution")) return PurposeGroup.Storage;
         if (Any("assembly", "bingo", "casino", "dance", "entertainment", "conference", "exhibition", "leisure", "amusement", "museum", "gallery", "club", "theatre", "cinema",
                 "concert", "school", "college", "university", "academy", "gym", "gymnasium", "swimming", "pool", "sports", "sport", "stadium", "arena", "court", "church", "chapel",
-                "mosque", "temple", "synagogue", "crematorium", "library", "clinic", "surgery", "health", "community", "village", "centre"))
+                "mosque", "temple", "synagogue", "worship", "gurdwara", "crematorium", "library", "clinic", "surgery", "health", "community", "village", "centre"))
             return PurposeGroup.AssemblyAndRecreation;
         return PurposeGroup.Office;
     }
