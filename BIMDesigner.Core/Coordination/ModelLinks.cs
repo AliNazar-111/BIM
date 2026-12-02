@@ -230,15 +230,33 @@ public static class ModelLinks
         return $"{count:#,0} elements, read {model.ReadAt:d MMM HH:mm}" + (Changed(link) ? " - its file has changed since: reload it" : string.Empty);
     }
 
-    /// <summary>Where a point of a linked model is in this one: turned about its origin, then moved as its positioning and offset put it.</summary>
+    /// <summary>
+    /// Where a point of a linked model is in this one: turned about its origin, then moved as its positioning and offset put it.
+    /// By survey point, each model's own place on the map grid - its survey point, and which way grid north is on its plan -
+    /// puts it: a point of the linked plan onto the grid, and off the grid onto this plan.
+    /// </summary>
     public static Func<Point3D, Point3D> Placement(BimDocument host, ModelLink link, BimDocument linked)
     {
-        var turn = link.Rotation * Math.PI / 180;
+        var turn = Turn(host, link, linked) * Math.PI / 180;
         var (cos, sin) = (Math.Cos(turn), Math.Sin(turn));
-        var shift = link.Positioning == LinkPositioning.BySurveyPoint ? linked.ProjectInformation.SurveyOffset - host.ProjectInformation.SurveyOffset : new Vector2D(0, 0);
+        var shift = new Vector2D(0, 0);
+        if (link.Positioning == LinkPositioning.BySurveyPoint)
+        {
+            var (theirs, _) = Georeference.Frame(linked.ProjectInformation);
+            var (ours, angle) = Georeference.Frame(host.ProjectInformation);
+            var apart = theirs - ours;
+            var back = -angle * Math.PI / 180;
+            shift = new Vector2D(apart.X * Math.Cos(back) - apart.Y * Math.Sin(back), apart.X * Math.Sin(back) + apart.Y * Math.Cos(back));
+        }
         var (dx, dy, dz) = (shift.X + link.Offset.X, shift.Y + link.Offset.Y, link.Elevation);
         return point => new Point3D(point.X * cos - point.Y * sin + dx, point.X * sin + point.Y * cos + dy, point.Z + dz);
     }
+
+    /// <summary>How far a linked model is turned on this one's plan, degrees anticlockwise: as its link turns it, and - by survey point - as the two plans lie to the grid.</summary>
+    public static double Turn(BimDocument host, ModelLink link, BimDocument linked) =>
+        link.Rotation + (link.Positioning == LinkPositioning.BySurveyPoint
+            ? Georeference.GridAngle(linked.ProjectInformation) - Georeference.GridAngle(host.ProjectInformation)
+            : 0);
 
     /// <summary>
     /// Where a linked model's origin falls in the world this project is set out in - east and north on
@@ -249,7 +267,7 @@ public static class ModelLinks
     {
         var origin = Placement(host, link, linked)(new Point3D(0, 0, 0));
         var survey = host.ProjectInformation.SurveyOffset;
-        return (survey.X + origin.X, survey.Y + origin.Y, origin.Z, link.Rotation);
+        return (survey.X + origin.X, survey.Y + origin.Y, origin.Z, Turn(host, link, linked));
     }
 
     /// <summary>The links shown, with their models read.</summary>
@@ -353,7 +371,7 @@ public static class ModelLinks
             LinkedModel? model;
             lock (Gate) Read.TryGetValue(link.Id, out model);
             var moved = Placement(host, link, linked)(new Point3D(0, 0, 0));
-            var key = (Math.Round(height, 1), moved.X, moved.Y, link.Rotation, link.Elevation, link.Positioning);
+            var key = (Math.Round(height, 1), moved.X, moved.Y, Turn(host, link, linked), link.Elevation, link.Positioning);
             IReadOnlyList<(Point2D, Point2D, Guid)>? lines = null;
             if (model is not null) lock (model) model.Cuts.TryGetValue(key, out lines);
             if (lines is null)

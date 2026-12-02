@@ -65,6 +65,15 @@ public partial class LevelsWindow : Window
 
     private void OnRowEdited(object? sender, LevelEditEventArgs e)
     {
+        // A storey ticked or unticked moves nothing: its row alone is refreshed, not the table rebuilt under the tick being made.
+        if (e.NewStorey is { } storey)
+        {
+            _history.Execute(new SetBuildingStoreyCommand(e.Level, storey));
+            (sender as LevelRow)?.Refresh();
+            Changed?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
         if (e.NewName is { } name) _history.Execute(new RenameLevelCommand(e.Level, name));
         else if (e.NewElevation is { } elevation)
             _history.Execute(new MoveLevelCommand(_document, e.Level, elevation));

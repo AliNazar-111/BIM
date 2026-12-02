@@ -269,7 +269,7 @@ public sealed class StructuralLoading
         {
             var name = $"{room?.Name} {room?.Occupancy}".ToLowerInvariant();
             var isOffice = office || name.Contains("office");
-            if (!us) return isOffice ? (2.5, "office, B1") : (1.5, "home, A1");
+            if (!us) return UkImposed(document, room, slab);
             if (isOffice) return (50 * Loads.Psf, "office, 50 psf");
             if (name.Contains("balcony") || name.Contains("deck")) return (60 * Loads.Psf, "balcony, 1.5 x 40 psf");
             if (name.Contains("bed")) return (30 * Loads.Psf, "sleeping area, 30 psf");
@@ -277,6 +277,64 @@ public sealed class StructuralLoading
         }
 
         return rooms.Count == 0 ? Of(null) : rooms.Select(Of).OrderByDescending(found => found.Item1).First();
+    }
+
+    /// <summary>
+    /// A room's imposed load in the UK by its use, BS EN 1991-1-1 Tables 6.1 and 6.2 with its National Annex's Table NA.3 (round 173): a home's
+    /// rooms 1.5 (A1), its balcony 2.5 (A5); a hotel bedroom, a ward or a toilet 2.0 (A3); an office 2.5 (B1), 3.0 at or below the ground (B2);
+    /// a dining room, cafe or restaurant 2.0 (C11), a reading room 2.5 (C12), a classroom 3.0 (C13); fixed seating 4.0 (C21); a corridor 3.0
+    /// (C31), 4.0 where crowds gather - in an assembly building or a shop (C33); a museum or gallery 4.0 (C35); a gym, dance hall or studio
+    /// 5.0 (C41); an assembly area without fixed seats, a bar, a concert hall or a place of worship 5.0 (C51), a stage 7.5 (C52); a shop 4.0
+    /// (D1); storage 2.4 for each metre of its height (E1); a car park 2.5 (F). A room its name does not place takes its building's purpose
+    /// group's: an office's B1, a shop's D1, an assembly building's C51, a hotel's or a care home's A3, storage's E1, an industrial building's
+    /// 5.0 - E2's load the Annex leaves to the project. The National Annex's figures as long published, not read here from BSI's text.
+    /// </summary>
+    public static (double Load, string Said) UkImposed(BimDocument document, Room? room, Slab slab)
+    {
+        var name = $"{room?.Name} {room?.Occupancy}".ToLowerInvariant();
+        bool Has(params string[] words) => words.Any(word => name.Contains(word, StringComparison.Ordinal));
+        var level = document.FindLevel(slab.LevelId);
+        var above = level is null ? null : document.Levels.Where(each => each.Elevation > level.Elevation + 1).OrderBy(each => each.Elevation).FirstOrDefault();
+        var height = Math.Max(2.4, (above is not null && level is not null ? above.Elevation - level.Elevation : 3000) / 1000);
+        var storage = (2.4 * height, $"storage, E1 - 2.4 for each of its {height:0.0} m");
+
+        // A home's own rooms - its building a house or flats, or the room named into a dwelling.
+        if (Domestic.Rules(document, room) && (room is null || !HorizontalEscape.Applies(document) || Dwellings.Of(room).Length > 0))
+            return Has("balcony") ? (2.5, "balcony, A5") : (1.5, "home, A1");
+
+        var group = HorizontalEscape.Purpose(document);
+        if (room is not null)
+        {
+            if (Has("stage")) return (7.5, "stage, C52");
+            if (Has("gym", "fitness", "exercise", "dance", "studio", "aerobic", "spin")) return (5.0, "gym, dance hall or studio, C41");
+            if (Has("auditorium", "cinema", "theatre", "lecture") || room.GetBoundary(document) is { IsEnclosed: true } boundary
+                && document.All<Component>().Any(piece => piece.LevelId == room.LevelId && Polygon2D.Contains(boundary.Polygon, piece.Location)
+                                                          && document.FindType<ComponentType>(piece.TypeId)?.Form == ComponentForm.AudienceSeat))
+                return (4.0, "fixed seating, C21");
+            if (Has("assembly", "function", "concert", "bar", "pub", "club", "worship", "church", "chapel", "mosque", "temple", "synagogue", "gurdwara", "sports hall"))
+                return (5.0, "assembly without fixed seats, C51");
+            if (Has("shop", "sales", "retail", "supermarket")) return (4.0, "shop, D1");
+            if (Has("museum", "gallery", "exhibition")) return (4.0, "museum or gallery, C35");
+            if (Has("store", "storage", "stock", "warehouse", "archive")) return storage;
+            if (Has("car park", "parking", "garage")) return (2.5, "car park, F");
+            if (Has("restaurant", "cafe", "café", "canteen", "dining")) return (2.0, "dining room, cafe or restaurant, C11");
+            if (Has("classroom")) return (3.0, "classroom, C13");
+            if (Has("reading", "library")) return (2.5, "reading room, C12");
+            if (Has("bedroom", "ward", "toilet", "wc", "bathroom", "shower")) return (2.0, "bedroom, ward or toilet, A3");
+            if (Has("corridor", "lobby", "foyer", "landing", "hallway", "circulation", "concourse", "entrance"))
+                return group is PurposeGroup.AssemblyAndRecreation or PurposeGroup.ShopAndCommercial ? (4.0, "corridor where crowds gather, C33") : (3.0, "corridor, C31");
+            if (Has("office", "admin")) return (level?.Elevation ?? 0) <= 100 ? (3.0, "office at or below the ground, B2") : (2.5, "office, B1");
+        }
+
+        return group switch
+        {
+            PurposeGroup.ShopAndCommercial => (4.0, "shop, D1, as the building is"),
+            PurposeGroup.AssemblyAndRecreation => (5.0, "assembly without fixed seats, C51, as the building is"),
+            PurposeGroup.ResidentialOther or PurposeGroup.ResidentialInstitutional => (2.0, "bedroom or ward, A3, as the building is"),
+            PurposeGroup.Storage => storage,
+            PurposeGroup.Industrial => (5.0, "industrial, 5.0 - E2's load the National Annex leaves to the project"),
+            _ => (2.5, "office, B1, as the building is")
+        };
     }
 
     /// <summary>The ψ0, ψ1 and ψ2 of a case: BS EN 1990 Table NA.A1.1.</summary>

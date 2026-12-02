@@ -67,6 +67,9 @@ public static class IfcImport
     {
         private readonly IModel _model;
         private readonly IfcGeometry _geometry;
+
+        // Millimetres in the file's unit of length.
+        private readonly double _millimetres;
         private readonly BimDocument _document = BimDocument.CreateDefault();
         private readonly IfcImportResult _result;
         private readonly Dictionary<int, Level> _levels = new();
@@ -87,6 +90,7 @@ public static class IfcImport
             _model = model;
             var (length, angle) = Units(model);
             _geometry = new IfcGeometry(length, angle);
+            _millimetres = length;
             _result = new IfcImportResult { Document = _document, Schema = model.SchemaVersion.ToString().ToUpperInvariant() };
 
             var project = model.Instances.OfType<IIfcProject>().FirstOrDefault();
@@ -138,6 +142,7 @@ public static class IfcImport
         {
             ReadStoreys();
             FindShift();
+            ReadGeoreference();
 
             foreach (var wall in _model.Instances.OfType<IIfcWall>()) Try(wall, ImportWall);
             foreach (var curtain in _model.Instances.OfType<IIfcCurtainWall>()) Try(curtain, ImportCurtainWall);
@@ -269,6 +274,93 @@ public static class IfcImport
             _document.ProjectInformation.SurveyOffset = new Vector2D(-_shift.X, -_shift.Y);
             _result.Notes.Add($"It is set out {Math.Abs(x) / 1e6:0.#} km and {Math.Abs(y) / 1e6:0.#} km from its origin: brought to the origin, moved by {-_shift.X / 1000:0} m and {-_shift.Y / 1000:0} m.");
         }
+
+        /// <summary>
+        /// Where the file says it is on the earth: true north on its plan, its site's latitude, longitude and height above the
+        /// sea, its address, and its place on a map grid - IFC4's IfcMapConversion, or IFC2x3's ePSet_MapConversion and
+        /// ePSet_ProjectedCRS - the model's origin's eastings and northings worked from the file's own and the shift it was brought by.
+        /// </summary>
+        private void ReadGeoreference()
+        {
+            var information = _document.ProjectInformation;
+            var context = _model.Instances.OfType<IIfcGeometricRepresentationContext>()
+                .FirstOrDefault(each => each is not IIfcGeometricRepresentationSubContext && each.TrueNorth is not null);
+            if (context?.TrueNorth?.DirectionRatios is { Count: >= 2 } ratios)
+            {
+                var (x, y) = (Convert.ToDouble(ratios[0].Value), Convert.ToDouble(ratios[1].Value));
+                if (x * x + y * y > 1e-12) information.TrueNorth = Math.Round(Turned(Math.Atan2(x, y) * 180 / Math.PI), 6);
+            }
+
+            var site = _model.Instances.OfType<IIfcSite>().FirstOrDefault();
+            if (site?.RefLatitude is { } latitude && site.RefLongitude is { } longitude)
+            {
+                var (north, east) = (Georeference.FromCompound(Parts(latitude)), Georeference.FromCompound(Parts(longitude)));
+                if (Math.Abs(north) <= 90 && Math.Abs(east) <= 180 && (north != 0 || east != 0))
+                    (information.Render.Latitude, information.Render.Longitude) = (Math.Round(north, 8), Math.Round(east, 8));
+            }
+            if (site?.RefElevation is { } elevation) information.SiteAltitude = Math.Round(_geometry.Length(elevation) / 1000, 3);
+
+            var postal = site?.SiteAddress ?? _model.Instances.OfType<IIfcBuilding>().FirstOrDefault()?.BuildingAddress;
+            if (postal is not null)
+            {
+                var address = Georeference.Address(postal.AddressLines.Select(line => line.ToString()), postal.Town?.ToString(), postal.Region?.ToString(), postal.PostalCode?.ToString());
+                if (address.Length > 0) information.Address = address;
+            }
+
+            var shift = new Vector2D(-_shift.X / _millimetres, -_shift.Y / _millimetres);
+            if (_model.Instances.OfType<IIfcMapConversion>().FirstOrDefault() is { } conversion)
+            {
+                var target = conversion.TargetCRS;
+                var metres = target is IIfcProjectedCRS { MapUnit: { } unit } && Metres(unit) is { } perUnit ? perUnit : _millimetres / 1000;
+                Place(target?.Name.ToString(), conversion.Eastings, conversion.Northings, conversion.OrthogonalHeight,
+                    conversion.XAxisAbscissa is { } a ? (double)a : 1, conversion.XAxisOrdinate is { } b ? (double)b : 0, conversion.Scale is { } scale ? (double)scale : 1, metres, shift);
+                return;
+            }
+
+            // IFC2x3's: the property sets on the site, or the project.
+            var sets = _model.Instances.OfType<IIfcPropertySet>().ToList();
+            IIfcPropertySet? Named(string name) => sets.FirstOrDefault(set => string.Equals(set.Name?.ToString(), name, StringComparison.OrdinalIgnoreCase));
+            if (Named("ePSet_MapConversion") is not { } map) return;
+            object? Raw(IIfcPropertySet? set, string name) =>
+                set?.HasProperties.OfType<IIfcPropertySingleValue>().FirstOrDefault(each => string.Equals(each.Name.ToString(), name, StringComparison.OrdinalIgnoreCase))?.NominalValue?.Value;
+            double? Value(string name) =>
+                Raw(map, name) is { } value && double.TryParse(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture),
+                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
+            var crs = Named("ePSet_ProjectedCRS");
+            var said = (Raw(crs, "MapUnit")?.ToString() ?? "METRE").ToUpperInvariant();
+            var metresPerUnit = said.Contains("SURVEY") ? 1200.0 / 3937 : said.Contains("FOOT") || said.Contains("FEET") ? 0.3048 : said.Contains("MILLI") ? 0.001 : 1;
+            Place(Raw(crs, "Name")?.ToString(), Value("Eastings") ?? 0, Value("Northings") ?? 0, Value("OrthogonalHeight") ?? 0,
+                Value("XAxisAbscissa") ?? 1, Value("XAxisOrdinate") ?? 0, Value("Scale") ?? 1, metresPerUnit, shift);
+        }
+
+        /// <summary>The project put on the map grid a file's map conversion gives: the grid's name, its origin's eastings and northings, grid north, and the height of its 0.</summary>
+        private void Place(string? crs, double eastings, double northings, double height, double abscissa, double ordinate, double scale, double metresPerUnit, Vector2D shift)
+        {
+            var information = _document.ProjectInformation;
+            if (!double.IsFinite(eastings) || !double.IsFinite(northings) || scale <= 0) return;
+            var (easting, northing, grid) = Georeference.FromMapConversion(eastings, northings, abscissa, ordinate, scale, shift, metresPerUnit);
+            information.MapCrs = Georeference.Named(crs);
+            (information.MapEasting, information.MapNorthing) = (Math.Round(easting, 4), Math.Round(northing, 4));
+            var apart = Turned(grid - information.TrueNorth + 180) - 180;
+            information.GridNorth = Math.Abs(apart) < 1e-6 ? null : Math.Round(grid, 6);
+            if (double.IsFinite(height)) information.SiteAltitude = Math.Round(height * metresPerUnit, 3);
+            _result.Notes.Add($"It is georeferenced: {Georeference.Status(information)}.");
+        }
+
+        /// <summary>Metres in a unit of length: a metre with its prefix, or a foot by its conversion - none for what is not a length.</summary>
+        private static double? Metres(IIfcNamedUnit unit) => unit switch
+        {
+            IIfcSIUnit si => si.Prefix switch { IfcSIPrefix.MILLI => 1e-3, IfcSIPrefix.CENTI => 1e-2, IfcSIPrefix.DECI => 1e-1, IfcSIPrefix.KILO => 1e3, _ => 1 },
+            IIfcConversionBasedUnit converted => Convert.ToDouble(converted.ConversionFactor.ValueComponent.Value)
+                * (converted.ConversionFactor.UnitComponent is IIfcSIUnit inner ? inner.Prefix switch { IfcSIPrefix.MILLI => 1e-3, IfcSIPrefix.CENTI => 1e-2, _ => 1 } : 1),
+            _ => null
+        };
+
+        /// <summary>An IfcCompoundPlaneAngleMeasure's degrees, minutes, seconds and millionths.</summary>
+        private static IReadOnlyList<long> Parts(Xbim.Ifc4.MeasureResource.IfcCompoundPlaneAngleMeasure measure) =>
+            measure.Value is IEnumerable<long> parts ? parts.ToList() : Array.Empty<long>();
+
+        private static double Turned(double degrees) => (degrees % 360 + 360) % 360;
 
         private readonly HashSet<Guid> _ids = new();
 

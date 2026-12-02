@@ -74,7 +74,7 @@ public static partial class CopyMonitor
             case Column column when linked.FindType<ColumnType>(column.TypeId) is { } type:
             {
                 var at = At(column.Location);
-                return new ElementMonitor(link.Id, column.Id, Called(linked, column, type.Name), type.Name, at, at, Turned(column.Rotation + link.Rotation), 0,
+                return new ElementMonitor(link.Id, column.Id, Called(linked, column, type.Name), type.Name, at, at, Turned(column.Rotation + ModelLinks.Turn(host, link, linked)), 0,
                     column.GetBaseElevation(linked) + up, column.GetTopElevation(linked) + up, column.Mark ?? string.Empty);
             }
 
@@ -96,7 +96,7 @@ public static partial class CopyMonitor
             {
                 var at = At(fixture.Location);
                 var foot = ComponentHosting.BaseElevation(linked, fixture, type) + up;
-                return new ElementMonitor(link.Id, fixture.Id, Called(linked, fixture, type.Name), type.Name, at, at, Turned(fixture.Rotation + link.Rotation), 0,
+                return new ElementMonitor(link.Id, fixture.Id, Called(linked, fixture, type.Name), type.Name, at, at, Turned(fixture.Rotation + ModelLinks.Turn(host, link, linked)), 0,
                     foot, foot + type.Height, fixture.Mark ?? string.Empty);
             }
 
@@ -316,7 +316,7 @@ public static partial class CopyMonitor
                 var place = ModelLinks.Placement(host, link, linked);
                 Point2D Placed(Point2D point) => place(new Point3D(point.X, point.Y, 0)) is var moved ? new Point2D(moved.X, moved.Y) : point;
                 Slab made = slab is Floor floor
-                    ? new Floor { AnalyseAs = floor.AnalyseAs, SpanDirection = floor.SpanDirection is { } span ? Turned(span + link.Rotation) : null }
+                    ? new Floor { AnalyseAs = floor.AnalyseAs, SpanDirection = floor.SpanDirection is { } span ? Turned(span + ModelLinks.Turn(host, link, linked)) : null }
                     : new Ceiling();
                 (made.TypeId, made.LevelId, made.HeightOffset, made.Monitor, made.Mark) = (type.Id, storey.Id, state.Top - storey.Elevation, state, slab.Mark);
                 made.SetBoundary(state.Outline!);

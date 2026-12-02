@@ -336,7 +336,9 @@ public static class WindowRules
     /// foyer - ventilated naturally through openings to the outside air of a fiftieth of its floor, a window's opening lights, a door out, a
     /// background ventilator; or mechanically with 0.5 l/s of outdoor air a square metre (1.33 in an office, Table 1.1 in any building). In an
     /// office, each room people are in purged of its air directly outside - through a window or a door that opens, or by a fan (1.35); the volume
-    /// gives no size for it. Whole building ventilation by 1.32's 10 l/s a person, and everything Table 1.1 leaves to CIBSE's guides, are not checked.
+    /// gives no size for it. Round 174: an office's occupiable room supplied mechanically - supply terminals with a rated airflow in it - given
+    /// outdoor air at 10 l/s a person or 1 l/s a square metre, whichever is more (1.32): its people its occupant count, or one a desk, or Table
+    /// D1's office density; an office ventilated naturally is CIBSE AM10's, not judged. Everything Table 1.1 leaves to CIBSE's guides is not checked.
     /// </summary>
     private static IEnumerable<string> Volume2Air(BimDocument document, Room room, IReadOnlyList<Point2D> outline, double floor, double open)
     {
@@ -365,6 +367,21 @@ public static class WindowRules
         var fan = pieces.Any(type => type.Form is ComponentForm.ExtractFan or ComponentForm.ExtractTerminal) || air is { Extracts.Count: > 0 };
         if (group == PurposeGroup.Office && occupied && open <= 1e-6 && !fan)
             yield return "nothing to purge its air with - Approved Document F Volume 2 (1.35) asks each office for a means of purge ventilation taken directly outside: a window or a door that opens, or a fan";
+
+        // Outdoor air to an office's occupiable room supplied mechanically: 10 l/s a person or 1 l/s a square metre, the more (1.32, round 174).
+        var rated = document.All<Component>()
+            .Where(piece => RoomsOf.Holds(document, room, outline, piece))
+            .Select(piece => document.FindType<ComponentType>(piece.TypeId))
+            .Where(type => type is { Form: ComponentForm.SupplyTerminal, RatedAirflow: > 0 })
+            .Sum(type => type!.RatedAirflow);
+        if (group == PurposeGroup.Office && occupied && rated > 0)
+        {
+            var desks = pieces.Count(type => type.Form == ComponentForm.Desk);
+            var people = room.OccupantCount > 0 ? room.OccupantCount : desks > 0 ? desks : HorizontalEscape.Occupants(document, room, outline, group)?.People ?? 0;
+            var asked = Math.Max(10.0 * people, floor);
+            if (rated < asked - 0.05)
+                yield return $"its supply terminals give {rated:0} l/s for {people} {(people == 1 ? "person" : "people")} and {floor:0.0} m² - Approved Document F Volume 2 (1.32) asks outdoor air to an office's occupiable rooms at 10 l/s a person or 1 l/s a square metre, whichever is more: {asked:0} l/s";
+        }
     }
 
     /// <summary>

@@ -110,7 +110,7 @@ public sealed class ProjectionRenderer
             dc.DrawLine(level.Elevation == 0 ? _groundPen : _levelPen, left, right);
             if (!labelLevels) continue;
 
-            var text = new FormattedText($"{level.Name}   {Units.FormatLength(level.Elevation)}", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            var text = new FormattedText($"{level.Name}   {(level.Label.Length > 0 ? level.Label : Units.Elevation(level.Elevation))}", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                 new Typeface("Segoe UI"), Math.Max(1, Page(11)), _levelTextBrush, PixelsPerDip);
             dc.DrawText(text, new Point(right.X + Page(6), right.Y - text.Height - Page(2)));
         }

@@ -9,6 +9,7 @@ using BIMDesigner.Core.Views;
 using Xbim.Common;
 using Xbim.Common.Step21;
 using Xbim.Ifc;
+using Xbim.Ifc2x3.ActorResource;
 using Xbim.Ifc2x3.GeometricConstraintResource;
 using Xbim.Ifc2x3.GeometricModelResource;
 using Xbim.Ifc2x3.GeometryResource;
@@ -18,6 +19,7 @@ using Xbim.Ifc2x3.MeasureResource;
 using Xbim.Ifc2x3.ProductExtension;
 using Xbim.Ifc2x3.ProfileResource;
 using Xbim.Ifc2x3.PropertyResource;
+using Xbim.Ifc2x3.QuantityResource;
 using Xbim.Ifc2x3.RepresentationResource;
 using Xbim.Ifc2x3.SharedBldgElements;
 using Xbim.Ifc2x3.TopologyResource;
@@ -115,6 +117,107 @@ public static class Ifc2x3Export
                     ExportShape(element, group.ToList());
 
             ExportClassifications();
+
+            // The site, the building and its storeys measured; then the levels that are only references folded into their storeys.
+            DescribeSpatialStructure();
+            FoldReferenceLevels();
+        }
+
+        private IfcSite _site = null!;
+        private IfcBuilding _building = null!;
+
+        /// <summary>
+        /// The site, the building and each storey as IFC2x3 describes them: Pset_SiteCommon, Pset_BuildingCommon and
+        /// Pset_BuildingStoreyCommon, and each one's measures as the quantity set IFC2x3 names BaseQuantities.
+        /// </summary>
+        private void DescribeSpatialStructure()
+        {
+            var information = _document.ProjectInformation;
+            var sprinklered = information.Sprinklered;
+            foreach (var level in BuildingStoreys.Storeys(_document))
+            {
+                if (!_storeys.TryGetValue(level.Id, out var storey)) continue;
+                var figures = BuildingStoreys.Figures(_document, level);
+                Set(storey, "Pset_BuildingStoreyCommon", new Dictionary<string, IfcValue?>
+                {
+                    ["EntranceLevel"] = new IfcBoolean(figures.Entrance),
+                    ["AboveGround"] = new IfcLogical(figures.AboveGround),
+                    ["SprinklerProtection"] = new IfcBoolean(sprinklered),
+                    ["SprinklerProtectionAutomatic"] = sprinklered ? new IfcBoolean(true) : null,
+                    ["GrossAreaPlanned"] = new IfcAreaMeasure(Math.Round(figures.GrossArea / 1e6, 3)),
+                    ["NetAreaPlanned"] = new IfcAreaMeasure(Math.Round(figures.NetArea / 1e6, 3))
+                });
+                Quantities(storey, ("GrossHeight", figures.GrossHeight, 'L'), ("NetHeight", figures.NetHeight ?? double.NaN, 'L'),
+                    ("GrossFloorArea", figures.GrossArea / 1e6, 'A'), ("NetFloorArea", figures.NetArea / 1e6, 'A'), ("GrossVolume", figures.GrossVolume / 1e9, 'V'));
+            }
+
+            var whole = BuildingStoreys.Building(_document);
+            Set(_building, "Pset_BuildingCommon", new Dictionary<string, IfcValue?>
+            {
+                ["NumberOfStoreys"] = new IfcInteger(whole.Storeys),
+                ["OccupancyType"] = string.IsNullOrWhiteSpace(information.BuildingType) ? null : new IfcLabel(information.BuildingType),
+                ["SprinklerProtection"] = new IfcBoolean(sprinklered),
+                ["SprinklerProtectionAutomatic"] = sprinklered ? new IfcBoolean(true) : null,
+                ["GrossPlannedArea"] = new IfcAreaMeasure(Math.Round(whole.GrossArea / 1e6, 3))
+            });
+            Quantities(_building, ("Height", whole.Height, 'L'), ("FootprintArea", whole.Footprint / 1e6, 'A'), ("GrossFloorArea", whole.GrossArea / 1e6, 'A'),
+                ("NetFloorArea", whole.NetArea / 1e6, 'A'), ("GrossVolume", whole.GrossVolume / 1e9, 'V'));
+
+            if (BuildingStoreys.Site(_document, whole) is { } land)
+            {
+                Set(_site, "Pset_SiteCommon", new Dictionary<string, IfcValue?>
+                {
+                    ["TotalArea"] = new IfcAreaMeasure(Math.Round(land.Area / 1e6, 3)),
+                    ["BuildableArea"] = land.Buildable is { } buildable ? new IfcAreaMeasure(Math.Round(buildable / 1e6, 3)) : null
+                });
+                Quantities(_site, ("GrossPerimeter", land.Perimeter, 'L'), ("GrossArea", land.Area / 1e6, 'A'));
+            }
+        }
+
+        /// <summary>An object's base quantities, as IFC2x3 names them: lengths (L, mm), areas (A, m²) and volumes (V, m³) - none not a number.</summary>
+        private void Quantities(IfcObject product, params (string Name, double Value, char Kind)[] values)
+        {
+            var given = values.Where(value => double.IsFinite(value.Value)).ToList();
+            if (given.Count == 0) return;
+            var set = New<IfcElementQuantity>(quantity =>
+            {
+                quantity.Name = "BaseQuantities";
+                foreach (var (name, value, kind) in given)
+                    quantity.Quantities.Add(kind switch
+                    {
+                        'L' => New<IfcQuantityLength>(q => { q.Name = name; q.LengthValue = Math.Round(value, 1); }),
+                        'A' => New<IfcQuantityArea>(q => { q.Name = name; q.AreaValue = Math.Round(value, 3); }),
+                        _ => (IfcPhysicalSimpleQuantity)New<IfcQuantityVolume>(q => { q.Name = name; q.VolumeValue = Math.Round(value, 3); })
+                    });
+            });
+            New<IfcRelDefinesByProperties>(r => { r.RelatingPropertyDefinition = set; r.RelatedObjects.Add(product); });
+        }
+
+        /// <summary>A level that is only a reference is no storey: what stands on it goes in the storey under it, placed on that storey's at its height over it.</summary>
+        private void FoldReferenceLevels()
+        {
+            foreach (var level in _document.Levels.Where(level => !level.BuildingStorey).ToList())
+            {
+                var hostLevel = BuildingStoreys.Host(_document, level);
+                if (hostLevel == level || !_storeys.TryGetValue(level.Id, out var reference) || !_storeys.TryGetValue(hostLevel.Id, out var host)) continue;
+                foreach (var relation in _model.Instances.OfType<IfcRelContainedInSpatialStructure>().Where(each => each.RelatingStructure == reference).ToList())
+                    relation.RelatingStructure = host;
+                foreach (var relation in _model.Instances.OfType<IfcRelAggregates>().Where(each => each.RelatingObject == reference).ToList())
+                    relation.RelatingObject = host;
+                foreach (var relation in _model.Instances.OfType<IfcRelAggregates>().Where(each => each.RelatedObjects.Contains(reference)).ToList())
+                {
+                    relation.RelatedObjects.Remove(reference);
+                    if (relation.RelatedObjects.Count == 0) _model.Delete(relation);
+                }
+                if (reference.ObjectPlacement is IfcLocalPlacement placement)
+                {
+                    placement.PlacementRelTo = host.ObjectPlacement;
+                    placement.RelativePlacement = Placement(0, 0, level.Elevation - hostLevel.Elevation);
+                    reference.ObjectPlacement = null;
+                }
+                _model.Delete(reference);
+                _storeys[level.Id] = host;
+            }
         }
 
         /// <summary>Each element's classification, its type's or a room's own, as IFC2x3 keeps one: a reference to its code.</summary>
@@ -174,7 +277,8 @@ public static class Ifc2x3Export
                 context.CoordinateSpaceDimension = 3;
                 context.Precision = 1e-5;
                 context.WorldCoordinateSystem = Placement(0, 0, 0);
-                context.TrueNorth = Direction(0, 1, 0);
+                var north = _document.ProjectInformation.TrueNorth * Math.PI / 180;
+                context.TrueNorth = New<IfcDirection>(direction => direction.SetXY(Round(Math.Sin(north)), Round(Math.Cos(north))));
             });
             var survey = _document.ProjectInformation.SurveyOffset;
             _origin = New<IfcLocalPlacement>(p => p.RelativePlacement = Placement(survey.X, survey.Y, 0));
@@ -189,8 +293,54 @@ public static class Ifc2x3Export
                 p.RepresentationContexts.Add(_context);
             });
 
-            var site = New<IfcSite>(s => { s.Name = string.IsNullOrWhiteSpace(information.Address) ? "Site" : information.Address; s.CompositionType = IfcElementCompositionEnum.ELEMENT; s.ObjectPlacement = _origin; });
-            var building = New<IfcBuilding>(b => { b.Name = string.IsNullOrWhiteSpace(information.Name) ? "Building" : information.Name; b.CompositionType = IfcElementCompositionEnum.ELEMENT; b.ObjectPlacement = _origin; });
+            var address = PostalAddress(information);
+            var site = _site = New<IfcSite>(s =>
+            {
+                s.Name = string.IsNullOrWhiteSpace(information.Address) ? "Site" : information.Address;
+                s.CompositionType = IfcElementCompositionEnum.ELEMENT;
+                s.ObjectPlacement = _origin;
+                if (Georeference.Site(information) is var (latitude, longitude))
+                {
+                    s.RefLatitude = new IfcCompoundPlaneAngleMeasure(Georeference.Compound(latitude).ToList());
+                    s.RefLongitude = new IfcCompoundPlaneAngleMeasure(Georeference.Compound(longitude).ToList());
+                }
+                s.RefElevation = information.SiteAltitude * 1000;
+                if (address is not null) s.SiteAddress = address;
+            });
+            var building = _building = New<IfcBuilding>(b =>
+            {
+                b.Name = string.IsNullOrWhiteSpace(information.Name) ? "Building" : information.Name;
+                b.CompositionType = IfcElementCompositionEnum.ELEMENT;
+                b.ObjectPlacement = _origin;
+                b.ElevationOfRefHeight = information.SiteAltitude * 1000;
+                if (address is not null) b.BuildingAddress = address;
+            });
+
+            // IFC2x3 has no IfcMapConversion: the map grid and the file's place on it go on the site as the property sets
+            // buildingSMART's georeferencing guidance gives for it, read as IFC4's entities would be.
+            if (Georeference.MapConversion(information) is var (eastings, northings, abscissa, ordinate))
+            {
+                var (description, geodetic, vertical, projection, zone) = Georeference.Describe(information.MapCrs);
+                Set(site, "ePSet_ProjectedCRS", new Dictionary<string, IfcValue?>
+                {
+                    ["Name"] = new IfcLabel(Georeference.Named(information.MapCrs)),
+                    ["Description"] = description is null ? null : new IfcText(description),
+                    ["GeodeticDatum"] = geodetic is null ? null : new IfcIdentifier(geodetic),
+                    ["VerticalDatum"] = vertical is null ? null : new IfcIdentifier(vertical),
+                    ["MapProjection"] = projection is null ? null : new IfcIdentifier(projection),
+                    ["MapZone"] = zone is null ? null : new IfcIdentifier(zone),
+                    ["MapUnit"] = new IfcLabel("METRE")
+                });
+                Set(site, "ePSet_MapConversion", new Dictionary<string, IfcValue?>
+                {
+                    ["Eastings"] = new IfcLengthMeasure(eastings),
+                    ["Northings"] = new IfcLengthMeasure(northings),
+                    ["OrthogonalHeight"] = new IfcLengthMeasure(information.SiteAltitude),
+                    ["XAxisAbscissa"] = new IfcReal(Round(abscissa)),
+                    ["XAxisOrdinate"] = new IfcReal(Round(ordinate)),
+                    ["Scale"] = new IfcReal(0.001)
+                });
+            }
             Aggregate(project, site);
             Aggregate(site, building);
 
@@ -208,6 +358,24 @@ public static class Ifc2x3Export
                 _storeys[level.Id] = storey;
             }
         }
+
+        /// <summary>The project's address as IfcPostalAddress: its lines, town, region and postcode, and country - none where it has none.</summary>
+        private IfcPostalAddress? PostalAddress(ProjectInformation information)
+        {
+            if (string.IsNullOrWhiteSpace(information.Address)) return null;
+            var (lines, town, region, postcode, country) = Georeference.Postal(information.Address, information.ClearanceStandard.IsUs());
+            return New<IfcPostalAddress>(address =>
+            {
+                address.Purpose = IfcAddressTypeEnum.SITE;
+                foreach (var line in lines) address.AddressLines.Add(line);
+                if (town is not null) address.Town = town;
+                if (region is not null) address.Region = region;
+                if (postcode is not null) address.PostalCode = postcode;
+                address.Country = country;
+            });
+        }
+
+        private static double Round(double value) => Math.Abs(value) < 1e-12 ? 0 : Math.Round(value, 12);
 
         private void Aggregate(IfcObjectDefinition whole, IfcObjectDefinition part) =>
             New<IfcRelAggregates>(r => { r.RelatingObject = whole; r.RelatedObjects.Add(part); });

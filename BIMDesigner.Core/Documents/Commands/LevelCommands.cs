@@ -26,6 +26,27 @@ public sealed class AddLevelCommand : IUndoableCommand
 }
 
 /// <summary>Renames a storey.</summary>
+/// <summary>Makes a level a storey of the building, or only a level to refer to (round 176).</summary>
+public sealed class SetBuildingStoreyCommand : IUndoableCommand
+{
+    private readonly Level _level;
+    private readonly bool _from;
+    private readonly bool _to;
+
+    public SetBuildingStoreyCommand(Level level, bool storey)
+    {
+        _level = level;
+        _from = level.BuildingStorey;
+        _to = storey;
+    }
+
+    public string Name => _to ? $"Make {_level.Name} a Storey" : $"Make {_level.Name} a Reference Level";
+
+    public void Redo() => _level.BuildingStorey = _to;
+
+    public void Undo() => _level.BuildingStorey = _from;
+}
+
 public sealed class RenameLevelCommand : IUndoableCommand
 {
     private readonly Level _level;

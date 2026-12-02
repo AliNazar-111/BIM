@@ -383,7 +383,34 @@ public enum ComponentForm
     GreaseSeparator,
 
     /// <summary>A restaurant's booth: two high-backed benches facing each other across a table (round 172).</summary>
-    Booth
+    Booth,
+
+    /// <summary>A gym's treadmill: its deck and belt, the console on its posts at its front (round 173).</summary>
+    Treadmill,
+
+    /// <summary>A gym's exercise bike: its frame, saddle, handlebars and flywheel (round 173).</summary>
+    ExerciseBike,
+
+    /// <summary>A gym's rowing machine: its rail, seat and flywheel (round 173).</summary>
+    RowingMachine,
+
+    /// <summary>A gym's weight bench, the rack for the bar at its head (round 173).</summary>
+    WeightBench,
+
+    /// <summary>A gym's dumbbell rack, its dumbbells on two shelves (round 173).</summary>
+    DumbbellRack,
+
+    /// <summary>An office's multifunction copier: its body, the scanner on top, its paper trays (round 174).</summary>
+    Copier,
+
+    /// <summary>A server or comms rack: its cabinet, the perforated door on its face (round 174).</summary>
+    ServerRack,
+
+    /// <summary>A safe: its body, its door and handle on its face (round 174).</summary>
+    Safe,
+
+    /// <summary>A queue barrier: two posts on their bases, the belt between them (round 174).</summary>
+    QueueBarrier
 }
 
 /// <summary>

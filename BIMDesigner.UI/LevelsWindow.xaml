@@ -1,7 +1,7 @@
 <Window x:Class="BIMDesigner.UI.LevelsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Levels" Height="440" Width="520"
+        Title="Levels" Height="460" Width="640"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         Background="{StaticResource Bg.Window}"
@@ -18,7 +18,7 @@
                            FontSize="{StaticResource UiFontSizeSmall}" FontWeight="SemiBold"/>
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" LineHeight="18"
                            Foreground="{StaticResource Text.Muted}"
-                           Text="Edit a name or an elevation in place. Moving a level moves everything hosted on it, and every wall that reaches up to it follows."/>
+                           Text="Edit a name or an elevation in place. Moving a level moves everything hosted on it, and every wall that reaches up to it follows. Untick Building Storey for a level only to refer to - a parapet's top, a ridge: in the IFC and COBie what stands on it is the storey's under it."/>
             </StackPanel>
         </Border>
 
@@ -48,8 +48,10 @@
                   SelectionChanged="OnSelectionChanged"
                   CellEditEnding="OnCellEditEnding">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="Name" Width="*" Binding="{Binding Name}"/>
+                <DataGridTextColumn Header="Name" Width="*" MinWidth="160" Binding="{Binding Name}"/>
                 <DataGridTextColumn Header="Elevation" Width="150" Binding="{Binding Elevation}"/>
+                <DataGridCheckBoxColumn Header="Building Storey" Width="125"
+                                        Binding="{Binding BuildingStorey, UpdateSourceTrigger=PropertyChanged}"/>
                 <DataGridTextColumn Header="On this level" Width="110" IsReadOnly="True"
                                     Binding="{Binding Contents, Mode=OneWay}"/>
             </DataGrid.Columns>

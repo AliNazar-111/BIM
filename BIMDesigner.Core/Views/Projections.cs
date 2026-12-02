@@ -17,7 +17,8 @@ public readonly record struct ProjectedLine(Point2D From, Point2D To, Guid Eleme
 public sealed record ProjectedPick(Point2D A, Point2D B, Point2D C, double DepthA, double DepthB, double DepthC, Guid ElementId);
 
 /// <summary>A level across an elevation: its name, and how high it is on the drawing.</summary>
-public readonly record struct ProjectedLevel(string Name, double Elevation, double Y);
+/// <summary>A level as an elevation or perspective draws it: its name, height, where it falls, and its height as labelled - from the project's 0 or above datum.</summary>
+public readonly record struct ProjectedLevel(string Name, double Elevation, double Y, string Label = "");
 
 /// <summary>
 /// A view of the model drawn flat: what a 3D view or an elevation looks like on paper. Faces are
@@ -155,7 +156,7 @@ public static class Projections
         var eye = Point3D.On(middle + outward * reach, 0);
         var camera = new Camera3D(eye, Point3D.On(middle, 0), Perspective: false);
 
-        var levels = document.Levels.Select(level => new ProjectedLevel(level.Name, level.Elevation, level.Elevation)).ToList();
+        var levels = document.Levels.Select(level => new ProjectedLevel(level.Name, level.Elevation, level.Elevation, Architecture.BuildingStoreys.Elevation(document, level.Elevation))).ToList();
         return Draw(meshes, camera, VisualStyle.HiddenLine, null, null, levels);
     }
 
@@ -168,7 +169,7 @@ public static class Projections
 
         var levels = document.Levels
             .Where(level => level.Elevation - floor >= frame.Crop.Min.Y - 1 && level.Elevation - floor <= frame.Crop.Max.Y + 1)
-            .Select(level => new ProjectedLevel(level.Name, level.Elevation, level.Elevation - frame.Camera.Eye.Z))
+            .Select(level => new ProjectedLevel(level.Name, level.Elevation, level.Elevation - frame.Camera.Eye.Z, Architecture.BuildingStoreys.Elevation(document, level.Elevation)))
             .ToList();
         var crop = new BoundingBox2D(frame.Crop.Min.X, frame.Crop.Min.Y, frame.Crop.Max.X, frame.Crop.Max.Y);
         return Draw(meshes, frame.Camera, VisualStyle.HiddenLine, frame.Crop, crop, levels);

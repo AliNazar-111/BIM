@@ -175,7 +175,13 @@ public static class ProjectTemplates
             info.GroundSnowLoad = Math.Max(0, spec.GroundSnowLoad);
             info.FrostDepth = Math.Max(0, spec.FrostDepth);
         }
-        else info.HeatingLocation = spec.HeatingLocation;
+        else
+        {
+            info.HeatingLocation = spec.HeatingLocation;
+
+            // An English project is set out on British National Grid; its survey point and site are left for the surveyor's figures.
+            info.MapCrs = "EPSG:27700";
+        }
 
         // A level for each storey from the ground up, and the roof's over the top one - the template's two levels the first of them.
         var storeys = Math.Clamp(spec.Storeys, 1, MostStoreys);

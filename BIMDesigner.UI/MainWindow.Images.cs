@@ -89,18 +89,19 @@ public partial class MainWindow
     private (bool Placed, string? Problem) Georeferenced(ImageUnderlay picture, WorldFile world, List<IUndoableCommand> steps)
     {
         var survey = _document.ProjectInformation.SurveyOffset;
-        var (placed, problem) = ImageUnderlays.Place(world, picture.PixelWidth, picture.PixelHeight, survey);
+        var (origin0, grid) = BIMDesigner.Core.Documents.Georeference.Frame(_document.ProjectInformation);
+        var (placed, problem) = ImageUnderlays.Place(world, picture.PixelWidth, picture.PixelHeight, origin0, grid);
         if (placed is not var (location, rotation, scale)) return (false, problem);
 
         var middle = new Point2D(location.X, location.Y) + new Vector2D(picture.PixelWidth * scale / 2, picture.PixelHeight * scale / 2);
-        if (survey.X == 0 && survey.Y == 0 && Math.Max(Math.Abs(middle.X), Math.Abs(middle.Y)) > 10_000_000)
+        if (BIMDesigner.Core.Documents.Georeference.Origin(_document.ProjectInformation) is null && Math.Max(Math.Abs(middle.X), Math.Abs(middle.Y)) > 10_000_000)
         {
             var information = _document.ProjectInformation;
             var origin = new Vector2D(Math.Round(middle.X / 1000) * 1000, Math.Round(middle.Y / 1000) * 1000);
             var command = new DelegateCommand("Set Survey Point", () => information.SurveyOffset = origin, () => information.SurveyOffset = survey);
             command.Redo();
             steps.Add(command);
-            (placed, _) = ImageUnderlays.Place(world, picture.PixelWidth, picture.PixelHeight, origin);
+            (placed, _) = ImageUnderlays.Place(world, picture.PixelWidth, picture.PixelHeight, origin, grid);
             (location, rotation, scale) = placed!.Value;
         }
 
@@ -234,7 +235,7 @@ public partial class MainWindow
     {
         try
         {
-            File.WriteAllText(path, ImageUnderlays.For(picture, _document.ProjectInformation.SurveyOffset).ToString());
+            File.WriteAllText(path, ImageUnderlays.For(picture, BIMDesigner.Core.Documents.Georeference.Frame(_document.ProjectInformation).Origin, BIMDesigner.Core.Documents.Georeference.GridAngle(_document.ProjectInformation)).ToString());
             StatusHint.Text = $"Saved {Path.GetFileName(path)}: beside {Path.GetFileName(picture.Source)}, a GIS or another BIM program puts the picture where it lies here, in metres on the project's grid.";
             return true;
         }

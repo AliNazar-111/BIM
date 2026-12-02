@@ -228,7 +228,7 @@ public partial class ModelView
                 var middle = new CorePoint3D(_view._target.X * MillimetresPerUnit, _view._target.Y * MillimetresPerUnit, level.Elevation);
                 if (_view.ToScreen(middle) is not { Y: var y } || y < -20 || y > ActualHeight + 20) continue;
 
-                var label = Text($"{level.Name}   {Units.FormatLength(level.Elevation)}", LabelBrush);
+                var label = Text($"{level.Name}   {Core.Architecture.BuildingStoreys.Elevation(document, level.Elevation)}", LabelBrush);
                 var headX = ActualWidth - label.Width - 30;
                 dc.DrawLine(LevelPen, new Point(8, y), new Point(headX - 8, y));
 

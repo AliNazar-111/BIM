@@ -124,7 +124,7 @@ public sealed class SectionRenderer
 
             if (!labelLevels) continue;
 
-            var text = Text($"{level.Name}   {Units.FormatLength(level.Elevation)}", Page(11), _levelTextBrush);
+            var text = Text($"{level.Name}   {(level.Label.Length > 0 ? level.Label : Units.Elevation(level.Elevation))}", Page(11), _levelTextBrush);
             dc.DrawText(text, new Point(right.X + Page(6), right.Y - text.Height - Page(2)));
         }
     }

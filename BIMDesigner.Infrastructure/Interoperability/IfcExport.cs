@@ -11,6 +11,7 @@ using BIMDesigner.Core.Views;
 using Xbim.Common;
 using Xbim.Common.Step21;
 using Xbim.Ifc;
+using Xbim.Ifc4.ActorResource;
 using Xbim.Ifc4.GeometricConstraintResource;
 using Xbim.Ifc4.GeometricModelResource;
 using Xbim.Ifc4.GeometryResource;
@@ -21,6 +22,7 @@ using Xbim.Ifc4.MeasureResource;
 using Xbim.Ifc4.ProductExtension;
 using Xbim.Ifc4.ProfileResource;
 using Xbim.Ifc4.PropertyResource;
+using Xbim.Ifc4.QuantityResource;
 using Xbim.Ifc4.RepresentationResource;
 using Xbim.Ifc4.ElectricalDomain;
 using Xbim.Ifc4.HvacDomain;
@@ -240,7 +242,167 @@ public static partial class IfcExport
             ExportHandover();
             ExportSystems(building);
             if (Analytical) ExportAnalytical(building);
+
+            // The site, the building and its storeys measured; then the levels that are only references folded into their storeys.
+            DescribeSpatialStructure(project, building);
+            FoldReferenceLevels();
         }
+
+        // ---- the spatial structure described (round 176) ---------------------------
+
+        private IfcSite? _site;
+
+        /// <summary>
+        /// The site, the building and each storey as IFC4 describes them: Pset_SiteCommon and Qto_SiteBaseQuantities with the site's
+        /// boundary as its footprint, Pset_BuildingCommon and Qto_BuildingBaseQuantities, Pset_BuildingStoreyCommon and
+        /// Qto_BuildingStoreyBaseQuantities - and the client as the project's actor.
+        /// </summary>
+        private void DescribeSpatialStructure(IfcProject project, IfcBuilding building)
+        {
+            var information = _document.ProjectInformation;
+            var sprinklered = information.Sprinklered;
+
+            foreach (var level in BuildingStoreys.Storeys(_document))
+            {
+                if (!_storeys.TryGetValue(level.Id, out var storey)) continue;
+                var figures = BuildingStoreys.Figures(_document, level);
+                WriteSet(storey, "Pset_BuildingStoreyCommon", new Dictionary<string, IfcValue?>
+                {
+                    ["EntranceLevel"] = new IfcBoolean(figures.Entrance),
+                    ["AboveGround"] = new IfcLogical(figures.AboveGround),
+                    ["SprinklerProtection"] = new IfcBoolean(sprinklered),
+                    ["SprinklerProtectionAutomatic"] = sprinklered ? new IfcBoolean(true) : null,
+                    ["GrossPlannedArea"] = new IfcAreaMeasure(Math.Round(figures.GrossArea / 1e6, 3)),
+                    ["NetPlannedArea"] = new IfcAreaMeasure(Math.Round(figures.NetArea / 1e6, 3))
+                });
+                WriteQuantities(storey, "Qto_BuildingStoreyBaseQuantities",
+                    LengthQuantity("GrossHeight", figures.GrossHeight),
+                    figures.NetHeight is { } net ? LengthQuantity("NetHeight", net) : null,
+                    AreaQuantity("GrossFloorArea", figures.GrossArea / 1e6),
+                    AreaQuantity("NetFloorArea", figures.NetArea / 1e6),
+                    VolumeQuantity("GrossVolume", figures.GrossVolume / 1e9));
+            }
+
+            var whole = BuildingStoreys.Building(_document);
+            var construction = information.ClearanceStandard.IsUs() && information.ConstructionType != ConstructionType.NotSet
+                ? System.Text.RegularExpressions.Regex.Replace(information.ConstructionType.ToString(), "([IV]+)([AB])$", "$1-$2")
+                : null;
+            WriteSet(building, "Pset_BuildingCommon", new Dictionary<string, IfcValue?>
+            {
+                ["NumberOfStoreys"] = new IfcInteger(whole.Storeys),
+                ["OccupancyType"] = string.IsNullOrWhiteSpace(information.BuildingType) ? null : new IfcLabel(information.BuildingType),
+                ["FireProtectionClass"] = construction is null ? null : new IfcLabel(construction),
+                ["SprinklerProtection"] = new IfcBoolean(sprinklered),
+                ["SprinklerProtectionAutomatic"] = sprinklered ? new IfcBoolean(true) : null,
+                ["GrossPlannedArea"] = new IfcAreaMeasure(Math.Round(whole.GrossArea / 1e6, 3)),
+                ["NetPlannedArea"] = new IfcAreaMeasure(Math.Round(whole.NetArea / 1e6, 3))
+            });
+            WriteQuantities(building, "Qto_BuildingBaseQuantities",
+                LengthQuantity("Height", whole.Height),
+                AreaQuantity("FootprintArea", whole.Footprint / 1e6),
+                AreaQuantity("GrossFloorArea", whole.GrossArea / 1e6),
+                AreaQuantity("NetFloorArea", whole.NetArea / 1e6),
+                VolumeQuantity("GrossVolume", whole.GrossVolume / 1e9));
+
+            if (_site is { } site && BuildingStoreys.Site(_document, whole) is { } land)
+            {
+                WriteSet(site, "Pset_SiteCommon", new Dictionary<string, IfcValue?>
+                {
+                    ["TotalArea"] = new IfcAreaMeasure(Math.Round(land.Area / 1e6, 3)),
+                    ["BuildableArea"] = land.Buildable is { } buildable ? new IfcAreaMeasure(Math.Round(buildable / 1e6, 3)) : null,
+                    ["SiteCoverageRatio"] = land.Coverage > 0 ? new IfcPositiveRatioMeasure(Math.Round(land.Coverage, 4)) : null,
+                    ["FloorAreaRatio"] = land.FloorAreaRatio > 0 ? new IfcPositiveRatioMeasure(Math.Round(land.FloorAreaRatio, 4)) : null
+                });
+                WriteQuantities(site, "Qto_SiteBaseQuantities",
+                    LengthQuantity("GrossPerimeter", land.Perimeter),
+                    AreaQuantity("GrossArea", land.Area / 1e6));
+
+                // Its boundary as its footprint, closed.
+                var corners = land.Boundary.Boundary;
+                site.Representation = New<IfcProductDefinitionShape>(shape => shape.Representations.Add(New<IfcShapeRepresentation>(r =>
+                {
+                    r.ContextOfItems = _context;
+                    r.RepresentationIdentifier = "FootPrint";
+                    r.RepresentationType = "GeometricCurveSet";
+                    r.Items.Add(New<IfcGeometricCurveSet>(set => set.Elements.Add(New<IfcPolyline>(line =>
+                    {
+                        foreach (var corner in corners.Append(corners[0])) line.Points.Add(Point2Dto(corner));
+                    }))));
+                })));
+            }
+
+            // The client, as the project's actor in the role of client.
+            if (!string.IsNullOrWhiteSpace(information.Client))
+                New<IfcRelAssignsToActor>(relation =>
+                {
+                    relation.RelatedObjects.Add(project);
+                    relation.RelatingActor = New<IfcActor>(actor =>
+                    {
+                        actor.Name = information.Client;
+                        actor.TheActor = New<IfcOrganization>(organisation => organisation.Name = information.Client);
+                    });
+                    relation.ActingRole = New<IfcActorRole>(role => role.Role = IfcRoleEnum.CLIENT);
+                });
+        }
+
+        /// <summary>
+        /// A level that is only a reference is no storey: what stands on it is put in the storey it is in, the nearest storey under it,
+        /// its spaces made that storey's, and its placement kept for what is placed on it, now on that storey's at its height over it.
+        /// </summary>
+        private void FoldReferenceLevels()
+        {
+            foreach (var level in _document.Levels.Where(level => !level.BuildingStorey).ToList())
+            {
+                var hostLevel = BuildingStoreys.Host(_document, level);
+                if (hostLevel == level || !_storeys.TryGetValue(level.Id, out var reference) || !_storeys.TryGetValue(hostLevel.Id, out var host)) continue;
+
+                foreach (var relation in _model.Instances.OfType<IfcRelContainedInSpatialStructure>().Where(each => each.RelatingStructure == reference).ToList())
+                    relation.RelatingStructure = host;
+                foreach (var relation in _model.Instances.OfType<IfcRelAggregates>().Where(each => each.RelatingObject == reference).ToList())
+                    relation.RelatingObject = host;
+                foreach (var relation in _model.Instances.OfType<IfcRelAggregates>().Where(each => each.RelatedObjects.Contains(reference)).ToList())
+                {
+                    relation.RelatedObjects.Remove(reference);
+                    if (relation.RelatedObjects.Count == 0) _model.Delete(relation);
+                }
+
+                if (reference.ObjectPlacement is IfcLocalPlacement placement)
+                {
+                    placement.PlacementRelTo = host.ObjectPlacement;
+                    placement.RelativePlacement = Placement(Point3D(0, 0, level.Elevation - hostLevel.Elevation));
+                    reference.ObjectPlacement = null;
+                }
+
+                _model.Delete(reference);
+                _storeys[level.Id] = host;
+            }
+        }
+
+        /// <summary>A product's base quantities: an IfcElementQuantity of those given, related to it - nothing where none is.</summary>
+        private void WriteQuantities(IfcObject product, string name, params IfcPhysicalSimpleQuantity?[] quantities)
+        {
+            var given = quantities.OfType<IfcPhysicalSimpleQuantity>().ToList();
+            if (given.Count == 0) return;
+            var set = New<IfcElementQuantity>(quantity =>
+            {
+                quantity.Name = name;
+                foreach (var each in given) quantity.Quantities.Add(each);
+            });
+            New<IfcRelDefinesByProperties>(relation =>
+            {
+                relation.RelatingPropertyDefinition = set;
+                relation.RelatedObjects.Add(product);
+            });
+        }
+
+        private IfcQuantityLength LengthQuantity(string name, double millimetres) =>
+            New<IfcQuantityLength>(quantity => { quantity.Name = name; quantity.LengthValue = Math.Round(millimetres, 1); });
+
+        private IfcQuantityArea AreaQuantity(string name, double squareMetres) =>
+            New<IfcQuantityArea>(quantity => { quantity.Name = name; quantity.AreaValue = Math.Round(squareMetres, 3); });
+
+        private IfcQuantityVolume VolumeQuantity(string name, double cubicMetres) =>
+            New<IfcQuantityVolume>(quantity => { quantity.Name = name; quantity.VolumeValue = Math.Round(cubicMetres, 3); });
 
         /// <summary>
         /// Each element's classification - its type's code, or a room's own - as a reference into
@@ -469,8 +631,38 @@ public static partial class IfcExport
                 context.CoordinateSpaceDimension = 3;
                 context.Precision = Precision;
                 context.WorldCoordinateSystem = Placement(Point3D(0, 0, 0));
-                context.TrueNorth = Direction(0, 1, 0);
+
+                // True north as it lies on the plan - two dimensional, as IFC4's North2D rule asks - turned with a linked model put where its link puts it.
+                var north = (_document.ProjectInformation.TrueNorth - (Origin is var (_, _, _, turned) ? turned : 0)) * Math.PI / 180;
+                context.TrueNorth = New<IfcDirection>(direction => direction.SetXY(Round(Math.Sin(north)), Round(Math.Cos(north))));
             });
+
+            // Where the file is on the map grid: its origin's eastings and northings, the grid's north, the height of its 0 (IFC4 IfcMapConversion).
+            if (Origin is null && Georeference.MapConversion(_document.ProjectInformation) is var (eastings, northings, abscissa, ordinate))
+            {
+                var crs = _document.ProjectInformation.MapCrs;
+                var (description, geodetic, vertical, projection, zone) = Georeference.Describe(crs);
+                New<IfcMapConversion>(conversion =>
+                {
+                    conversion.SourceCRS = _context;
+                    conversion.TargetCRS = New<IfcProjectedCRS>(target =>
+                    {
+                        target.Name = Georeference.Named(crs);
+                        if (description is not null) target.Description = description;
+                        if (geodetic is not null) target.GeodeticDatum = geodetic;
+                        if (vertical is not null) target.VerticalDatum = vertical;
+                        if (projection is not null) target.MapProjection = projection;
+                        if (zone is not null) target.MapZone = zone;
+                        target.MapUnit = SiUnit(IfcUnitEnum.LENGTHUNIT, IfcSIUnitName.METRE);
+                    });
+                    conversion.Eastings = eastings;
+                    conversion.Northings = northings;
+                    conversion.OrthogonalHeight = _document.ProjectInformation.SiteAltitude;
+                    conversion.XAxisAbscissa = Round(abscissa);
+                    conversion.XAxisOrdinate = Round(ordinate);
+                    conversion.Scale = 0.001;
+                });
+            }
 
             // Everything is placed from here: the origin, or - for a model brought in from a national grid - back where it was set out.
             var survey = _document.ProjectInformation.SurveyOffset;
@@ -505,11 +697,21 @@ public static partial class IfcExport
         {
             var information = _document.ProjectInformation;
 
-            var site = New<IfcSite>(s =>
+            var address = PostalAddress(information);
+            var site = _site = New<IfcSite>(s =>
             {
                 s.Name = string.IsNullOrWhiteSpace(information.Address) ? "Site" : information.Address;
                 s.CompositionType = IfcElementCompositionEnum.ELEMENT;
                 s.ObjectPlacement = _origin;
+
+                // Where the site is on the earth, and how high its 0 is above the sea.
+                if (Georeference.Site(information) is var (latitude, longitude))
+                {
+                    s.RefLatitude = new IfcCompoundPlaneAngleMeasure(Georeference.Compound(latitude).ToList());
+                    s.RefLongitude = new IfcCompoundPlaneAngleMeasure(Georeference.Compound(longitude).ToList());
+                }
+                s.RefElevation = information.SiteAltitude * 1000;
+                if (address is not null) s.SiteAddress = address;
             });
 
             var building = New<IfcBuilding>(b =>
@@ -517,6 +719,8 @@ public static partial class IfcExport
                 b.Name = string.IsNullOrWhiteSpace(information.Name) ? "Building" : information.Name;
                 b.CompositionType = IfcElementCompositionEnum.ELEMENT;
                 b.ObjectPlacement = _origin;
+                b.ElevationOfRefHeight = information.SiteAltitude * 1000;
+                if (address is not null) b.BuildingAddress = address;
             });
 
             Aggregate(project, site);
@@ -549,6 +753,25 @@ public static partial class IfcExport
 
         private IfcBuildingStorey? StoreyOf(Element element) =>
             _storeys.TryGetValue(element.LevelId, out var storey) ? storey : _storeys.Values.FirstOrDefault();
+
+        /// <summary>The project's address as IfcPostalAddress: its lines, town, region and postcode, and country - none where it has none.</summary>
+        private IfcPostalAddress? PostalAddress(ProjectInformation information)
+        {
+            if (string.IsNullOrWhiteSpace(information.Address)) return null;
+            var (lines, town, region, postcode, country) = Georeference.Postal(information.Address, information.ClearanceStandard.IsUs());
+            return New<IfcPostalAddress>(address =>
+            {
+                address.Purpose = IfcAddressTypeEnum.SITE;
+                foreach (var line in lines) address.AddressLines.Add(line);
+                if (town is not null) address.Town = town;
+                if (region is not null) address.Region = region;
+                if (postcode is not null) address.PostalCode = postcode;
+                address.Country = country;
+            });
+        }
+
+        /// <summary>A direction's ratio with the last bits of a sine or cosine's rounding taken off, so a right angle is written 0 and 1.</summary>
+        private static double Round(double value) => Math.Abs(value) < 1e-12 ? 0 : Math.Round(value, 12);
 
         /// <summary>Puts a product on its storey, which is how a viewer's tree is built.</summary>
         // What each element went out as, for the programme's tasks to name what they build.

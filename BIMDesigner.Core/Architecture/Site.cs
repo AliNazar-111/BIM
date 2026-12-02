@@ -308,10 +308,21 @@ public static class PropertyLines
         // Its floors there and the bodies of its walls, as one - all inside the outside of them,
         // so a house drawn without its floor yet still covers what its walls stand round.
         var outlines = floors.Where(floor => Math.Abs(Elevation(floor) - lowest) < 1).Select(floor => floor.Boundary).ToList();
-        foreach (var wall in walls.Where(wall => Math.Abs(Elevation(wall) - lowest) < 1))
+        var standing = walls.Where(wall => Math.Abs(Elevation(wall) - lowest) < 1).ToList();
+        foreach (var wall in standing)
         {
             var half = document.GetWallType(wall)!.Structure.TotalWidth / 2;
-            if (half > 0) outlines.Add(CurtainGeometry.Band(wall, document.GetWallType(wall)!, 0, wall.Length, half, -half));
+            if (half <= 0) continue;
+            outlines.Add(CurtainGeometry.Band(wall, document.GetWallType(wall)!, 0, wall.Length, half, -half));
+
+            // Where it meets another wall end to end - a corner - carried on half its thickness, so the corner's square is covered too.
+            foreach (var (end, along) in new[] { (wall.Start, Math.Min(1.0, wall.Length)), (wall.End, Math.Max(0, wall.Length - 1)) })
+            {
+                if (!standing.Any(other => !ReferenceEquals(other, wall) && (other.Start.DistanceTo(end) < 1 || other.End.DistanceTo(end) < 1))) continue;
+                var onward = (end - wall.LocationCurve.PointAt(along)).NormalisedOrDefault(new Vector2D(1, 0));
+                var across = new Vector2D(-onward.Y, onward.X) * half;
+                outlines.Add(new[] { end + across, end + across + onward * half, end - across + onward * half, end - across });
+            }
         }
 
         if (outlines.Count == 0) return 0;
@@ -436,6 +447,6 @@ public static class SpotElevations
     {
         var (height, what) = Reading(document, spot);
         var prefix = what switch { "Floor" => "FFL", "Ground" => "GL", "Pad" => "PL", "Ramp" => "RL", "Roof" => "RL", _ => "LVL" };
-        return $"{prefix} {Units.Elevation(height)}";
+        return $"{prefix} {BuildingStoreys.Elevation(document, height)}";
     }
 }

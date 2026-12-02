@@ -4335,6 +4335,28 @@ public partial class MainWindow : Window
     private static readonly ParameterDefinition LatitudeParameter = new("Latitude (US, °N)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition TrueNorthParameter = new("True North (° clockwise from up the plan)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Graphics);
 
+    /// <summary>Who and what the project is - shown on its sheets and reports and written into its IFC - kept as typed (round 175).</summary>
+    private static readonly ParameterDefinition ProjectNameParameter = new("Project Name", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.IdentityData);
+    private static readonly ParameterDefinition ProjectNumberParameter = new("Project Number", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.IdentityData);
+    private static readonly ParameterDefinition ClientNameParameter = new("Client Name", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.IdentityData);
+    private static readonly ParameterDefinition ProjectAddressParameter = new("Project Address (lines between commas, postcode last)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.IdentityData);
+
+    /// <summary>
+    /// Where the project is on the earth: its site's latitude and longitude, the map grid it is set out on, its origin's place on it
+    /// and grid north - what the IFC's IfcSite and IfcMapConversion carry (round 175).
+    /// </summary>
+    private static readonly ParameterDefinition SiteLatitudeParameter = new("Site Latitude (°, south negative)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition SiteLongitudeParameter = new("Site Longitude (°, west negative)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition MapCrsParameter = new("Map Coordinate System (EPSG code)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition SurveyEastingParameter = new("Survey Point Easting (m, the origin on the grid)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition SurveyNorthingParameter = new("Survey Point Northing (m, the origin on the grid)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition GridNorthParameter = new("Grid North (° clockwise from up the plan, blank = true north)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition GeoreferenceParameter = new("Georeference", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
+
+    /// <summary>What levels and spot elevations are labelled from: the project's 0, or the datum - the site's altitude added (round 176).</summary>
+    private static readonly ParameterDefinition LevelsFromParameter = new("Levels Labelled From", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly string[] LevelsFrom = { "Project 0", "Datum (Site Altitude added)" };
+
     /// <summary>Where a US house's heating and cooling ducts run, how well insulated and sealed - what its loads add for them (ASHRAE Table 6) - and its cooling load.</summary>
     private static readonly ParameterDefinition DuctRunParameter = new("Ducts Run In (US)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition DuctInsulationParameter = new("Duct Insulation (US, R)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Graphics);
@@ -4379,6 +4401,30 @@ public partial class MainWindow : Window
         SummerDesignParameter, SummerWetBulbParameter, DailyRangeParameter, LatitudeParameter,
         DuctRunParameter, DuctInsulationParameter, DuctsSealedParameter, CoolingLoadParameter
     };
+
+    /// <summary>
+    /// The survey point's easting or northing as typed, metres - the other kept as it is shown, from the survey offset where
+    /// none was set; blank both, none set, and the survey offset's again.
+    /// </summary>
+    private void SetSurveyPoint(string? text, bool east)
+    {
+        var information = _document.ProjectInformation;
+        var said = (text ?? string.Empty).Trim().TrimEnd('m', 'M', ' ');
+        double? value = double.TryParse(said, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.CurrentCulture, out var typed) && double.IsFinite(typed) && Math.Abs(typed) < 1e8
+            ? typed : null;
+        var origin = Georeference.Origin(information);
+        if (value is null)
+        {
+            if (east) information.MapEasting = null; else information.MapNorthing = null;
+        }
+        else
+        {
+            information.MapEasting = east ? value : information.MapEasting ?? (origin is { } o ? o.X / 1000 : 0);
+            information.MapNorthing = east ? information.MapNorthing ?? (origin is { } p ? p.Y / 1000 : 0) : value;
+        }
+        if (information.MapEasting is null || information.MapNorthing is null) (information.MapEasting, information.MapNorthing) = (null, null);
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, RefreshProperties);
+    }
 
     /// <summary>A temperature in °F as typed - "95", "95 °F" - or null for nothing, or what is not one.</summary>
     private static double? Fahrenheit(string? text, double least, double most)
@@ -4441,6 +4487,16 @@ public partial class MainWindow : Window
                     Dispatcher.BeginInvoke(DispatcherPriority.Background, RefreshProperties);
                 },
                 ClearanceStandards.Offered.Select(Clearances.Label).ToArray()),
+            ParameterValue.Bind(ProjectNameParameter, () => _document.ProjectInformation.Name, text =>
+            {
+                if (string.IsNullOrWhiteSpace(text)) return;
+                _document.ProjectInformation.Name = text.Trim();
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, RefreshProjectBrowser);
+            }),
+            ParameterValue.Bind(ProjectNumberParameter, () => _document.ProjectInformation.Number, text => _document.ProjectInformation.Number = (text ?? string.Empty).Trim()),
+            ParameterValue.Bind(ClientNameParameter, () => _document.ProjectInformation.Client, text => _document.ProjectInformation.Client = (text ?? string.Empty).Trim()),
+            ParameterValue.Bind(ProjectAddressParameter, () => _document.ProjectInformation.Address.Replace("\r", string.Empty).Replace("\n", ", "), text =>
+                _document.ProjectInformation.Address = string.Join(", ", (text ?? string.Empty).Split('\n', ',').Select(part => part.Trim()).Where(part => part.Length > 0))),
             ParameterValue.BindChoice(BuildingTypeParameter, () => _document.ProjectInformation.BuildingType, type =>
             {
                 _document.ProjectInformation.BuildingType = type;
@@ -4643,16 +4699,58 @@ public partial class MainWindow : Window
                 _document.ProjectInformation.DailyRange = Math.Clamp(range, 0, 60);
                 HeatingChanged();
             }),
-            ParameterValue.Bind(LatitudeParameter, () => _document.ProjectInformation.Latitude, latitude =>
-            {
-                _document.ProjectInformation.Latitude = Math.Clamp(latitude, 0, 70);
-                HeatingChanged();
-            }),
             ParameterValue.Bind(TrueNorthParameter, () => _document.ProjectInformation.TrueNorth, north =>
             {
                 _document.ProjectInformation.TrueNorth = (north % 360 + 360) % 360;
                 HeatingChanged();
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, RefreshProperties);
             }),
+
+            // Where it is on the earth (round 175): the sun, the IFC's site and map conversion, links by survey point and pictures by world files read it.
+            ParameterValue.Bind(SiteLatitudeParameter,
+                () => _document.ProjectInformation.Render.Latitude is { } latitude ? latitude.ToString("0.######", System.Globalization.CultureInfo.CurrentCulture) : "Not set",
+                text =>
+                {
+                    var latitude = Georeference.ParseAngle(text, 90);
+                    _document.ProjectInformation.Render.Latitude = latitude;
+                    if (latitude is >= 0 and <= 70) _document.ProjectInformation.Latitude = latitude.Value;
+                    HeatingChanged();
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, RefreshProperties);
+                }),
+            ParameterValue.Bind(SiteLongitudeParameter,
+                () => _document.ProjectInformation.Render.Longitude is { } longitude ? longitude.ToString("0.######", System.Globalization.CultureInfo.CurrentCulture) : "Not set",
+                text =>
+                {
+                    _document.ProjectInformation.Render.Longitude = Georeference.ParseAngle(text, 180);
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, RefreshProperties);
+                }),
+            ParameterValue.Bind(MapCrsParameter,
+                () => _document.ProjectInformation.MapCrs.Length == 0 ? "None" : _document.ProjectInformation.MapCrs,
+                text =>
+                {
+                    var said = (text ?? string.Empty).Trim();
+                    _document.ProjectInformation.MapCrs = said.Length == 0 || said.Equals("None", StringComparison.OrdinalIgnoreCase) ? string.Empty : Georeference.Named(said);
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, RefreshProperties);
+                }),
+            ParameterValue.Bind(SurveyEastingParameter,
+                () => Georeference.Origin(_document.ProjectInformation) is { } origin ? (origin.X / 1000).ToString("0.000", System.Globalization.CultureInfo.CurrentCulture) : "Not set",
+                text => SetSurveyPoint(text, east: true)),
+            ParameterValue.Bind(SurveyNorthingParameter,
+                () => Georeference.Origin(_document.ProjectInformation) is { } origin ? (origin.Y / 1000).ToString("0.000", System.Globalization.CultureInfo.CurrentCulture) : "Not set",
+                text => SetSurveyPoint(text, east: false)),
+            ParameterValue.Bind(GridNorthParameter,
+                () => _document.ProjectInformation.GridNorth is { } grid ? grid.ToString("0.######", System.Globalization.CultureInfo.CurrentCulture) : "True north's",
+                text =>
+                {
+                    _document.ProjectInformation.GridNorth = Georeference.ParseAngle(text, 360) is { } grid ? grid is >= 0 and < 360 ? grid : (grid % 360 + 360) % 360 : null;
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, RefreshProperties);
+                }),
+            ParameterValue.ReadOnly(GeoreferenceParameter, () => Georeference.Status(_document.ProjectInformation)),
+            ParameterValue.BindChoice(LevelsFromParameter, () => LevelsFrom[_document.ProjectInformation.LevelsAboveDatum ? 1 : 0], text =>
+            {
+                _document.ProjectInformation.LevelsAboveDatum = text == LevelsFrom[1];
+                Plan.RefreshModel();
+            }, LevelsFrom),
             ParameterValue.BindChoice(DuctRunParameter,
                 () => EnumText.Humanise(_document.ProjectInformation.DuctRun),
                 text =>

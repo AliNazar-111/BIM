@@ -1520,6 +1520,18 @@ internal sealed class ProjectInformationDto
     public double SurveyOffsetX { get; set; }
     public double SurveyOffsetY { get; set; }
 
+    /// <summary>The map grid, by its EPSG code; the model origin's easting and northing on it, m; grid north's angle - none where not set (round 175).</summary>
+    public string? MapCrs { get; set; }
+
+    public double? MapEasting { get; set; }
+
+    public double? MapNorthing { get; set; }
+
+    public double? GridNorth { get; set; }
+
+    /// <summary>Levels labelled above the datum, the site's altitude added; missing for from the project's 0 (round 176).</summary>
+    public bool? LevelsAboveDatum { get; set; }
+
     /// <summary>What its energy rating takes that the model does not say; none in older files.</summary>
     public EnergyDto? Energy { get; set; }
 
@@ -1663,6 +1675,9 @@ internal sealed class LevelDto
 
     /// <summary>The linked model's level it follows; missing for one of its own.</summary>
     public MonitorDto? Monitor { get; set; }
+
+    /// <summary>False for a level that is only a reference, not a storey of the building; missing for a storey (round 176).</summary>
+    public bool? BuildingStorey { get; set; }
 }
 
 /// <summary>A level or gridline following one in a linked model: which, its name, and where it stood when last agreed.</summary>

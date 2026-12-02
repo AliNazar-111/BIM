@@ -72,6 +72,18 @@ public sealed class LevelRow : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Whether it is a storey of the building, or only a level to refer to - the top of a parapet, a ridge.</summary>
+    public bool BuildingStorey
+    {
+        get => Level.BuildingStorey;
+        set
+        {
+            if (value == Level.BuildingStorey) return;
+            Edited?.Invoke(this, LevelEditEventArgs.Storey(Level, value));
+            Refresh();
+        }
+    }
+
     /// <summary>What would go with this level if it were deleted.</summary>
     public string Contents
     {
@@ -92,6 +104,7 @@ public sealed class LevelRow : INotifyPropertyChanged
         Notify(nameof(Name));
         Notify(nameof(Elevation));
         Notify(nameof(Contents));
+        Notify(nameof(BuildingStorey));
     }
 
     private void Notify([CallerMemberName] string? property = null) =>
@@ -100,12 +113,17 @@ public sealed class LevelRow : INotifyPropertyChanged
 
 public sealed class LevelEditEventArgs : EventArgs
 {
-    private LevelEditEventArgs(Level level, string? name, double? elevation)
+    private LevelEditEventArgs(Level level, string? name, double? elevation, bool? storey = null)
     {
         Level = level;
         NewName = name;
         NewElevation = elevation;
+        NewStorey = storey;
     }
+
+    public bool? NewStorey { get; }
+
+    public static LevelEditEventArgs Storey(Level level, bool storey) => new(level, null, null, storey);
 
     public Level Level { get; }
 

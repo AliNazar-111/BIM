@@ -203,7 +203,7 @@ public static class ImageUnderlays
     /// and north) from the grid's. Or why it cannot: a world file in degrees of latitude and longitude, or one that stretches
     /// or skews the picture, which can only be turned and scaled alike both ways.
     /// </summary>
-    public static ((Point2D Location, double Rotation, double Scale)? Placed, string? Problem) Place(WorldFile world, int pixelWidth, int pixelHeight, Vector2D survey)
+    public static ((Point2D Location, double Rotation, double Scale)? Placed, string? Problem) Place(WorldFile world, int pixelWidth, int pixelHeight, Vector2D survey, double gridAngle = 0)
     {
         var size = Math.Sqrt(world.A * world.A + world.D * world.D);
         if (size <= 0 || pixelWidth <= 0 || pixelHeight <= 0) return (null, "Its pixels are of no size.");
@@ -216,19 +216,24 @@ public static class ImageUnderlays
 
         // The picture's bottom left corner: half a pixel left and down of the centre of its bottom left pixel, column 0, row H - 1.
         var (column, row) = (-0.5, pixelHeight - 0.5);
-        var corner = new Point2D((world.A * column + world.B * row + world.C) * 1000 - survey.X, (world.D * column + world.E * row + world.F) * 1000 - survey.Y);
-        var turn = Math.Atan2(world.D, world.A) * 180 / Math.PI;
+        // On the grid, then onto the plan: off the survey point, and turned back by the angle grid north is from up the plan.
+        var (x, y) = ((world.A * column + world.B * row + world.C) * 1000 - survey.X, (world.D * column + world.E * row + world.F) * 1000 - survey.Y);
+        var back = -gridAngle * Math.PI / 180;
+        var corner = new Point2D(x * Math.Cos(back) - y * Math.Sin(back), x * Math.Sin(back) + y * Math.Cos(back));
+        var turn = Math.Atan2(world.D, world.A) * 180 / Math.PI - gridAngle;
         return ((corner, (turn % 360 + 360) % 360, size * 1000), null);
     }
 
     /// <summary>The world file of a picture as it lies on the plan, in metres on the grid the project is set out on.</summary>
-    public static WorldFile For(ImageUnderlay picture, Vector2D survey)
+    public static WorldFile For(ImageUnderlay picture, Vector2D survey, double gridAngle = 0)
     {
-        var turn = picture.Rotation * Math.PI / 180;
+        var turn = (picture.Rotation + gridAngle) * Math.PI / 180;
         var size = picture.Scale / 1000;
         var (a, d) = (size * Math.Cos(turn), size * Math.Sin(turn));
         var centre = picture.ToModel(new Point2D(0.5, picture.PixelHeight - 0.5));
-        return new WorldFile(a, d, d, -a, (centre.X + survey.X) / 1000, (centre.Y + survey.Y) / 1000);
+        var grid = gridAngle * Math.PI / 180;
+        var (x, y) = (centre.X * Math.Cos(grid) - centre.Y * Math.Sin(grid), centre.X * Math.Sin(grid) + centre.Y * Math.Cos(grid));
+        return new WorldFile(a, d, d, -a, (x + survey.X) / 1000, (y + survey.Y) / 1000);
     }
 
     /// <summary>

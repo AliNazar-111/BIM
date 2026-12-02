@@ -60,7 +60,8 @@ public sealed record SectionPiece(
     public double? Distance { get; init; }
 }
 
-public sealed record SectionLevelLine(string Name, double Elevation);
+/// <summary>A level as a section draws it: its name, its height, and its height as labelled - from the project's 0 or above datum.</summary>
+public sealed record SectionLevelLine(string Name, double Elevation, string Label = "");
 
 /// <summary>A grid line the cut crosses: its name, and how far along the cut it stands.</summary>
 public sealed record SectionGridLine(string Name, double Along);
@@ -267,7 +268,7 @@ public static class SectionProjection
 
         var levels = document.Levels
             .OrderBy(level => level.Elevation)
-            .Select(level => new SectionLevelLine(level.Name, level.Elevation))
+            .Select(level => new SectionLevelLine(level.Name, level.Elevation, Architecture.BuildingStoreys.Elevation(document, level.Elevation)))
             .ToList();
 
         // The grid lines the cut crosses, where it crosses them.

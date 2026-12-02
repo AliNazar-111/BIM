@@ -76,7 +76,7 @@ public partial class MainWindow
             return null;
         }
 
-        var surveyed = linked.ProjectInformation.SurveyOffset.Length > 1 && _document.ProjectInformation.SurveyOffset.Length > 1;
+        var surveyed = BIMDesigner.Core.Documents.Georeference.Origin(linked.ProjectInformation) is not null && BIMDesigner.Core.Documents.Georeference.Origin(_document.ProjectInformation) is not null;
         link.Positioning = surveyed ? LinkPositioning.BySurveyPoint : LinkPositioning.OriginToOrigin;
         _history.Execute(new AddElementCommand(_document, link, $"Link {link.Title}"));
         Relinked();

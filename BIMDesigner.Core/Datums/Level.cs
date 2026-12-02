@@ -48,6 +48,12 @@ public sealed class Level
     /// </summary>
     public Guid? StandsOn { get; set; }
 
+    /// <summary>
+    /// Whether it is a storey of the building - an IfcBuildingStorey in the IFC, a floor in COBie - or only a level to refer to:
+    /// the top of a parapet, a ridge, a steel's top, whose elements go out as the storey's they are in (round 176).
+    /// </summary>
+    public bool BuildingStorey { get; set; } = true;
+
     /// <summary>The level of a linked model this one was copied from or paired with, and where it stood when last agreed; null for one of its own.</summary>
     public DatumMonitor? Monitor { get; set; }
 

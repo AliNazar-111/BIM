@@ -214,6 +214,29 @@ public sealed class ProjectInformation
     /// brought to it, and given back in the IFC and BCF it writes, so they line up with the original.
     /// </summary>
     public Geometry.Vector2D SurveyOffset { get; set; }
+
+    /// <summary>
+    /// The map grid the project is set out on - a projected coordinate reference system, by its EPSG code: "EPSG:27700",
+    /// British National Grid, in England - written to the IFC as its IfcProjectedCRS; none named, the IFC is not tied to a map.
+    /// </summary>
+    public string MapCrs { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Where the model's origin is on that grid, metres east and north - its survey point; none set, the survey offset's
+    /// (see <see cref="Georeference.Origin"/>).
+    /// </summary>
+    public double? MapEasting { get; set; }
+
+    public double? MapNorthing { get; set; }
+
+    /// <summary>How far the grid's north is turned from up the plan, degrees clockwise; none set, true north's.</summary>
+    public double? GridNorth { get; set; }
+
+    /// <summary>
+    /// Whether levels and spot elevations are labelled above the datum - the site's altitude added, "+15.500 AOD" - not from the
+    /// project's 0 (round 176).
+    /// </summary>
+    public bool LevelsAboveDatum { get; set; }
 }
 
 /// <summary>
@@ -2797,6 +2820,84 @@ public sealed class BimDocument
             {
                 TypeMark = "BT1", Colour = new ColourRgb(0x6B, 0x4A, 0x2E), Cost = 160m,
                 Description = "A cafe's or restaurant's table for two"
+            },
+            // An office's and a bank's (round 174): a workstation, a meeting table, a filing cabinet, a copier, a server rack, a supply diffuser
+            // rated for an office's outdoor air, a safe, a queue barrier, and a bank's counters - at a standing height, and lowered with a knee recess.
+            new ComponentType("Desk - Workstation 1600 x 800", BuiltInCategory.Furniture, ComponentForm.Desk, 1600, 800, 730)
+            {
+                TypeMark = "OF1", Colour = new ColourRgb(0xD8, 0xCF, 0xBF), Cost = 420m,
+                Description = "An office workstation's desk, one person's place at work"
+            },
+            new ComponentType("Table - Meeting 3600 x 1200", BuiltInCategory.Furniture, ComponentForm.Table, 3600, 1200, 740)
+            {
+                TypeMark = "OF2", Colour = new ColourRgb(0x6B, 0x4A, 0x2E), Cost = 2100m,
+                Description = "A meeting table for ten"
+            },
+            new ComponentType("Filing Cabinet - 4 Drawer 470 x 620", BuiltInCategory.Furniture, ComponentForm.Drawers, 470, 620, 1320)
+            {
+                TypeMark = "OF3", Colour = new ColourRgb(0x9A, 0xA2, 0xAA), Cost = 260m, AgainstWall = true,
+                Description = "A four drawer filing cabinet"
+            },
+            new ComponentType("Copier - Multifunction 620 x 700", BuiltInCategory.SpecialtyEquipment, ComponentForm.Copier, 620, 700, 1200)
+            {
+                TypeMark = "OF4", Colour = new ColourRgb(0xE6, 0xE6, 0xE2), Cost = 3200m, AgainstWall = true, Load = 1500,
+                Description = "A multifunction copier and printer"
+            },
+            new ComponentType("Server Rack - 42U 600 x 1000", BuiltInCategory.ElectricalEquipment, ComponentForm.ServerRack, 600, 1000, 2000)
+            {
+                TypeMark = "IT1", Colour = new ColourRgb(0x2C, 0x2F, 0x33), Cost = 1900m, AgainstWall = true, Load = 3000,
+                Description = "A 42U server or comms rack in its cabinet, its perforated door on its face"
+            },
+            new ComponentType("Supply Diffuser - Square 600, 80 l/s", BuiltInCategory.AirTerminals, ComponentForm.SupplyTerminal, 600, 600, 60)
+            {
+                TypeMark = "SD1", Colour = white, Cost = 140m, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2700,
+                PressureLoss = 25, RatedAirflow = 80, Description = "A square ceiling diffuser supplying an office's outdoor air, 80 l/s (Approved Document F Volume 2 1.32)"
+            },
+            new ComponentType("Safe - Floor 600 x 600", BuiltInCategory.SpecialtyEquipment, ComponentForm.Safe, 600, 600, 900)
+            {
+                TypeMark = "BK1", Colour = new ColourRgb(0x4A, 0x4E, 0x54), Cost = 2400m, AgainstWall = true,
+                Description = "A floor standing safe, bolted down"
+            },
+            new ComponentType("Queue Barrier - Post and Belt 2000", BuiltInCategory.Furniture, ComponentForm.QueueBarrier, 2000, 300, 1000)
+            {
+                TypeMark = "BK2", Colour = new ColourRgb(0x1E, 0x3A, 0x6E), Cost = 180m,
+                Description = "A queue barrier: two posts and the belt between them"
+            },
+            new ComponentType("Bank Counter - Teller 2400 at 1050", BuiltInCategory.Furniture, ComponentForm.ServiceCounter, 2400, 800, 1050)
+            {
+                TypeMark = "BK3", Colour = new ColourRgb(0xC9, 0xB8, 0x9A), Cost = 3600m,
+                Description = "A bank's teller counter at a standing height"
+            },
+            new ComponentType("Bank Counter - Lowered 1500 at 760, Knee Recess", BuiltInCategory.Furniture, ComponentForm.ServiceCounter, 1500, 800, 760)
+            {
+                TypeMark = "BK4", Colour = new ColourRgb(0xC9, 0xB8, 0x9A), Cost = 2800m, KneeRecess = 500,
+                Description = "A bank's counter lowered to 760, a knee recess 500 deep under it (Approved Document M Volume 2 3.6d, e)"
+            },
+            // A gym's equipment (round 173): a treadmill, an exercise bike, a rowing machine, a weight bench with its rack and a dumbbell rack.
+            new ComponentType("Treadmill - 900 x 2000", BuiltInCategory.Furniture, ComponentForm.Treadmill, 900, 2000, 1500)
+            {
+                TypeMark = "GY1", Colour = new ColourRgb(0x3A, 0x3E, 0x44), Cost = 4500m,
+                Description = "A gym's treadmill, its console at its front; leave 2 m clear behind it"
+            },
+            new ComponentType("Exercise Bike - 600 x 1200", BuiltInCategory.Furniture, ComponentForm.ExerciseBike, 600, 1200, 1300)
+            {
+                TypeMark = "GY2", Colour = new ColourRgb(0x3A, 0x3E, 0x44), Cost = 1800m,
+                Description = "A gym's exercise bike"
+            },
+            new ComponentType("Rowing Machine - 600 x 2400", BuiltInCategory.Furniture, ComponentForm.RowingMachine, 600, 2400, 600)
+            {
+                TypeMark = "GY3", Colour = new ColourRgb(0x3A, 0x3E, 0x44), Cost = 1100m,
+                Description = "A gym's rowing machine on its rail"
+            },
+            new ComponentType("Weight Bench and Rack - 1200 x 1800", BuiltInCategory.Furniture, ComponentForm.WeightBench, 1200, 1800, 1400)
+            {
+                TypeMark = "GY4", Colour = new ColourRgb(0x8A, 0x1E, 0x1E), Cost = 900m,
+                Description = "A gym's weight bench, the rack for its bar at its head"
+            },
+            new ComponentType("Dumbbell Rack - 1500 x 600", BuiltInCategory.Furniture, ComponentForm.DumbbellRack, 1500, 600, 900)
+            {
+                TypeMark = "GY5", Colour = new ColourRgb(0x3A, 0x3E, 0x44), Cost = 650m,
+                Description = "A gym's dumbbell rack, its dumbbells on two shelves"
             },
             new ComponentType("Door Entry Panel - Audio and Video", BuiltInCategory.ElectricalFixtures, ComponentForm.DoorEntryPanel, 130, 35, 280)
             {

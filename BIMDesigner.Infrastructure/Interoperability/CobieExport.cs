@@ -102,7 +102,8 @@ public static class CobieExport
         sheets.Add(facility);
 
         // ---- Floor ----
-        var levels = document.Levels.OrderBy(level => level.Elevation).ToList();
+        // The building's storeys: a level only to refer to is no floor, its spaces the storey's it is in (round 176).
+        var levels = BuildingStoreys.Storeys(document).ToList();
         var floor = Sheet("Floor", "#ExternalSystem", "#ExternalObject", "#ExternalIdentifier", "Description", "Elevation", "Height");
         for (var i = 0; i < levels.Count; i++)
         {
@@ -123,7 +124,7 @@ public static class CobieExport
         {
             var (room, boundary) = rooms[i];
             var area = Math.Round(boundary.Area / Units.SquareMillimetresPerSquareMetre, 3);
-            space.Add(roomNames[i], by, on, Category(room.ClassificationCode), document.FindLevel(room.LevelId)?.Name ?? None, Text(room.Name),
+            space.Add(roomNames[i], by, on, Category(room.ClassificationCode), (document.FindLevel(room.LevelId) is { } on2 ? BuildingStoreys.Host(document, on2).Name : None), Text(room.Name),
                 System, "IfcSpace", Id(room.Id), Text(room.Number), room.UpperLimitOffset - room.BaseOffset, area, area);
         }
 

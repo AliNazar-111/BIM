@@ -910,6 +910,92 @@ public static class ComponentModel
                 break;
             }
 
+            case ComponentForm.Treadmill:
+            {
+                // Its deck, the belt along it, and the console on two posts at its front.
+                Add(-halfW, halfW, -halfD, halfD * 0.8, 0, 200);
+                Add(-halfW * 0.8, halfW * 0.8, -halfD * 0.95, halfD * 0.75, 200, 220, PartFinish.Dark);
+                Add(-halfW, -halfW + 50, halfD * 0.8, halfD, 0, h - 150, PartFinish.Metal);
+                Add(halfW - 50, halfW, halfD * 0.8, halfD, 0, h - 150, PartFinish.Metal);
+                Add(-halfW, halfW, halfD * 0.8, halfD, h - 150, h, PartFinish.Dark);
+                break;
+            }
+
+            case ComponentForm.ExerciseBike:
+                // Its base, the flywheel at its front, the saddle on its post behind, the handlebars over the flywheel.
+                Add(-halfW * 0.5, halfW * 0.5, -halfD, halfD, 0, 60, PartFinish.Metal);
+                Add(-60, 60, halfD * 0.35, halfD * 0.95, 60, h * 0.45, PartFinish.Dark, PartShape.Facing);
+                Add(-25, 25, -halfD * 0.45, -halfD * 0.35, 60, h * 0.65, PartFinish.Metal);
+                Add(-halfW * 0.4, halfW * 0.4, -halfD * 0.6, -halfD * 0.2, h * 0.65, h * 0.72);
+                Add(-25, 25, halfD * 0.25, halfD * 0.35, 60, h - 60, PartFinish.Metal);
+                Add(-halfW, halfW, halfD * 0.2, halfD * 0.4, h - 60, h, PartFinish.Dark);
+                break;
+
+            case ComponentForm.RowingMachine:
+                // Its rail along the floor, the seat on it, the flywheel at its front.
+                Add(-60, 60, -halfD, halfD * 0.6, 0, Math.Min(250, h * 0.45), PartFinish.Metal);
+                Add(-halfW * 0.6, halfW * 0.6, -halfD * 0.2, halfD * 0.05, Math.Min(250, h * 0.45), Math.Min(320, h * 0.55));
+                Add(-halfW, halfW, halfD * 0.6, halfD, 0, h, PartFinish.Dark, PartShape.Facing);
+                break;
+
+            case ComponentForm.WeightBench:
+            {
+                // The bench's pad on its legs, the rack's two uprights at its head and the bar across them.
+                var pad = Math.Min(450, h * 0.4);
+                Add(-halfW * 0.45, halfW * 0.45, -halfD, halfD * 0.6, pad - 80, pad);
+                Add(-halfW * 0.3, halfW * 0.3, -halfD, -halfD + 60, 0, pad - 80, PartFinish.Metal);
+                Add(-halfW * 0.3, halfW * 0.3, halfD * 0.5, halfD * 0.6, 0, pad - 80, PartFinish.Metal);
+                Add(-halfW, -halfW + 60, halfD * 0.7, halfD, 0, h, PartFinish.Metal);
+                Add(halfW - 60, halfW, halfD * 0.7, halfD, 0, h, PartFinish.Metal);
+                Add(-halfW, halfW, halfD * 0.8, halfD * 0.9, h * 0.85, h * 0.85 + 30, PartFinish.Dark);
+                break;
+            }
+
+            case ComponentForm.DumbbellRack:
+                // Its frame, and the dumbbells on its two shelves.
+                Add(-halfW, halfW, -halfD, halfD, 0, h * 0.45);
+                Add(-halfW, halfW, -halfD * 0.2, halfD, h * 0.45, h * 0.5, PartFinish.Metal);
+                Add(-halfW * 0.95, halfW * 0.95, -halfD * 0.8, -halfD * 0.2, h * 0.45, h * 0.6, PartFinish.Dark);
+                Add(-halfW * 0.95, halfW * 0.95, 0, halfD * 0.8, h * 0.85, h, PartFinish.Dark);
+                Add(-halfW, -halfW + 40, -halfD * 0.2, halfD, h * 0.5, h * 0.85, PartFinish.Metal);
+                Add(halfW - 40, halfW, -halfD * 0.2, halfD, h * 0.5, h * 0.85, PartFinish.Metal);
+                break;
+
+            case ComponentForm.Copier:
+                // Its body, the scanner's dark glass on top, its paper trays on its face.
+                Add(-halfW, halfW, -halfD, halfD, 0, h - 120);
+                Add(-halfW, halfW, -halfD, halfD * 0.6, h - 120, h, PartFinish.Dark);
+                Add(-halfW * 0.9, halfW * 0.9, halfD - 10, halfD, h * 0.15, h * 0.2, PartFinish.Metal);
+                Add(-halfW * 0.9, halfW * 0.9, halfD - 10, halfD, h * 0.3, h * 0.35, PartFinish.Metal);
+                break;
+
+            case ComponentForm.ServerRack:
+                // Its cabinet, the perforated door on its face.
+                Add(-halfW, halfW, -halfD, halfD - 15, 0, h);
+                Add(-halfW * 0.92, halfW * 0.92, halfD - 15, halfD, 60, h - 60, PartFinish.Dark);
+                break;
+
+            case ComponentForm.Safe:
+                // Its body, its door and handle on its face.
+                Add(-halfW, halfW, -halfD, halfD - 20, 0, h);
+                Add(-halfW * 0.85, halfW * 0.85, halfD - 20, halfD - 5, h * 0.08, h * 0.92, PartFinish.Dark);
+                Add(halfW * 0.4, halfW * 0.6, halfD - 5, halfD, h * 0.45, h * 0.55, PartFinish.Metal);
+                break;
+
+            case ComponentForm.QueueBarrier:
+            {
+                // A post at each end on its base, the belt between their tops.
+                var post = Math.Min(60, w * 0.05);
+                foreach (var x in new[] { -halfW, halfW - post })
+                {
+                    Add(x, x + post, -post / 2, post / 2, 0, h, PartFinish.Metal);
+                    Add(x - post, x + 2 * post, -halfD, halfD, 0, 25, PartFinish.Metal);
+                }
+
+                Add(-halfW + post, halfW - post, -10, 10, h - 80, h - 30);
+                break;
+            }
+
             case ComponentForm.CashMachine:
                 // Its body, the hood over its screen and the keypad shelf on its face.
                 Add(-halfW, halfW, -halfD, halfD - 60, 0, h);
@@ -1807,6 +1893,55 @@ public static class ComponentModel
             case ComponentForm.ColdRoom:
                 // Its door.
                 Inside(-halfW * 0.3, halfW * 0.3, halfD - 80, halfD);
+                break;
+
+            case ComponentForm.Copier:
+                // Its scanner on top.
+                Inside(-halfW, halfW, -halfD, halfD * 0.6);
+                break;
+
+            case ComponentForm.ServerRack:
+                // Its door on its face.
+                shapes.Add(frame.Line(-halfW * 0.92, halfD - 15, halfW * 0.92, halfD - 15));
+                break;
+
+            case ComponentForm.Safe:
+                // Its door on its face.
+                shapes.Add(frame.Line(-halfW * 0.85, halfD - 20, halfW * 0.85, halfD - 20));
+                break;
+
+            case ComponentForm.QueueBarrier:
+                // The belt between its posts.
+                shapes.Add(frame.Line(-halfW, 0, halfW, 0));
+                break;
+
+            case ComponentForm.Treadmill:
+                // Its belt, and its console at its front.
+                Inside(-halfW * 0.8, halfW * 0.8, -halfD * 0.95, halfD * 0.75);
+                shapes.Add(frame.Line(-halfW, halfD * 0.8, halfW, halfD * 0.8));
+                break;
+
+            case ComponentForm.ExerciseBike:
+                // Its frame along it, and its handlebars across.
+                shapes.Add(frame.Line(0, -halfD, 0, halfD));
+                shapes.Add(frame.Line(-halfW, halfD * 0.3, halfW, halfD * 0.3));
+                break;
+
+            case ComponentForm.RowingMachine:
+                // Its rail, and its flywheel.
+                shapes.Add(frame.Line(0, -halfD, 0, halfD * 0.6));
+                shapes.Add(frame.Ellipse(-halfW * 0.8, halfW * 0.8, halfD * 0.6, halfD, 16));
+                break;
+
+            case ComponentForm.WeightBench:
+                // Its pad, and the bar across the rack.
+                Inside(-halfW * 0.45, halfW * 0.45, -halfD, halfD * 0.6);
+                shapes.Add(frame.Line(-halfW, halfD * 0.85, halfW, halfD * 0.85));
+                break;
+
+            case ComponentForm.DumbbellRack:
+                // Its two shelves.
+                shapes.Add(frame.Line(-halfW, -halfD * 0.2, halfW, -halfD * 0.2));
                 break;
 
             case ComponentForm.PrepTable:

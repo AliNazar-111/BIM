@@ -121,6 +121,11 @@ public static partial class ProjectFile
                 ApprovedBy = document.ProjectInformation.ApprovedBy.Length == 0 ? null : document.ProjectInformation.ApprovedBy,
                 SurveyOffsetX = document.ProjectInformation.SurveyOffset.X,
                 SurveyOffsetY = document.ProjectInformation.SurveyOffset.Y,
+                MapCrs = document.ProjectInformation.MapCrs.Length == 0 ? null : document.ProjectInformation.MapCrs,
+                MapEasting = document.ProjectInformation.MapEasting,
+                MapNorthing = document.ProjectInformation.MapNorthing,
+                GridNorth = document.ProjectInformation.GridNorth,
+                LevelsAboveDatum = document.ProjectInformation.LevelsAboveDatum ? true : null,
                 DuctRun = document.ProjectInformation.DuctRun.ToString(),
                 DuctInsulation = document.ProjectInformation.DuctInsulation,
                 DuctsSealed = document.ProjectInformation.DuctsSealed,
@@ -131,7 +136,7 @@ public static partial class ProjectFile
         };
 
         foreach (var level in document.Levels)
-            dto.Levels.Add(new LevelDto { Id = level.Id, Name = level.Name, Elevation = level.Elevation, StandsOn = level.StandsOn, Monitor = MonitorDto.Of(level.Monitor) });
+            dto.Levels.Add(new LevelDto { Id = level.Id, Name = level.Name, Elevation = level.Elevation, StandsOn = level.StandsOn, Monitor = MonitorDto.Of(level.Monitor), BuildingStorey = level.BuildingStorey ? null : false });
 
         foreach (var material in document.Materials)
             dto.Materials.Add(new MaterialDto
@@ -1939,6 +1944,11 @@ public static partial class ProjectFile
         document.ProjectInformation.ApprovedBy = dto.Project.ApprovedBy ?? string.Empty;
         if (double.IsFinite(dto.Project.SurveyOffsetX) && double.IsFinite(dto.Project.SurveyOffsetY))
             document.ProjectInformation.SurveyOffset = new Vector2D(dto.Project.SurveyOffsetX, dto.Project.SurveyOffsetY);
+        document.ProjectInformation.MapCrs = (dto.Project.MapCrs ?? string.Empty).Trim();
+        document.ProjectInformation.LevelsAboveDatum = dto.Project.LevelsAboveDatum ?? false;
+        document.ProjectInformation.MapEasting = dto.Project.MapEasting is { } easting && double.IsFinite(easting) && Math.Abs(easting) < 1e8 ? easting : null;
+        document.ProjectInformation.MapNorthing = dto.Project.MapNorthing is { } northing && double.IsFinite(northing) && Math.Abs(northing) < 1e8 ? northing : null;
+        document.ProjectInformation.GridNorth = dto.Project.GridNorth is { } gridNorth && double.IsFinite(gridNorth) ? gridNorth is >= 0 and < 360 ? gridNorth : (gridNorth % 360 + 360) % 360 : null;
         document.ProjectInformation.DuctRun = ParseEnum(dto.Project.DuctRun, DuctRun.ConditionedSpace);
         document.ProjectInformation.DuctInsulation = dto.Project.DuctInsulation is { } r && double.IsFinite(r) && r is >= 0 and <= 30 ? r : 8;
         document.ProjectInformation.DuctsSealed = dto.Project.DuctsSealed ?? true;
@@ -1948,7 +1958,7 @@ public static partial class ProjectFile
 
         // A level standing on a floor is at its top; the height saved with it is where it was then.
         foreach (var level in dto.Levels)
-            document.AddLevel(new Level { Id = level.Id, Name = level.Name, Elevation = level.Elevation, StandsOn = level.StandsOn, Monitor = level.Monitor?.ToMonitor() });
+            document.AddLevel(new Level { Id = level.Id, Name = level.Name, Elevation = level.Elevation, StandsOn = level.StandsOn, Monitor = level.Monitor?.ToMonitor(), BuildingStorey = level.BuildingStorey ?? true });
 
         foreach (var material in dto.Materials)
         {
