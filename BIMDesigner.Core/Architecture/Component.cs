@@ -362,7 +362,28 @@ public enum ComponentForm
     ClothesRail,
 
     /// <summary>A cash machine - an ATM - through a wall or standing free: its screen and keypad on its face (round 171).</summary>
-    CashMachine
+    CashMachine,
+
+    /// <summary>A commercial kitchen's fryer: its body, its two oil wells and controls (round 172).</summary>
+    Fryer,
+
+    /// <summary>A commercial kitchen's combination oven on its stand: its glazed door and control panel on its face (round 172).</summary>
+    CombiOven,
+
+    /// <summary>A stainless steel preparation table on its legs, a shelf under it (round 172).</summary>
+    PrepTable,
+
+    /// <summary>An extract canopy hung over a cooking line, its filters along its underside (round 172).</summary>
+    ExtractCanopy,
+
+    /// <summary>A walk-in cold room, its door on its face (round 172).</summary>
+    ColdRoom,
+
+    /// <summary>A grease separator on a commercial kitchen's drain - under its sink, or below the ground outside (Approved Document H 2.21, round 172).</summary>
+    GreaseSeparator,
+
+    /// <summary>A restaurant's booth: two high-backed benches facing each other across a table (round 172).</summary>
+    Booth
 }
 
 /// <summary>

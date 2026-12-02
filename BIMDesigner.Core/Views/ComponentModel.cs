@@ -848,6 +848,68 @@ public static class ComponentModel
                 break;
             }
 
+            case ComponentForm.Fryer:
+                // Its body, its two oil wells sunk in its top, the controls along its front.
+                Add(-halfW, halfW, -halfD, halfD, 0, h - 200);
+                Add(-halfW, halfW, -halfD, -halfD + 80, h - 200, h);
+                Add(-halfW * 0.9, -halfW * 0.08, -halfD + 120, halfD * 0.6, h - 230, h - 200, PartFinish.Dark);
+                Add(halfW * 0.08, halfW * 0.9, -halfD + 120, halfD * 0.6, h - 230, h - 200, PartFinish.Dark);
+                Add(-halfW * 0.9, halfW * 0.9, halfD - 8, halfD, h - 330, h - 230, PartFinish.Metal);
+                break;
+
+            case ComponentForm.CombiOven:
+                // On its stand: its body, the glazed door and the control panel at its right on its face.
+                Add(-halfW, halfW, -halfD, halfD, 0, 150, PartFinish.Metal);
+                Add(-halfW, halfW, -halfD, halfD, 750, h);
+                Add(-halfW * 0.85, halfW * 0.85, -halfD * 0.9, halfD * 0.9, 150, 750, PartFinish.Metal);
+                Add(-halfW * 0.85, halfW * 0.35, halfD, halfD + 15, 800, h - 80, PartFinish.Glass);
+                Add(halfW * 0.5, halfW * 0.9, halfD, halfD + 15, h - 450, h - 80, PartFinish.Dark);
+                break;
+
+            case ComponentForm.PrepTable:
+            {
+                // Its top, the shelf under it, and a leg at each corner.
+                var leg = 40.0;
+                Add(-halfW, halfW, -halfD, halfD, h - 40, h);
+                Add(-halfW + leg, halfW - leg, -halfD + leg, halfD - leg, 150, 180);
+                foreach (var (x, y) in new[] { (-halfW, -halfD), (halfW - leg, -halfD), (-halfW, halfD - leg), (halfW - leg, halfD - leg) })
+                    Add(x, x + leg, y, y + leg, 0, h - 40, PartFinish.Metal);
+                break;
+            }
+
+            case ComponentForm.ExtractCanopy:
+                // Its body, and the filters along its underside.
+                Add(-halfW, halfW, -halfD, halfD, 30, h);
+                Add(-halfW * 0.95, halfW * 0.95, -halfD * 0.95, halfD * 0.95, 0, 30, PartFinish.Dark);
+                break;
+
+            case ComponentForm.ColdRoom:
+                // Its insulated box, and its door on its face.
+                Add(-halfW, halfW, -halfD, halfD - 25, 0, h);
+                Add(-halfW * 0.3, halfW * 0.3, halfD - 25, halfD, 0, Math.Min(2000, h - 100), PartFinish.Metal);
+                break;
+
+            case ComponentForm.GreaseSeparator:
+                // Its tank, and its lid on top.
+                Add(-halfW, halfW, -halfD, halfD, 0, Math.Max(10, h - 10));
+                Add(-halfW * 0.8, halfW * 0.8, -halfD * 0.8, halfD * 0.8, Math.Max(10, h - 10), Math.Max(20, h), PartFinish.Metal);
+                break;
+
+            case ComponentForm.Booth:
+            {
+                // A high-backed bench at its back and another at its front, facing each other across the table between.
+                var bench = Math.Min(550, d * 0.32);
+                foreach (var (back, front, rest) in new[] { (-halfD, -halfD + bench, -halfD), (halfD - bench, halfD, halfD - 100) })
+                {
+                    Add(-halfW, halfW, back, front, 0, 450);
+                    Add(-halfW, halfW, rest, rest + 100, 450, h);
+                }
+
+                Add(-halfW, halfW * 0.9, -halfD + bench + 50, halfD - bench - 50, 720, 750);
+                Add(-60, 60, -60, 60, 0, 720, PartFinish.Metal);
+                break;
+            }
+
             case ComponentForm.CashMachine:
                 // Its body, the hood over its screen and the keypad shelf on its face.
                 Add(-halfW, halfW, -halfD, halfD - 60, 0, h);
@@ -1731,6 +1793,48 @@ public static class ComponentModel
                 Inside(-halfW * 0.8, halfW * 0.8, halfD - 60, halfD);
                 break;
 
+            case ComponentForm.Fryer:
+                // Its two wells.
+                Inside(-halfW * 0.9, -halfW * 0.08, -halfD + 120, halfD * 0.6);
+                Inside(halfW * 0.08, halfW * 0.9, -halfD + 120, halfD * 0.6);
+                break;
+
+            case ComponentForm.CombiOven:
+                // Its door on its face.
+                shapes.Add(frame.Line(-halfW * 0.85, halfD + 15, halfW * 0.35, halfD + 15));
+                break;
+
+            case ComponentForm.ColdRoom:
+                // Its door.
+                Inside(-halfW * 0.3, halfW * 0.3, halfD - 80, halfD);
+                break;
+
+            case ComponentForm.PrepTable:
+                // Its shelf under it.
+                Inside(-halfW + 40, halfW - 40, -halfD + 40, halfD - 40);
+                break;
+
+            case ComponentForm.ExtractCanopy:
+                // Crossed, as a hood over the cooking is drawn.
+                shapes.Add(frame.Line(-halfW, -halfD, halfW, halfD));
+                shapes.Add(frame.Line(-halfW, halfD, halfW, -halfD));
+                break;
+
+            case ComponentForm.GreaseSeparator:
+                // Its lid.
+                shapes.Add(frame.Ellipse(-halfW * 0.6, halfW * 0.6, -halfD * 0.6, halfD * 0.6, 20));
+                break;
+
+            case ComponentForm.Booth:
+            {
+                // Its two benches, and the table between them.
+                var bench = Math.Min(550, d * 0.32);
+                shapes.Add(frame.Line(-halfW, -halfD + bench, halfW, -halfD + bench));
+                shapes.Add(frame.Line(-halfW, halfD - bench, halfW, halfD - bench));
+                Inside(-halfW, halfW * 0.9, -halfD + bench + 50, halfD - bench - 50);
+                break;
+            }
+
             case ComponentForm.Basin:
                 Inside(-halfW * 0.7, halfW * 0.7, -halfD * 0.55, halfD * 0.7);
                 break;
@@ -2328,6 +2432,7 @@ public static class ComponentModel
         ComponentForm.DoorRelease => "DR",
         ComponentForm.DoorEntryPanel => "DE",
         ComponentForm.CashMachine => "ATM",
+        ComponentForm.GreaseSeparator => "GS",
         ComponentForm.DoorEntryHandset => "EP",
         ComponentForm.FusedSpur => "FS",
         ComponentForm.FireAlarmSounder => "SO",
@@ -2513,7 +2618,8 @@ public static class ComponentModel
     {
         var (halfW, halfD) = (type.Width / 2, type.Depth / 2);
         var margin = Math.Min(20, type.Width * 0.04);
-        var depth = Math.Clamp(type.Depth - 80, type.Depth * 0.6, 520);
+        // A home's hob 520 deep at most; a commercial range over 866 deep - where 60% of it would pass 520 - its top less its rim (round 172).
+        var depth = type.Depth * 0.6 > 520 ? type.Depth - 80 : Math.Clamp(type.Depth - 80, type.Depth * 0.6, 520);
         var panel = new Area(-halfW + margin, halfW - margin, -depth / 2, depth / 2);
 
         var columns = type.Width >= 900 ? 3 : 2;

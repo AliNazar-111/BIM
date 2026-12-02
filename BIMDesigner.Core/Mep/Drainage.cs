@@ -802,7 +802,7 @@ public static class Drainage
     }
 
     /// <summary>The pipes from a fitting back to its system's source.</summary>
-    private static IEnumerable<Pipe> PathOf(PipeNetwork network, Component fitting)
+    public static IEnumerable<Pipe> PathOf(PipeNetwork network, Component fitting)
     {
         var steps = 0;
         for (Pipe? pipe = network.FirstPipe.GetValueOrDefault(fitting); pipe is not null && network.Loads.TryGetValue(pipe, out var load) && steps++ < 10_000; pipe = load.Toward)

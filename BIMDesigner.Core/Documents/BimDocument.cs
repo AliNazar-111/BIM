@@ -2737,6 +2737,67 @@ public sealed class BimDocument
                 TypeMark = "ATM1", Colour = new ColourRgb(0x5A, 0x5E, 0x63), Cost = 18000m, AgainstWall = true,
                 Description = "A cash machine through a bank's, a shop's or a shopping centre's wall, its screen and keypad on its face"
             },
+            // A restaurant's commercial kitchen and its dining room (round 172).
+            new ComponentType("Commercial Range - 6 Burner, Oven 900 x 900", BuiltInCategory.SpecialtyEquipment, ComponentForm.Cooker, 900, 900, 900)
+            {
+                TypeMark = "K1", Colour = new ColourRgb(0xB8, 0xBC, 0xC0), Cost = 4200m, AgainstWall = true, Load = 0, Fuel = ApplianceFuel.Gas,
+                Description = "A commercial gas range, six burners over its oven"
+            },
+            new ComponentType("Fryer - Twin Tank 800 x 900", BuiltInCategory.SpecialtyEquipment, ComponentForm.Fryer, 800, 900, 1100)
+            {
+                TypeMark = "K2", Colour = new ColourRgb(0xB8, 0xBC, 0xC0), Cost = 3600m, AgainstWall = true,
+                Description = "A twin tank fryer, its oil wells in its top"
+            },
+            new ComponentType("Combination Oven - 10 Grid on Stand 930 x 800", BuiltInCategory.SpecialtyEquipment, ComponentForm.CombiOven, 930, 800, 1800)
+            {
+                TypeMark = "K3", Colour = new ColourRgb(0xB8, 0xBC, 0xC0), Cost = 11500m, AgainstWall = true,
+                Description = "A ten grid combination oven on its stand"
+            },
+            new ComponentType("Prep Table - Stainless 1800 x 700", BuiltInCategory.SpecialtyEquipment, ComponentForm.PrepTable, 1800, 700, 900)
+            {
+                TypeMark = "K4", Colour = new ColourRgb(0xC8, 0xCC, 0xD0), Cost = 620m, AgainstWall = true,
+                Description = "A stainless steel preparation table, a shelf under it"
+            },
+            new ComponentType("Sink - Stainless Double Bowl 1500 x 700", BuiltInCategory.PlumbingFixtures, ComponentForm.Sink, 1500, 700, 900)
+            {
+                TypeMark = "K5", Colour = new ColourRgb(0xC8, 0xCC, 0xD0), Cost = 950m, AgainstWall = true, FlowRate = 12,
+                Description = "A commercial kitchen's double bowl sink on its stand, for washing food and pots"
+            },
+            new ComponentType("Dishwasher - Pass Through Hood 700 x 750", BuiltInCategory.SpecialtyEquipment, ComponentForm.Dishwasher, 700, 750, 1500)
+            {
+                TypeMark = "K6", Colour = new ColourRgb(0xB8, 0xBC, 0xC0), Cost = 5200m, AgainstWall = true, WaterPerUse = 1.25,
+                Description = "A pass through hood dishwasher between the dirty and the clean tables"
+            },
+            new ComponentType("Extract Canopy - Wall 2400 x 1200", BuiltInCategory.MechanicalEquipment, ComponentForm.ExtractCanopy, 2400, 1200, 500)
+            {
+                TypeMark = "K7", Colour = new ColourRgb(0xC8, 0xCC, 0xD0), Cost = 3800m, AgainstWall = true, DefaultElevation = 2000,
+                Description = "A wall canopy over the cooking line, its grease filters along its underside, 2000 up"
+            },
+            new ComponentType("Cold Room - Walk-in 2400 x 2400", BuiltInCategory.SpecialtyEquipment, ComponentForm.ColdRoom, 2400, 2400, 2400)
+            {
+                TypeMark = "K8", Colour = white, Cost = 8500m, AgainstWall = true,
+                Description = "A walk-in cold room of insulated panels, its door on its face"
+            },
+            new ComponentType("Grease Separator - Below Ground NS 2", BuiltInCategory.Drainage, ComponentForm.GreaseSeparator, 1000, 1000, 30)
+            {
+                TypeMark = "GS1", Colour = new ColourRgb(0x5A, 0x5E, 0x63), Cost = 6400m,
+                Description = "A grease separator to BS EN 1825-1, below the ground on a commercial kitchen's drain, its lid at the surface (Approved Document H 2.21)"
+            },
+            new ComponentType("Grease Trap - Under Sink 40 l", BuiltInCategory.PlumbingFixtures, ComponentForm.GreaseSeparator, 600, 400, 350)
+            {
+                TypeMark = "GS2", Colour = new ColourRgb(0x5A, 0x5E, 0x63), Cost = 780m,
+                Description = "A grease trap under a commercial kitchen's sink, on its waste (Approved Document H 2.21)"
+            },
+            new ComponentType("Booth - Banquette 1200 x 1800", BuiltInCategory.Furniture, ComponentForm.Booth, 1200, 1800, 1100)
+            {
+                TypeMark = "BO1", Colour = new ColourRgb(0x8A, 0x3B, 0x2E), Cost = 1600m,
+                Description = "A restaurant's booth: two high-backed benches facing each other across its table, seating four"
+            },
+            new ComponentType("Table - Bistro 700 x 700", BuiltInCategory.Furniture, ComponentForm.Table, 700, 700, 750)
+            {
+                TypeMark = "BT1", Colour = new ColourRgb(0x6B, 0x4A, 0x2E), Cost = 160m,
+                Description = "A cafe's or restaurant's table for two"
+            },
             new ComponentType("Door Entry Panel - Audio and Video", BuiltInCategory.ElectricalFixtures, ComponentForm.DoorEntryPanel, 130, 35, 280)
             {
                 TypeMark = "DE1", Colour = new ColourRgb(0x5A, 0x5E, 0x63), Cost = 420m, Placement = ComponentPlacement.FaceBased, DefaultElevation = 810,
