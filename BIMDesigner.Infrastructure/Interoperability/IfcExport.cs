@@ -7,6 +7,7 @@ using BIMDesigner.Core.Elements;
 using BIMDesigner.Core.Geometry;
 using BIMDesigner.Core.Materials;
 using BIMDesigner.Core.Parameters;
+using BIMDesigner.Core.Schedules;
 using BIMDesigner.Core.Views;
 using Xbim.Common;
 using Xbim.Common.Step21;
@@ -90,6 +91,18 @@ public static partial class IfcExport
     {
         using var model = Build(document, options ?? new IfcExportOptions());
         model.SaveAs(path, StorageType.Ifc);
+        AsIfc4(path);
+    }
+
+    /// <summary>
+    /// A file written by the IFC library made to IFC4 ADD2 TC1, the schema its header names: IfcCartesianPointList3D has one attribute there,
+    /// its points - the library writes the TagList IFC4.3 added after it, as $, which a strict reader of IFC4 refuses.
+    /// </summary>
+    internal static void AsIfc4(string path)
+    {
+        var text = File.ReadAllText(path);
+        var fixedText = System.Text.RegularExpressions.Regex.Replace(text, @"(=IFCCARTESIANPOINTLIST3D\((?:[^;]*?)\)),\$\);", "$1);");
+        if (!ReferenceEquals(fixedText, text) && fixedText != text) File.WriteAllText(path, fixedText);
     }
 
     /// <summary>
@@ -242,10 +255,175 @@ public static partial class IfcExport
             ExportHandover();
             ExportSystems(building);
             if (Analytical) ExportAnalytical(building);
+            ExportJoints();
 
-            // The site, the building and its storeys measured; then the levels that are only references folded into their storeys.
+            // Each element's base quantities (round 177); the site, the building and its storeys measured; then the levels that are only
+            // references folded into their storeys.
+            ExportBaseQuantities();
             DescribeSpatialStructure(project, building);
             FoldReferenceLevels();
+        }
+
+        // ---- steel joints (round 182) ------------------------------------------------
+
+        private readonly Dictionary<string, IfcRelAssociatesMaterial> _grades = new();
+
+        /// <summary>A part made of a grade of steel - S275, 8.8, F1554-36 - one material and one association a grade, holding every part of it.</summary>
+        private void MadeOf(IfcProduct part, string grade)
+        {
+            if (_grades.TryGetValue(grade, out var association))
+            {
+                association.RelatedObjects.Add(part);
+                return;
+            }
+
+            var material = New<IfcMaterial>(m =>
+            {
+                m.Name = SteelJoints.IsUsGrade(grade) ? $"ASTM {grade}" : grade.Contains('.') ? $"Grade {grade}" : grade;
+                m.Category = "steel";
+            });
+            _grades[grade] = New<IfcRelAssociatesMaterial>(relation =>
+            {
+                relation.RelatingMaterial = material;
+                relation.RelatedObjects.Add(part);
+            });
+        }
+
+        /// <summary>
+        /// Each steel joint (round 182) as an IfcElementAssembly - an end plate or fin plate made in the shop, a base plate put in on site - of its plate, an IfcPlate swept from a rectangle
+        /// with Qto_PlateBaseQuantities, and its bolts, each an IfcMechanicalFastener, BOLT or ANCHORBOLT, swept along its length; each in its grade; the assembly on its member's storey and
+        /// the parts placed within it. Where the joint holds its member to another - a beam to the column or beam it frames into, a column to the pad under it - it realises that
+        /// connection: IfcRelConnectsWithRealizingElements.
+        /// </summary>
+        private void ExportJoints()
+        {
+            foreach (var laid in SteelJoints.All(_document))
+            {
+                if (!_products.TryGetValue(laid.Member.Id, out var member) || member is not IfcElement joined) continue;
+                var storey = StoreyOf(laid.Member);
+                var elevation = _document.FindLevel(laid.Member.LevelId)?.Elevation ?? 0;
+                var joint = laid.Joint;
+                var kind = joint.Kind switch { SteelJointKind.EndPlate => "END PLATE", SteelJointKind.FinPlate => "FIN PLATE", _ => "BASE PLATE" };
+                var assembly = New<IfcElementAssembly>(a =>
+                {
+                    a.GlobalId = IfcGloballyUniqueId.ConvertToBase64(Derived(laid.Member.Id, $"joint {laid.Field}", 0));
+                    a.Name = joint.Name;
+                    a.Description = joint.ToString();
+                    a.Tag = laid.Member.Mark;
+                    a.ObjectType = kind;
+                    a.PredefinedType = IfcElementAssemblyTypeEnum.USERDEFINED;
+                    a.AssemblyPlace = joint.Kind == SteelJointKind.BasePlate ? IfcAssemblyPlaceEnum.SITE : IfcAssemblyPlaceEnum.FACTORY;
+                    a.ObjectPlacement = New<IfcLocalPlacement>(placement =>
+                    {
+                        placement.PlacementRelTo = storey?.ObjectPlacement;
+                        placement.RelativePlacement = Placement(Point3D(0, 0, 0));
+                    });
+                });
+                if (storey is not null)
+                    New<IfcRelContainedInSpatialStructure>(relation =>
+                    {
+                        relation.RelatingStructure = storey;
+                        relation.RelatedElements.Add(assembly);
+                    });
+                IfcLocalPlacement Within() => New<IfcLocalPlacement>(placement =>
+                {
+                    placement.PlacementRelTo = assembly.ObjectPlacement;
+                    placement.RelativePlacement = Placement(Point3D(0, 0, 0));
+                });
+
+                // The plate: its rectangle on the face it is swept from, swept through its thickness.
+                var plate = laid.Plate;
+                var face = plate.At(0, 0, -1);
+                var body = New<IfcShapeRepresentation>(r =>
+                {
+                    r.ContextOfItems = _context;
+                    r.RepresentationIdentifier = "Body";
+                    r.RepresentationType = "SweptSolid";
+                    r.Items.Add(New<IfcExtrudedAreaSolid>(solid =>
+                    {
+                        solid.SweptArea = New<IfcRectangleProfileDef>(profile =>
+                        {
+                            profile.ProfileType = IfcProfileTypeEnum.AREA;
+                            profile.XDim = plate.Width;
+                            profile.YDim = plate.Depth;
+                        });
+                        solid.Position = New<IfcAxis2Placement3D>(at =>
+                        {
+                            at.Location = Point3D(face.X, face.Y, face.Z - elevation);
+                            at.Axis = Direction(Round(plate.Through.X), Round(plate.Through.Y), Round(plate.Through.Z));
+                            at.RefDirection = Direction(Round(plate.Across.X), Round(plate.Across.Y), Round(plate.Across.Z));
+                        });
+                        solid.ExtrudedDirection = Direction(0, 0, 1);
+                        solid.Depth = plate.Thickness;
+                    }));
+                });
+                var made = New<IfcPlate>(p =>
+                {
+                    p.GlobalId = IfcGloballyUniqueId.ConvertToBase64(Derived(laid.Member.Id, $"joint {laid.Field} plate", 0));
+                    p.Name = $"{joint.Name} {plate.Width:0.#} x {plate.Depth:0.#} x {plate.Thickness:0.#}";
+                    p.Tag = laid.Member.Mark;
+                    p.ObjectType = kind;
+                    p.PredefinedType = IfcPlateTypeEnum.USERDEFINED;
+                    p.ObjectPlacement = Within();
+                    p.Representation = New<IfcProductDefinitionShape>(shape => shape.Representations.Add(body));
+                });
+                MadeOf(made, joint.Grade);
+                WriteQuantities(made, BaseQuantities.Plate(joint));
+                var parts = new List<IfcObjectDefinition> { made };
+
+                // Its bolts, each a disk swept from its head's end past its nut.
+                for (var index = 0; index < laid.Bolts.Count; index++)
+                {
+                    var bolt = laid.Bolts[index];
+                    var line = New<IfcPolyline>(polyline =>
+                    {
+                        polyline.Points.Add(Point3D(bolt.From.X, bolt.From.Y, bolt.From.Z - elevation));
+                        polyline.Points.Add(Point3D(bolt.To.X, bolt.To.Y, bolt.To.Z - elevation));
+                    });
+                    var shaft = New<IfcShapeRepresentation>(r =>
+                    {
+                        r.ContextOfItems = _context;
+                        r.RepresentationIdentifier = "Body";
+                        r.RepresentationType = "AdvancedSweptSolid";
+                        r.Items.Add(New<IfcSweptDiskSolid>(disk =>
+                        {
+                            disk.Directrix = line;
+                            disk.Radius = bolt.Diameter / 2;
+                        }));
+                    });
+                    var number = index;
+                    var fastener = New<IfcMechanicalFastener>(f =>
+                    {
+                        f.GlobalId = IfcGloballyUniqueId.ConvertToBase64(Derived(laid.Member.Id, $"joint {laid.Field} bolt", number));
+                        f.Name = joint.BoltName;
+                        f.Tag = laid.Member.Mark;
+                        f.ObjectPlacement = Within();
+                        f.Representation = New<IfcProductDefinitionShape>(shape => shape.Representations.Add(shaft));
+                        f.NominalDiameter = bolt.Diameter;
+                        f.NominalLength = Math.Round(bolt.Length);
+                        f.PredefinedType = bolt.Anchor ? IfcMechanicalFastenerTypeEnum.ANCHORBOLT : IfcMechanicalFastenerTypeEnum.BOLT;
+                    });
+                    MadeOf(fastener, joint.BoltGrade);
+                    parts.Add(fastener);
+                }
+
+                New<IfcRelAggregates>(relation =>
+                {
+                    relation.RelatingObject = assembly;
+                    relation.RelatedObjects.AddRange(parts);
+                });
+
+                // What it joins the member to.
+                Element? held = laid.HeldBy ?? (laid.Member is Column column ? Footings.Under(_document, column) : null);
+                if (held is not null && _products.TryGetValue(held.Id, out var other) && other is IfcElement holder && !ReferenceEquals(holder, joined))
+                    New<IfcRelConnectsWithRealizingElements>(relation =>
+                    {
+                        relation.RelatingElement = holder;
+                        relation.RelatedElement = joined;
+                        relation.RealizingElements.Add(assembly);
+                        relation.ConnectionType = kind;
+                    });
+            }
         }
 
         // ---- the spatial structure described (round 176) ---------------------------
@@ -295,10 +473,13 @@ public static partial class IfcExport
                 ["SprinklerProtection"] = new IfcBoolean(sprinklered),
                 ["SprinklerProtectionAutomatic"] = sprinklered ? new IfcBoolean(true) : null,
                 ["GrossPlannedArea"] = new IfcAreaMeasure(Math.Round(whole.GrossArea / 1e6, 3)),
-                ["NetPlannedArea"] = new IfcAreaMeasure(Math.Round(whole.NetArea / 1e6, 3))
+                ["NetPlannedArea"] = new IfcAreaMeasure(Math.Round(whole.NetArea / 1e6, 3)),
+                ["YearOfConstruction"] = information.YearOfConstruction is { } year ? new IfcLabel(year.ToString(System.Globalization.CultureInfo.InvariantCulture)) : null,
+                ["IsLandmarked"] = new IfcLogical(information.Listed)
             });
             WriteQuantities(building, "Qto_BuildingBaseQuantities",
                 LengthQuantity("Height", whole.Height),
+                whole.EaveHeight is { } eaves ? LengthQuantity("EaveHeight", eaves) : null,
                 AreaQuantity("FootprintArea", whole.Footprint / 1e6),
                 AreaQuantity("GrossFloorArea", whole.GrossArea / 1e6),
                 AreaQuantity("NetFloorArea", whole.NetArea / 1e6),
@@ -377,6 +558,61 @@ public static partial class IfcExport
                 _storeys[level.Id] = host;
             }
         }
+
+        /// <summary>
+        /// Every element's base quantities - IFC4's Qto_ sets, measured by <see cref="BaseQuantities"/> - on what it went out as, where
+        /// that is the entity the set is for: a wall's on its IfcWall, not on the sweeps along it; and each room's on its space.
+        /// </summary>
+        private void ExportBaseQuantities()
+        {
+            foreach (var (id, product) in _products)
+            {
+                if (_document.FindElement(id) is not { } element || element is Room) continue;
+                if (BaseQuantities.Of(_document, element) is { } set && Takes(product, set.Name)) WriteQuantities(product, set);
+
+                // What goes out as a proxy, by the surface and volume of its body as the 3D view draws it.
+                else if (product is IfcBuildingElementProxy && element is not CoreWall)
+                {
+                    var body = ModelMeshBuilder.Build(_document, each => each.Id == element.Id).Where(mesh => !mesh.IsEmpty).ToList();
+                    if (body.Count > 0) WriteQuantities(product, BaseQuantities.Proxy(body));
+                }
+            }
+
+            foreach (var (id, space) in _spaces)
+                if (_document.FindElement(id) is Room room && BaseQuantities.Space(_document, room) is { } set) WriteQuantities(space, set);
+        }
+
+        /// <summary>Whether a quantity set is for what an element went out as.</summary>
+        private static bool Takes(IfcProduct product, string set) => set switch
+        {
+            "Qto_WallBaseQuantities" => product is IfcWall,
+            "Qto_CurtainWallQuantities" => product is IfcCurtainWall,
+            "Qto_SlabBaseQuantities" => product is IfcSlab,
+            "Qto_RoofBaseQuantities" => product is IfcRoof,
+            "Qto_CoveringBaseQuantities" => product is IfcCovering,
+            "Qto_DoorBaseQuantities" => product is IfcDoor,
+            "Qto_WindowBaseQuantities" => product is IfcWindow,
+            "Qto_RailingBaseQuantities" => product is IfcRailing,
+            "Qto_ChimneyBaseQuantities" => product is IfcChimney,
+            "Qto_ColumnBaseQuantities" => product is IfcColumn,
+            "Qto_BeamBaseQuantities" => product is IfcBeam,
+            "Qto_FootingBaseQuantities" => product is Xbim.Ifc4.StructuralElementsDomain.IfcFooting,
+            "Qto_PileBaseQuantities" => product is Xbim.Ifc4.StructuralElementsDomain.IfcPile,
+            "Qto_PipeSegmentBaseQuantities" => product is Xbim.Ifc4.HvacDomain.IfcPipeSegment,
+            "Qto_DuctSegmentBaseQuantities" => product is Xbim.Ifc4.HvacDomain.IfcDuctSegment,
+            _ => false
+        };
+
+        /// <summary>A quantity set measured in the model's units - mm, mm², mm³, kg - written in the file's: mm, m², m³, kg.</summary>
+        private void WriteQuantities(IfcObject product, QuantitySet set) =>
+            WriteQuantities(product, set.Name, set.Quantities.Where(quantity => double.IsFinite(quantity.Value) && quantity.Value >= 0).Select(quantity => quantity.Kind switch
+            {
+                QuantityKind.Length => LengthQuantity(quantity.Name, quantity.Value),
+                QuantityKind.Area => AreaQuantity(quantity.Name, quantity.Value / 1e6),
+                QuantityKind.Volume => VolumeQuantity(quantity.Name, quantity.Value / 1e9),
+                QuantityKind.Weight => New<IfcQuantityWeight>(q => { q.Name = quantity.Name; q.WeightValue = Math.Round(quantity.Value, 2); }),
+                _ => (IfcPhysicalSimpleQuantity)New<IfcQuantityCount>(q => { q.Name = quantity.Name; q.CountValue = quantity.Value; })
+            }).ToArray());
 
         /// <summary>A product's base quantities: an IfcElementQuantity of those given, related to it - nothing where none is.</summary>
         private void WriteQuantities(IfcObject product, string name, params IfcPhysicalSimpleQuantity?[] quantities)
@@ -570,6 +806,41 @@ public static partial class IfcExport
 
             var lowest = _document.Levels.OrderBy(level => level.Elevation).First();
             var storey = _storeys[lowest.Id];
+
+            // A single gridline is no grid - IFC's has two rows of axes at least - and goes out as an annotation of it, its ObjectType GRID.
+            if (grids.Count == 1)
+            {
+                var lone = grids[0];
+                var note = New<IfcAnnotation>(annotation =>
+                {
+                    annotation.GlobalId = lone.Id.ToIfc();
+                    annotation.Name = lone.Name;
+                    annotation.ObjectType = "GRID";
+                    annotation.ObjectPlacement = New<IfcLocalPlacement>(p =>
+                    {
+                        p.PlacementRelTo = storey.ObjectPlacement;
+                        p.RelativePlacement = Placement(Point3D(0, 0, 0));
+                    });
+                    annotation.Representation = New<IfcProductDefinitionShape>(shape => shape.Representations.Add(New<IfcShapeRepresentation>(r =>
+                    {
+                        r.ContextOfItems = _context;
+                        r.RepresentationIdentifier = "FootPrint";
+                        r.RepresentationType = "GeometricCurveSet";
+                        r.Items.Add(New<IfcGeometricCurveSet>(set => set.Elements.Add(New<IfcPolyline>(line =>
+                        {
+                            line.Points.Add(Point2Dto(lone.Start));
+                            line.Points.Add(Point2Dto(lone.End));
+                        }))));
+                    })));
+                });
+                New<IfcRelContainedInSpatialStructure>(relation =>
+                {
+                    relation.RelatingStructure = storey;
+                    relation.RelatedElements.Add(note);
+                });
+                return;
+            }
+
             var axes = grids.Select(grid => (Grid: grid, Axis: Axis(grid))).ToList();
 
             var ifcGrid = New<IfcGrid>(g =>
@@ -587,6 +858,15 @@ public static partial class IfcExport
                     var along = (grid.End - grid.Start).NormalisedOrDefault(Vector2D.UnitX);
                     if (Math.Abs(along.Dot(first)) >= Math.Cos(Math.PI / 4)) g.UAxes.Add(axis);
                     else g.VAxes.Add(axis);
+                }
+
+                // IFC asks a grid for both its rows (UAxes and VAxes LIST [1:?], an axis in one row only): gridlines all one way keep the first as the
+                // U row and the rest as the V, every line where it is drawn.
+                if (g.VAxes.Count == 0 && g.UAxes.Count > 1)
+                {
+                    var rest = g.UAxes.Skip(1).ToList();
+                    foreach (var axis in rest) g.UAxes.Remove(axis);
+                    g.VAxes.AddRange(rest);
                 }
 
                 g.Representation = New<IfcProductDefinitionShape>(shape => shape.Representations.Add(New<IfcShapeRepresentation>(r =>
@@ -653,14 +933,14 @@ public static partial class IfcExport
                         if (vertical is not null) target.VerticalDatum = vertical;
                         if (projection is not null) target.MapProjection = projection;
                         if (zone is not null) target.MapZone = zone;
-                        target.MapUnit = SiUnit(IfcUnitEnum.LENGTHUNIT, IfcSIUnitName.METRE);
+                        target.MapUnit = MapUnitOf(_document.ProjectInformation.MapUnit);
                     });
                     conversion.Eastings = eastings;
                     conversion.Northings = northings;
-                    conversion.OrthogonalHeight = _document.ProjectInformation.SiteAltitude;
+                    conversion.OrthogonalHeight = _document.ProjectInformation.SiteAltitude / Georeference.MetresPer(_document.ProjectInformation.MapUnit);
                     conversion.XAxisAbscissa = Round(abscissa);
                     conversion.XAxisOrdinate = Round(ordinate);
-                    conversion.Scale = 0.001;
+                    conversion.Scale = Georeference.Scale(_document.ProjectInformation);
                 });
             }
 
@@ -718,7 +998,11 @@ public static partial class IfcExport
             {
                 b.Name = string.IsNullOrWhiteSpace(information.Name) ? "Building" : information.Name;
                 b.CompositionType = IfcElementCompositionEnum.ELEMENT;
-                b.ObjectPlacement = _origin;
+                b.ObjectPlacement = New<IfcLocalPlacement>(placement =>
+                {
+                    placement.PlacementRelTo = _origin;
+                    placement.RelativePlacement = Placement(Point3D(0, 0, 0));
+                });
                 b.ElevationOfRefHeight = information.SiteAltitude * 1000;
                 if (address is not null) b.BuildingAddress = address;
             });
@@ -753,6 +1037,21 @@ public static partial class IfcExport
 
         private IfcBuildingStorey? StoreyOf(Element element) =>
             _storeys.TryGetValue(element.LevelId, out var storey) ? storey : _storeys.Values.FirstOrDefault();
+
+        /// <summary>A map grid's unit: the metre, or a foot by its conversion to it - the international foot 0.3048 m, the US survey foot 1200/3937 m.</summary>
+        private IfcNamedUnit MapUnitOf(MapUnit unit) => unit == MapUnit.Metre
+            ? SiUnit(IfcUnitEnum.LENGTHUNIT, IfcSIUnitName.METRE)
+            : New<IfcConversionBasedUnit>(foot =>
+            {
+                foot.Name = unit == MapUnit.UsSurveyFoot ? "US SURVEY FOOT" : "FOOT";
+                foot.UnitType = IfcUnitEnum.LENGTHUNIT;
+                foot.Dimensions = New<IfcDimensionalExponents>(d => (d.LengthExponent, d.MassExponent, d.TimeExponent, d.ElectricCurrentExponent, d.ThermodynamicTemperatureExponent, d.AmountOfSubstanceExponent, d.LuminousIntensityExponent) = (1, 0, 0, 0, 0, 0, 0));
+                foot.ConversionFactor = New<IfcMeasureWithUnit>(measure =>
+                {
+                    measure.ValueComponent = new IfcLengthMeasure(Georeference.MetresPer(unit));
+                    measure.UnitComponent = SiUnit(IfcUnitEnum.LENGTHUNIT, IfcSIUnitName.METRE);
+                });
+            });
 
         /// <summary>The project's address as IfcPostalAddress: its lines, town, region and postcode, and country - none where it has none.</summary>
         private IfcPostalAddress? PostalAddress(ProjectInformation information)
@@ -955,6 +1254,14 @@ public static partial class IfcExport
                 });
 
             Contain(slab, product);
+
+            // A concrete slab's bars, as parts of it (round 181).
+            if (slab is Floor floor)
+                ExportBars(floor, product, _document.FindLevel(floor.LevelId)?.Elevation ?? 0, () => New<IfcLocalPlacement>(p =>
+                {
+                    p.PlacementRelTo = StoreyOf(floor)?.ObjectPlacement;
+                    p.RelativePlacement = Placement(Point3D(0, 0, 0));
+                }));
             AssignLayers(product, type.Id, type.Structure, flipped: false);
             AddSlabProperties(product, slab, type);
 
@@ -1231,6 +1538,7 @@ public static partial class IfcExport
                 relation.RelatingBuildingElement = ifcWall;
                 relation.RelatedOpeningElement = hole;
             });
+            WriteQuantities(hole, BaseQuantities.Void(_document, opening));
 
             var placement = New<IfcLocalPlacement>(p =>
             {
@@ -1474,12 +1782,20 @@ public static partial class IfcExport
                 _types[type.Id] = ifcType;
             }
 
-            New<IfcRelDefinesByType>(relation =>
+            // One relation to a type, holding everything of it: IFC4 lets a type be the relating type of one IfcRelDefinesByType at most.
+            if (_typings.TryGetValue(type.Id, out var typing)) typing.RelatedObjects.Add(element);
+            else _typings[type.Id] = New<IfcRelDefinesByType>(relation =>
             {
                 relation.RelatingType = ifcType;
                 relation.RelatedObjects.Add(element);
             });
         }
+
+        private readonly Dictionary<Guid, IfcRelDefinesByType> _typings = new();
+
+        /// <summary>Whether a property's value holds anything: not none, nor a label, text, identifier or date of nothing.</summary>
+        internal static bool Holds(IfcValue? value) =>
+            value is not null && (value is not IExpressValueType typed || typed.Value is not null && typed.Value is not string { Length: 0 });
 
         /// <summary>
         /// Writes the standard property set for this kind of element, and alongside it every
@@ -1505,7 +1821,7 @@ public static partial class IfcExport
         private void WriteSet(IfcObject product, string name, Dictionary<string, IfcValue?> values)
         {
             var properties = values
-                .Where(entry => entry.Value is not null)
+                .Where(entry => Holds(entry.Value))
                 .Select(entry => New<IfcPropertySingleValue>(property =>
                 {
                     property.Name = entry.Key;
@@ -1651,7 +1967,9 @@ public static partial class IfcExport
                 {
                     var number = index++;
                     if (mesh.IsEmpty) continue;
-                    parts.Add(New<IfcMember>(m =>
+                    var length = mullion.IsVertical ? mullion.Top - mullion.Bottom : mullion.To - mullion.From;
+                    IfcMember member = null!;
+                    parts.Add(member = New<IfcMember>(m =>
                     {
                         m.GlobalId = IfcGloballyUniqueId.ConvertToBase64(Derived(wall.Id, "mullion", number));
                         m.Name = made.Name;
@@ -1663,6 +1981,7 @@ public static partial class IfcExport
                         m.ObjectPlacement = PlacementFor(wall, bodyStart, elevation);
                         m.Representation = Tessellated(wall, bodyStart, new[] { mesh });
                     }));
+                    WriteQuantities(member, BaseQuantities.Member(length, new[] { mesh }));
                 }
 
                 index = 0;
@@ -1927,6 +2246,7 @@ public static partial class IfcExport
                     f.Representation = TessellatedBody(piece.Meshes, storeyElevation);
                 });
                 Aggregate(product, flight);
+                WriteQuantities(flight, BaseQuantities.StairFlight(piece.Steps.Count, layout.Going, piece.Meshes));
                 WriteSet(flight, "Pset_StairFlightCommon", new Dictionary<string, IfcValue?>
                 {
                     ["NumberOfRiser"] = new IfcCountMeasure(piece.Steps.Count + 1),
@@ -2066,6 +2386,7 @@ public static partial class IfcExport
                     f.Representation = TessellatedBody(new[] { body }, storeyElevation);
                 });
                 Aggregate(product, flight);
+                WriteQuantities(flight, BaseQuantities.RampFlight(piece.Going, piece.Rise, layout.Width, type.Thickness, body));
                 WriteSet(flight, "Pset_RampFlightCommon", new Dictionary<string, IfcValue?>
                 {
                     ["ClearWidth"] = new IfcPositiveLengthMeasure(layout.Width),
@@ -2308,6 +2629,11 @@ public static partial class IfcExport
                 c.Representation = TessellatedBody(meshes, storeyElevation);
             });
             Contain(column, product);
+            ExportBars(column, product, storeyElevation, () => New<IfcLocalPlacement>(placement =>
+            {
+                placement.PlacementRelTo = storey?.ObjectPlacement;
+                placement.RelativePlacement = Placement(Point3D(0, 0, 0));
+            }));
 
             WriteSet(product, "Pset_ColumnCommon", new Dictionary<string, IfcValue?>
             {
@@ -2467,7 +2793,7 @@ public static partial class IfcExport
                         disk.Radius = bar.Diameter / 2;
                     }));
                 });
-                parts.Add(New<Xbim.Ifc4.StructuralElementsDomain.IfcReinforcingBar>(rebar =>
+                var made = New<Xbim.Ifc4.StructuralElementsDomain.IfcReinforcingBar>(rebar =>
                 {
                     rebar.GlobalId = IfcGloballyUniqueId.ConvertToBase64(Derived(member.Id, "bar", number));
                     rebar.Name = bar.Size;
@@ -2480,7 +2806,9 @@ public static partial class IfcExport
                     rebar.BarLength = Math.Round(length);
                     rebar.PredefinedType = bar.Link ? IfcReinforcingBarTypeEnum.LIGATURE : IfcReinforcingBarTypeEnum.MAIN;
                     rebar.BarSurface = IfcReinforcingBarSurfaceEnum.TEXTURED;
-                }));
+                });
+                parts.Add(made);
+                WriteQuantities(made, BaseQuantities.Bar(bar.Diameter, length));
             }
 
             New<IfcRelAggregates>(relation =>
@@ -2518,6 +2846,11 @@ public static partial class IfcExport
                 b.Representation = TessellatedBody(new[] { mesh }, storeyElevation);
             });
             Contain(beam, product);
+            ExportBars(beam, product, storeyElevation, () => New<IfcLocalPlacement>(placement =>
+            {
+                placement.PlacementRelTo = storey?.ObjectPlacement;
+                placement.RelativePlacement = Placement(Point3D(0, 0, 0));
+            }));
 
             var rise = Beams.Top(_document, beam, 1) - Beams.Top(_document, beam, 0);
             WriteSet(product, "Pset_BeamCommon", new Dictionary<string, IfcValue?>

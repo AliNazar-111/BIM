@@ -8,6 +8,14 @@ using BIMDesigner.Core.Schedules;
 
 namespace BIMDesigner.Core.Documents;
 
+/// <summary>The unit of a map grid's axes.</summary>
+public enum MapUnit
+{
+    Metre,
+    Foot,
+    UsSurveyFoot
+}
+
 /// <summary>Project-wide information (specification section 7).</summary>
 public sealed class ProjectInformation
 {
@@ -237,6 +245,15 @@ public sealed class ProjectInformation
     /// project's 0 (round 176).
     /// </summary>
     public bool LevelsAboveDatum { get; set; }
+
+    /// <summary>The unit the map grid's eastings and northings are in: the metre, or - a US State Plane grid's - the foot or the US survey foot (round 180).</summary>
+    public MapUnit MapUnit { get; set; }
+
+    /// <summary>The year the building was built, or is to be; none set where null (round 180).</summary>
+    public int? YearOfConstruction { get; set; }
+
+    /// <summary>Whether the building is listed - a listed building in England, a landmark in the US (round 180).</summary>
+    public bool Listed { get; set; }
 }
 
 /// <summary>
@@ -3618,6 +3635,7 @@ public sealed class BimDocument
         document.Keynotes.CopyFrom(Annotation.KeynoteTable.Starter());
         Annotation.StarterKeynotes.Apply(document);
         document.Classification.CopyFrom(Parameters.ClassificationTable.Starter());
+        Parameters.LibraryClassification.Classify(document);
 
         // Each material's face as its name says it is laid: brick in bond, slates in courses.
         Rendering.SurfacePatterns.Settle(document);

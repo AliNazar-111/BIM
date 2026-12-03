@@ -206,6 +206,10 @@ public sealed class ClassificationWindow : System.Windows.Window
     private readonly TextBox _system = new() { Width = 220 };
     private readonly TextBox _edition = new() { Width = 260, Margin = new Thickness(8, 0, 0, 0) };
     private readonly TextBlock _problem = new();
+    private readonly CheckBox _codeTypes = new() { Content = "Give the types with no code the library's codes", Margin = new Thickness(16, 6, 16, 0) };
+
+    /// <summary>Whether the types with no code are to be given the library's - those an older project's library was made without.</summary>
+    public bool CodeTypes => _codeTypes.IsChecked == true;
 
     public sealed class Row
     {
@@ -238,7 +242,7 @@ public sealed class ClassificationWindow : System.Windows.Window
 
         var grid = new DataGrid { ItemsSource = _rows, AutoGenerateColumns = false, CanUserAddRows = true, HeadersVisibility = DataGridHeadersVisibility.Column, Margin = new Thickness(16, 8, 16, 12) };
         grid.Columns.Add(new DataGridTextColumn { Header = "Code", Binding = new System.Windows.Data.Binding(nameof(Row.Code)), Width = 140 });
-        grid.Columns.Add(new DataGridTextColumn { Header = "Title", Binding = new System.Windows.Data.Binding(nameof(Row.Title)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        grid.Columns.Add(new DataGridTextColumn { Header = "Title", Binding = new System.Windows.Data.Binding(nameof(Row.Title)), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 240 });
 
         var names = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 0, 16, 0) };
         names.Children.Add(_system);
@@ -249,6 +253,11 @@ public sealed class ClassificationWindow : System.Windows.Window
         dock.Children.Add(DialogLook.Intro("Give each type its code in Type Properties, under Classification - and each room its own. The codes go to IFC as classification references and to COBie as categories. "
                                             + "A file is a code and a title a line, separated by a tab or a comma - NBS's downloads of Uniclass's tables, saved as CSV, read as they are."));
         dock.Children.Add(names);
+        var uncoded = document.ElementTypes.Count(type => string.IsNullOrWhiteSpace(type.ClassificationCode) && LibraryClassification.CodeFor(type) is not null);
+        _codeTypes.IsEnabled = uncoded > 0;
+        _codeTypes.Content = uncoded > 0 ? $"Give the {uncoded} types with no code the library's Uniclass codes" : "Every type the library has a code for is coded";
+        DockPanel.SetDock(_codeTypes, Dock.Top);
+        dock.Children.Add(_codeTypes);
         dock.Children.Add(DialogLook.Footer(_problem, load, starter, ok, new Button { Content = "Cancel", IsCancel = true }));
         dock.Children.Add(grid);
         Content = dock;

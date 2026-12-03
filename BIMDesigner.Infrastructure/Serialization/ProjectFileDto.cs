@@ -919,6 +919,10 @@ internal sealed class SlabTypeDto
 /// <summary>A placed floor, ceiling or roof, with the outline that was sketched for it.</summary>
 internal sealed class SlabDto
 {
+    /// <summary>Its bars, as written; missing for none (round 181).</summary>
+    public string? BottomBars { get; set; }
+    public string? TopBars { get; set; }
+
     public Guid Id { get; set; }
 
     /// <summary>The linked model's floor it follows; none in older files, or for one of its own.</summary>
@@ -1116,6 +1120,13 @@ internal sealed class ColumnTypeDto
 /// </summary>
 internal sealed class ColumnDto
 {
+    /// <summary>Its bars, as written; missing for none (round 181).</summary>
+    public string? Bars { get; set; }
+    public string? Links { get; set; }
+
+    /// <summary>Its base plate and holding-down bolts, as written; missing for none (round 182).</summary>
+    public string? BasePlate { get; set; }
+
     public Guid Id { get; set; }
 
     /// <summary>The linked model's column it follows; none in a file from before, or for one of its own.</summary>
@@ -1531,6 +1542,13 @@ internal sealed class ProjectInformationDto
 
     /// <summary>Levels labelled above the datum, the site's altitude added; missing for from the project's 0 (round 176).</summary>
     public bool? LevelsAboveDatum { get; set; }
+
+    /// <summary>The map grid's unit, the year built and whether listed; missing for the metre, none and not listed (round 180).</summary>
+    public string? MapUnit { get; set; }
+
+    public int? YearOfConstruction { get; set; }
+
+    public bool? Listed { get; set; }
 
     /// <summary>What its energy rating takes that the model does not say; none in older files.</summary>
     public EnergyDto? Energy { get; set; }
@@ -3038,6 +3056,15 @@ internal sealed class RoomSeparatorDto
 
 internal sealed class BeamDto
 {
+    /// <summary>Its bars, as written; missing for none (round 181).</summary>
+    public string? TopBars { get; set; }
+    public string? BottomBars { get; set; }
+    public string? Links { get; set; }
+
+    /// <summary>Its steel joints at each end, as written; missing for none (round 182).</summary>
+    public string? StartJoint { get; set; }
+    public string? EndJoint { get; set; }
+
     public Guid Id { get; set; }
     public Guid TypeId { get; set; }
     public Guid LevelId { get; set; }

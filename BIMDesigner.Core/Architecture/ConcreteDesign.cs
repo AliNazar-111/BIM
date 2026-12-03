@@ -297,10 +297,22 @@ public static class ConcreteDesign
         var d = member.Section.Dimensions;
         var fck = StrengthOf(quality);
         if (member.Section.Shape is not ("Rectangle" or "Circle")) return (quality, by, Array.Empty<StrengthCheck>(), $"Not checked: concrete is worked out here as a rectangle or a circle, not a {member.Section.Shape}.");
-        if (member.Kind == AnalyticalMemberKind.Column) return (quality, by, Column(member, us, lengths, stations, fck), "No bars are in the model: the steel said is what the section needs. Its bars' spacing and laps are not worked out.");
+        if (member.Kind == AnalyticalMemberKind.Column)
+        {
+            var (bars, links) = member.Element is Column tied ? (BarSpec.Parse(tied.Bars), BarSpec.Parse(tied.Links)) : (null, null);
+            return (quality, by, Column(member, us, lengths, stations, fck, bars, links), bars is null
+                ? "No bars are in the model: the steel said is what the section needs. Its bars' spacing and laps are not worked out."
+                : "Against the bars in the model. Laps are not worked out.");
+        }
         if (member.Section.Shape != "Rectangle") return (quality, by, Array.Empty<StrengthCheck>(), "Not checked: a concrete beam is worked out here as a rectangle.");
 
         var (depth, width) = (d[0], d[1]);
+
+        // A beam with bars in the model: each face against its bars, the shear with its links (round 181).
+        if (member.Element is Beam framed && (BarSpec.Parse(framed.TopBars) ?? BarSpec.Parse(framed.BottomBars) ?? BarSpec.Parse(framed.Links)) is not null)
+            return (quality, by, Framed(framed, width, depth, fck, us, stations),
+                "Against the bars in the model: its top bars where it hogs, its bottom where it sags. Axial force and torsion are left out, and so are crack widths, laps and anchorage.");
+
         var effective = depth - 30 - 10 - 10;
         var checks = MemberStrength.Worst(stations.Select(station => (station.Combination.Name, Beam(width, effective, fck, us, null, station.Forces))));
         return (quality, by, checks, "No bars are in the model: the steel said is what the section needs, each face at its worst point. Axial force and torsion are left out, and so are crack widths and detailing.");
@@ -322,12 +334,79 @@ public static class ConcreteDesign
         yield return new StrengthCheck("Shear", shear, carried ?? crushing, "kN", us ? "22.5" : "6.2.3", $"needs links of {stirrups:0} mm²/m");
     }
 
-    private static IReadOnlyList<StrengthCheck> Column(AnalyticalMember member, bool us, MemberLengths lengths, IReadOnlyList<(LoadCombination Combination, MemberForces Forces)> stations, double fck)
+    /// <summary>
+    /// The most steel a concrete column needs over its governing cases - the greatest compression and the greatest moment each way - mm²; infinite where
+    /// no steel will do (round 181, for the bars fitted to it).
+    /// </summary>
+    public static double ColumnSteel(AnalyticalMember member, bool us, MemberLengths lengths, IReadOnlyList<(LoadCombination Combination, MemberForces Forces)> stations, double fck)
     {
         var round = member.Section.Shape == "Circle";
         var d = member.Section.Dimensions;
         var (depth, width) = round ? (d[0], d[0]) : (d[0], d[1]);
         const double inset = 30 + 10 + 10;
+        var (strong, weak) = (new ColumnSection(depth, width, round, inset), new ColumnSection(width, depth, round, inset));
+        var cases = stations.Where(station => station.Forces.N < 0).ToList();
+        if (cases.Count == 0) cases = stations.ToList();
+        if (cases.Count == 0) return 0;
+        var most = 0.0;
+        foreach (var (_, f) in new[] { cases.MaxBy(station => -station.Forces.N), cases.MaxBy(station => Math.Abs(station.Forces.My)), cases.MaxBy(station => Math.Abs(station.Forces.Mz)) }.Distinct())
+        {
+            var compression = Math.Max(0, -f.N);
+            var (unity, steel) = us
+                ? ColumnAci(strong, weak, compression, Math.Abs(f.My), Math.Abs(f.Mz), lengths.Strong, lengths.Weak, fck)
+                : ColumnEurocode(strong, weak, compression, Math.Abs(f.My), Math.Abs(f.Mz), lengths.Strong, lengths.Weak, fck);
+            if (unity > 1) return double.PositiveInfinity;
+            most = Math.Max(most, steel);
+        }
+
+        return most;
+    }
+
+    /// <summary>A concrete beam against the bars it has: each face's steel against what the moment there needs, the shear against its links.</summary>
+    private static IReadOnlyList<StrengthCheck> Framed(Beam beam, double width, double depth, double fck, bool us, IReadOnlyList<(LoadCombination Combination, MemberForces Forces)> stations)
+    {
+        var (top, bottom, links) = (BarSpec.Parse(beam.TopBars), BarSpec.Parse(beam.BottomBars), BarSpec.Parse(beam.Links));
+        var linkSize = links?.Diameter ?? 0;
+        double Effective(BarSpec? bars) => depth - Reinforcement.CoverInside - linkSize - (bars?.Diameter ?? 16) / 2;
+        double Given(BarSpec? bars) => bars is { Count: { } count } ? count * bars.BarArea : 0;
+        double? perMetre = links is { Spacing: { } spacing } ? 2 * links.BarArea / spacing * 1000 : null;
+
+        IEnumerable<StrengthCheck> At(MemberForces f)
+        {
+            var moment = Math.Abs(f.My);
+            var bars = f.TopInTension ? top : bottom;
+            var effective = Effective(bars);
+            var least = us ? LeastAci(width, effective, fck) : LeastEurocode(width, effective, fck);
+            var (needed, problem) = us ? Aci(moment, width, effective, fck, least) : Eurocode(moment, width, effective, fck, least);
+            if (moment < 1e-3) needed = 0;
+            yield return new StrengthCheck(f.TopInTension ? "Top bars" : "Bottom bars", needed, Given(bars), "mm²", us ? "22.2, 9.6.1.2" : "6.1, 9.2.1.1",
+                problem ?? $"{moment:0.0} kNm{(bars is null ? ", no bars given" : $", {bars}")}");
+            var shear = Math.Abs(f.Vz);
+            var (crushing, stirrups, carried) = us ? ShearAci(shear, width, effective, fck, perMetre) : ShearEurocode(shear, width, effective, fck, perMetre);
+            yield return new StrengthCheck("Shear", shear, Math.Min(crushing, carried ?? 0), "kN", us ? "22.5" : "6.2.3",
+                links is null ? $"no links given: needs {stirrups:0} mm²/m" : $"{links}: needs {stirrups:0} mm²/m");
+        }
+
+        var checks = MemberStrength.Worst(stations.Select(station => (station.Combination.Name, At(station.Forces)))).ToList();
+
+        // Links no further apart than the code lets them be: 0.75 d (BS EN 1992-1-1 9.2.2(6)), d/2 (ACI 318-19 9.7.6.2.2).
+        if (links is { Spacing: { } pitch })
+        {
+            var d = Effective(bottom);
+            checks.Add(new StrengthCheck("Link spacing", pitch, us ? d / 2 : 0.75 * d, "mm", us ? "9.7.6.2.2" : "9.2.2(6)", links.ToString()));
+        }
+
+        return checks;
+    }
+
+    private static IReadOnlyList<StrengthCheck> Column(AnalyticalMember member, bool us, MemberLengths lengths, IReadOnlyList<(LoadCombination Combination, MemberForces Forces)> stations, double fck,
+        BarSpec? bars = null, BarSpec? links = null)
+    {
+        var round = member.Section.Shape == "Circle";
+        var d = member.Section.Dimensions;
+        var (depth, width) = round ? (d[0], d[0]) : (d[0], d[1]);
+        var inset = bars is null ? 30 + 10 + 10 : Reinforcement.CoverInside + (links?.Diameter ?? 10) + bars.Diameter / 2;
+        var given = bars is { Count: { } count } ? count * bars.BarArea : 0;
         var (strong, weak) = (new ColumnSection(depth, width, round, inset), new ColumnSection(width, depth, round, inset));
 
         // Three cases cover the rest: the greatest compression, and the greatest moment each way.
@@ -348,15 +427,29 @@ public static class ConcreteDesign
             var share = steel / strong.Area;
             var shear = Math.Max(Math.Abs(f.Vz), Math.Abs(f.Vy));
             var (crushing, stirrups, _) = us ? ShearAci(shear, width, depth - inset, fck, null) : ShearEurocode(shear, width, depth - inset, fck, null);
-            checks.Add((combination.Name, new[]
+            var each = new List<StrengthCheck>
             {
                 new StrengthCheck("Axial and bending, at the most steel", unity, 1, "", us ? "22.4, 6.6.4, 10.6.1.1" : "5.8, 6.1, 9.5.2",
                     unity > 1 ? "it cannot be reinforced enough: make it bigger" : $"needs {steel:0} mm², {share:P1} of its section"),
                 new StrengthCheck("Shear", shear, crushing, "kN", us ? "22.5" : "6.2.3", $"needs links of {stirrups:0} mm²/m")
-            }));
+            };
+            if (bars is not null) each.Add(new StrengthCheck("Bars given", steel, given, "mm²", us ? "10.6.1.1" : "9.5.2", bars.ToString()));
+            checks.Add((combination.Name, each));
         }
 
-        return MemberStrength.Worst(checks);
+        var worst = MemberStrength.Worst(checks).ToList();
+
+        // Its links: no further apart than twenty of the bars they tie, the column's least side or 400 mm (BS EN 1992-1-1 9.5.3(3), as recommended),
+        // or sixteen bars, forty-eight ties or the least side (ACI 318-19 25.7.2.1); and a quarter of the bars across at the least (9.5.3(1)).
+        if (bars is not null && links is { Spacing: { } pitch })
+        {
+            var least = Math.Min(depth, width);
+            var most = us ? Math.Min(Math.Min(16 * bars.Diameter, 48 * links.Diameter), least) : Math.Min(Math.Min(20 * bars.Diameter, least), 400);
+            worst.Add(new StrengthCheck("Link spacing", pitch, most, "mm", us ? "25.7.2.1" : "9.5.3(3)", links.ToString()));
+            if (!us) worst.Add(new StrengthCheck("Link size", Math.Max(6, bars.Diameter / 4), links.Diameter, "mm", "9.5.3(1)", $"at least 6 mm and a quarter of {bars.Size}"));
+        }
+
+        return worst;
     }
 
     /// <summary>A ground beam against the bars and links it has, at the concrete its foundations are made of.</summary>

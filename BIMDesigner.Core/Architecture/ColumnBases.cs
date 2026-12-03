@@ -10,6 +10,15 @@ namespace BIMDesigner.Core.Architecture;
 /// </summary>
 public sealed record BaseLayout(double Bolt, int Across, double Thickness, double Out, double Edge, double Width, double Weld = 10)
 {
+    /// <summary>Its bolts' ultimate strength, N/mm²: 8.8's unless its joint is written otherwise (round 182).</summary>
+    public double Fub { get; init; } = 800;
+
+    /// <summary>Its bolts' yield strength, N/mm², by their grade.</summary>
+    public double Fyb => Fub switch { <= 400 => 240, >= 1000 => 900, _ => 640 };
+
+    /// <summary>The pitch between its bolts across as written, where they are not spread evenly between its sides' edge distances.</summary>
+    public double PitchAcross { get; init; }
+
     public double Depth(SteelSection column) => column.H + 2 * (Out + Edge);
 
     /// <summary>The bolt line from the column's centre, zt.</summary>
@@ -23,7 +32,7 @@ public sealed record BaseLayout(double Bolt, int Across, double Thickness, doubl
     public double Embedded => Bolt <= 20 ? 300 : Bolt <= 24 ? 375 : 450;
 
     /// <summary>The pitch between the bolts across the plate.</summary>
-    public double Pitch => Across > 1 ? (Width - 2 * Edge) / (Across - 1) : 0;
+    public double Pitch => PitchAcross > 0 ? PitchAcross : Across > 1 ? (Width - 2 * Edge) / (Across - 1) : 0;
 }
 
 /// <summary>A base plate's two T-stubs, kN: in tension, the least of the plate bending without prying, the bolts and the column flange; in compression, the least of the concrete under the flange and the column's flange; c the additional bearing width, mm.</summary>
@@ -75,7 +84,7 @@ public static class ColumnBases
             2 * mx + 0.625 * ex + e + (n - 2) * (2 * mx + 0.625 * ex), 2 * mx + 0.625 * ex + (n - 1) * p / 2
         };
         var bending = 2 * 0.25 * lengths.Min() * tp * tp * fyp / mx / 1000;
-        var bolts = n * 0.9 * 800 * plate.TensileArea / gammaM2 / 1000;
+        var bolts = n * 0.9 * plate.Fub * plate.TensileArea / gammaM2 / 1000;
         var flangeTension = column.B * column.Tf * fyColumn / 1000;
         var (tension, tensionBy) = new[] { (bending, "the base plate in bending"), (bolts, "the bolts"), (flangeTension, "the column flange in tension") }.MinBy(each => each.Item1);
         var (compression, compressionBy) = new[] { (concrete, "the concrete under the flange"), (flange, "the column flange in compression") }.MinBy(each => each.Item1);
@@ -112,8 +121,12 @@ public static class ColumnBases
     /// A fixed steel column's base in the UK: the cheapest layout whose two T-stubs carry every ultimate combination's axial force and strong axis moment at its foot, its shear by friction 0.2
     /// of what bears and the bolts, the bolts' shear and tension together, and the cone their tension pulls out of the pad.
     /// </summary>
-    internal static JointCheck Uk(string name, SteelSection column, IReadOnlyList<(string Combination, MemberForces Forces)> forces, double fck, double padWidth, double padThickness)
+    internal static JointCheck Uk(string name, SteelSection column, IReadOnlyList<(string Combination, MemberForces Forces)> forces, double fck, double padWidth, double padThickness, SteelJoint? given = null)
     {
+        var written = given is null ? null : SteelJoints.ToLayout(given, column);
+        if (given is not null && written is null)
+            return new JointCheck(name, "Moment base plate", Array.Empty<StrengthCheck>(), string.Empty,
+                "Fixed at its foot, but its base plate as written is not a row of bolts outside each flange, as SCI P398 lays a moment base out: not worked out.") { Joint = given };
         var fyColumn = SteelDesign.YieldStrength(column.Tf);
         var fjd = 0.85 * fck / 1.5;
         const double gammaM2 = 1.25;
@@ -121,8 +134,8 @@ public static class ColumnBases
         (double Ratio, List<StrengthCheck> Checks) Check(BaseLayout plate)
         {
             var resisted = Eurocode(column, fyColumn, plate, fjd);
-            var shearEach = (0.44 - 0.0003 * 640) * 800 * plate.TensileArea / gammaM2 / 1000;
-            var tensionEach = 0.9 * 800 * plate.TensileArea / gammaM2 / 1000;
+            var shearEach = (0.44 - 0.0003 * plate.Fyb) * plate.Fub * plate.TensileArea / gammaM2 / 1000;
+            var tensionEach = 0.9 * plate.Fub * plate.TensileArea / gammaM2 / 1000;
             var hef = Math.Min(plate.Embedded, Math.Max(150, padThickness - 100));
             var cone = Cone(hef, (plate.Across - 1) * plate.Pitch, (padWidth - (plate.Across - 1) * plate.Pitch) / 2, padWidth / 2 - resisted.TensionLever, fck);
             var worst = new Dictionary<string, StrengthCheck>();
@@ -150,15 +163,15 @@ public static class ColumnBases
             return (list.Count == 0 ? 0 : list.Max(check => check.Ratio), list);
         }
 
-        var layouts = Layouts(column).ToList();
+        var layouts = written is null ? Layouts(column).ToList() : new List<BaseLayout> { written };
         var chosen = layouts.FirstOrDefault(plate => Check(plate).Ratio <= 1) ?? layouts.MinBy(plate => Check(plate).Ratio)!;
         var (ratio, checks) = Check(chosen);
         var weak = forces.Count == 0 ? 0 : forces.Max(f => Math.Abs(f.Forces.Mz));
         return new JointCheck(name, "Moment base plate", checks,
-            $"a base plate {chosen.Depth(column):0} by {chosen.Width:0} by {chosen.Thickness:0} S275, {2 * chosen.Across} M{chosen.Bolt:0} 8.8 holding-down bolts, {chosen.Across} outside each flange {chosen.Out:0} from it, " +
+            written is not null ? string.Empty : $"a base plate {chosen.Depth(column):0} by {chosen.Width:0} by {chosen.Thickness:0} S275, {2 * chosen.Across} M{chosen.Bolt:0} 8.8 holding-down bolts, {chosen.Across} outside each flange {chosen.Out:0} from it, " +
             $"{chosen.Embedded:0} long with anchor plates (P398 Table 5.1), {chosen.Weld:0} mm fillets all round the column{(ratio > 1 ? "; and more than these layouts give - a stiffened base or a larger one" : string.Empty)}",
             $"Fixed at its foot: by SCI P398 Section 5 on BS EN 1993-1-8 6.2.8, the strong axis moment with the axial force, the shear by friction and the bolts. {(weak > 1 ? $"Its weak axis moment, up to {weak:0.0} kNm, is not worked out. " : string.Empty)}" +
-            "The welds, the anchor plates' bearing and the pad's own reinforcement are not checked; a concrete base is rigid only as its ground lets it be.");
+            "The welds, the anchor plates' bearing and the pad's own reinforcement are not checked; a concrete base is rigid only as its ground lets it be.") { Joint = given ?? SteelJoints.FromLayout(chosen, column) };
     }
 
     /// <summary>
@@ -200,10 +213,13 @@ public static class ColumnBases
     /// rod size whose two can take the tension at φ 0.75 x 0.75 Fu Ab and the plate as thick as it has to be, to the eighth of an inch; the rods' shear at the four by ACI 318-19 17.7.1 with 0.8
     /// for a grout pad, and concrete breakout of the two in tension, 17.6.2, as round 49 has them.
     /// </summary>
-    internal static JointCheck Us(string name, SteelSection column, IReadOnlyList<(string Combination, MemberForces Forces)> forces, double fc, double padThickness)
+    internal static JointCheck Us(string name, SteelSection column, IReadOnlyList<(string Combination, MemberForces Forces)> forces, double fc, double padThickness, SteelJoint? given = null)
     {
-        var (depth, width) = (column.H + 2 * 88.9, column.B + 2 * 50.8);
-        var rods = column.H / 2 + 50.8;
+        var (depth, width) = given is null ? (column.H + 2 * 88.9, column.B + 2 * 50.8) : (given.Depth, given.Width);
+        var rods = given is null ? column.H / 2 + 50.8 : given.Pitch / 2;
+        var (pulling, all) = given is null ? (2, 4) : (given.Lines, given.Bolts);
+        var futa = given is null ? 400 : SteelJoints.RodStrength(given.BoltGrade);
+        var across = given is null ? width - 2 * 38.1 : given.Lines > 1 ? given.Gauge : 0;
         var sizes = new[] { 0.75, 0.875, 1.0, 1.25, 1.5 };
         var worstTension = 0.0;
         var thickness = 0.0;
@@ -218,23 +234,27 @@ public static class ColumnBases
             thickness = Math.Max(thickness, thick);
         }
 
-        var rod = sizes.FirstOrDefault(size => 2 * 0.75 * 0.75 * 400 * Math.PI * Math.Pow(size * 25.4, 2) / 4 / 1000 >= worstTension, sizes[^1]);
+        var rod = given is not null ? given.Bolt / 25.4 : sizes.FirstOrDefault(size => 2 * 0.75 * 0.75 * 400 * Math.PI * Math.Pow(size * 25.4, 2) / 4 / 1000 >= worstTension, sizes[^1]);
         var area = Math.PI * Math.Pow(rod * 25.4, 2) / 4 * 0.75;
-        var plate = double.IsInfinity(thickness) ? 50.8 : Math.Max(12.7, Math.Ceiling(thickness / 3.175) * 3.175);
+        var plate = given?.Thickness ?? (double.IsInfinity(thickness) ? 50.8 : Math.Max(12.7, Math.Ceiling(thickness / 3.175) * 3.175));
         var shear = forces.Count == 0 ? 0 : forces.Max(f => Math.Sqrt(f.Forces.Vy * f.Forces.Vy + f.Forces.Vz * f.Forces.Vz));
         var hef = Math.Min(305, Math.Max(100, padThickness - 75));
         var reach = 1.5 * hef;
-        var breakout = 0.70 * 10 * Math.Sqrt(fc) * Math.Pow(hef, 1.5) / 1000 * Math.Min((width - 2 * 38.1 + 2 * reach) * 2 * reach / (9 * hef * hef), 2);
+        var breakout = 0.70 * 10 * Math.Sqrt(fc) * Math.Pow(hef, 1.5) / 1000 * Math.Min((across + 2 * reach) * 2 * reach / (9 * hef * hef), pulling);
         var checks = new List<StrengthCheck>
         {
             new("Concrete bearing", bearing, 1, "", "Design Guide 1, J8", "against φ 0.65 x 0.85 f'c", bearingAt),
-            new("Anchor rods in tension", worstTension, 2 * 0.75 * 0.75 * 400 * Math.PI * Math.Pow(rod * 25.4, 2) / 4 / 1000, "kN", "J3.6, Design Guide 1", $"two {rod:0.###} in F1554 grade 36, φ 0.75 x 0.75 Fu Ab", tensionAt),
-            new("Anchor rods in shear", shear, 0.65 * 4 * 0.6 * area * 400 * 0.8 / 1000, "kN", "ACI 318-19 17.7.1", "the four, 0.8 for a grout pad")
+            new("Anchor rods in tension", worstTension, pulling * 0.75 * 0.75 * futa * Math.PI * Math.Pow(rod * 25.4, 2) / 4 / 1000, "kN", "J3.6, Design Guide 1", $"{pulling} of {rod:0.###} in, φ 0.75 x 0.75 Fu Ab", tensionAt),
+            new("Anchor rods in shear", shear, 0.65 * all * 0.6 * area * futa * 0.8 / 1000, "kN", "ACI 318-19 17.7.1", $"the {all}, 0.8 for a grout pad")
         };
+        if (given is not null) checks.Add(new StrengthCheck("Plate thickness", double.IsInfinity(thickness) ? double.PositiveInfinity : thickness, plate, "mm", "Design Guide 1", "at its bearing and its rods"));
         if (worstTension > 0.01) checks.Add(new StrengthCheck("Concrete breakout", worstTension, breakout, "kN", "ACI 318-19 17.6.2", $"the two pulling, hef {hef:0} mm, cracked, φ 0.70", tensionAt));
         var weak = forces.Count == 0 ? 0 : forces.Max(f => Math.Abs(f.Forces.Mz));
         return new JointCheck(name, "Moment base plate", checks,
-            $"a base plate {depth / 25.4:0.#} by {width / 25.4:0.#} by {plate / 25.4:0.###} in A36{(double.IsInfinity(thickness) ? string.Empty : $" (Design Guide 1 asks {thickness / 25.4:0.###} in at its bearing and its rods)")}, four {rod:0.###} in F1554 grade 36 anchor rods, two outside each flange",
-            $"Fixed at its foot: by AISC Design Guide 1, the strong axis moment with the axial force. {(weak > 1 ? $"Its weak axis moment, up to {weak:0.0} kNm, is not worked out. " : string.Empty)}The welds and the pad's reinforcement are not checked; √(A2/A1) taken as 1.");
+            given is not null ? string.Empty : $"a base plate {depth / 25.4:0.#} by {width / 25.4:0.#} by {plate / 25.4:0.###} in A36{(double.IsInfinity(thickness) ? string.Empty : $" (Design Guide 1 asks {thickness / 25.4:0.###} in at its bearing and its rods)")}, four {rod:0.###} in F1554 grade 36 anchor rods, two outside each flange",
+            $"Fixed at its foot: by AISC Design Guide 1, the strong axis moment with the axial force. {(weak > 1 ? $"Its weak axis moment, up to {weak:0.0} kNm, is not worked out. " : string.Empty)}The welds and the pad's reinforcement are not checked; √(A2/A1) taken as 1.")
+        {
+            Joint = given ?? new SteelJoint(SteelJointKind.BasePlate, width, depth, plate, "A36", 4, rod * 25.4, "F1554-36", 2, 2 * rods, width - 2 * 38.1, 6.35)
+        };
     }
 }

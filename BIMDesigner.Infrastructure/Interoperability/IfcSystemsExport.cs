@@ -346,7 +346,6 @@ public static partial class IfcExport
                 ["InnerDiameter"] = type is null ? null : new IfcPositiveLengthMeasure(PipeSizes.Nearest(type.Material, pipe.Diameter).Inside),
                 ["OuterDiameter"] = new IfcPositiveLengthMeasure(pipe.Diameter)
             });
-            WriteSet(segment, "Qto_PipeSegmentBaseQuantities", new Dictionary<string, IfcValue?> { ["Length"] = new IfcLengthMeasure(pipe.Length) });
             return segment;
         }
 
@@ -380,7 +379,6 @@ public static partial class IfcExport
                 ["NominalDiameterOrWidth"] = new IfcPositiveLengthMeasure(size.Width),
                 ["NominalHeight"] = size.Shape == DuctShape.Round ? null : new IfcPositiveLengthMeasure(size.Height)
             });
-            WriteSet(segment, "Qto_DuctSegmentBaseQuantities", new Dictionary<string, IfcValue?> { ["Length"] = new IfcLengthMeasure(duct.Length) });
             return segment;
         }
 

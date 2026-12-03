@@ -160,7 +160,7 @@ public class ProjectDataWindowTests
             }))!);
             Assert.Equal("Pr_20_93_96", Assert.Single(document.Classification.Entries).Code);
             history.Undo();
-            Assert.Contains(document.Classification.Entries, entry => entry.Code == "EF_25_10_25");
+            Assert.Contains(document.Classification.Entries, entry => entry.Code == "Ss_25_13_50");
             history.Undo();
             Assert.Empty(document.ProjectParameters);
         });

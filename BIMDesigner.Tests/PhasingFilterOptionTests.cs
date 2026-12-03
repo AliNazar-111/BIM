@@ -237,13 +237,13 @@ public class PhasingFilterOptionTests
     public void TypesAndRoomsAreCodedToTheClassification()
     {
         var document = BimDocument.CreateDefault();
-        Assert.Equal("External walls", document.Classification.Find("EF_25_10_25")!.Title);
+        Assert.Equal("Masonry wall systems", document.Classification.Find("Ss_25_13_50")!.Title);
         var type = document.TypesOf<WallType>().First(t => t.Function == WallFunction.Exterior);
         var classification = type.AllTypeParameters(document).Single(p => p.Name == "Classification");
-        Assert.Contains("EF_25_10_25", classification.AllowedValues!);
-        Assert.True(classification.TrySetFromText("EF_25_10_25"));
-        Assert.Equal("External walls", type.AllTypeParameters(document).Single(p => p.Name == "Classification Title").DisplayValue);
-        Assert.Equal("EF_25_10_25: External walls", document.Classification.Describe(type.ClassificationCode));
+        Assert.Contains("Ss_25_13_50", classification.AllowedValues!);
+        Assert.True(classification.TrySetFromText("Ss_25_13_50"));
+        Assert.Equal("Masonry wall systems", type.AllTypeParameters(document).Single(p => p.Name == "Classification Title").DisplayValue);
+        Assert.Equal("Ss_25_13_50: Masonry wall systems", document.Classification.Describe(type.ClassificationCode));
 
         var table = ClassificationTable.Parse("Code,Title\nPr_20_93_96,\"Windows, timber\"\nSL_20_15_59,Office spaces\n", "Uniclass 2015");
         Assert.Equal(new[] { ("Pr_20_93_96", "Windows, timber"), ("SL_20_15_59", "Office spaces") }, table.Entries.Select(e => (e.Code, e.Title)));
@@ -279,7 +279,7 @@ public class PhasingFilterOptionTests
         document.ProjectParameters.Add(parameter);
         floor.ParameterValues[parameter.Id] = true;
         var type = document.TypesOf<FloorType>().First();
-        type.ClassificationCode = "EF_30_20_34";
+        type.ClassificationCode = "Ss_30_12_33_90";
 
         var reopened = ProjectFile.FromJson(ProjectFile.ToJson(document));
         var wallBack = reopened.Walls.Single();
@@ -293,7 +293,7 @@ public class PhasingFilterOptionTests
         Assert.Equal(("Fire walls", true, "Fire Rating"), (filterBack.Name, filterBack.MatchAny, filterBack.Rules[0].Field));
         Assert.Equal(new[] { "Open", "Enclosed" }, Assert.Single(reopened.DesignOptionSets).Options.Select(o => o.Name));
         Assert.Equal(("Checked", ParameterDataType.YesNo), (reopened.ProjectParameters[0].Name, reopened.ProjectParameters[0].DataType));
-        Assert.Equal("EF_30_20_34", reopened.FindType<FloorType>(type.Id)!.ClassificationCode);
+        Assert.Equal("Ss_30_12_33_90", reopened.FindType<FloorType>(type.Id)!.ClassificationCode);
         Assert.Equal(document.Classification.Entries.Count, reopened.Classification.Entries.Count);
 
         // Saved again, the same - but for when it was saved.

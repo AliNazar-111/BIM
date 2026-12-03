@@ -14,8 +14,8 @@ public class CobieClassificationTests
     private static BimDocument CodedHouse()
     {
         var document = IfcImportTests.House();
-        document.TypesOf<WallType>().First(t => t.Function == WallFunction.Exterior).ClassificationCode = "EF_25_10_25";
-        document.TypesOf<DoorType>().First().ClassificationCode = "EF_25_30_25";
+        document.TypesOf<WallType>().First(t => t.Function == WallFunction.Exterior).ClassificationCode = "Ss_25_13_50";
+        document.TypesOf<DoorType>().First().ClassificationCode = "Pr_30_59_24_28";
         document.Elements.OfType<Room>().Single().ClassificationCode = "SL_20_15_59";
         document.Elements.OfType<Room>().Single().Department = "Ground";
         return document;
@@ -28,13 +28,13 @@ public class CobieClassificationTests
         using (var model = IfcExport.Build(document))
         {
             var references = model.Instances.OfType<IIfcClassificationReference>().ToList();
-            Assert.Contains(references, r => r.Identification == "EF_25_10_25" && r.Name == "External walls");
+            Assert.Contains(references, r => r.Identification == "Ss_25_13_50" && r.Name == "Masonry wall systems");
             Assert.Equal("Uniclass 2015", Assert.Single(model.Instances.OfType<IIfcClassification>()).Name);
 
             var back = IfcImport.Read(model).Document;
             var wall = back.Walls.First(w => w.Start.DistanceTo(new Core.Geometry.Point2D(0, 0)) < 1);
-            Assert.Equal("EF_25_10_25", back.GetWallType(wall)!.ClassificationCode);
-            Assert.Equal("EF_25_30_25", back.FindType<DoorType>(back.Elements.OfType<Door>().Single().TypeId)!.ClassificationCode);
+            Assert.Equal("Ss_25_13_50", back.GetWallType(wall)!.ClassificationCode);
+            Assert.Equal("Pr_30_59_24_28", back.FindType<DoorType>(back.Elements.OfType<Door>().Single().TypeId)!.ClassificationCode);
             Assert.Equal("SL_20_15_59", back.Elements.OfType<Room>().Single().ClassificationCode);
         }
 
@@ -43,7 +43,7 @@ public class CobieClassificationTests
         {
             Ifc2x3Export.Save(document, path);
             var back = IfcImport.Open(path).Document;
-            Assert.Equal("EF_25_30_25", back.FindType<DoorType>(back.Elements.OfType<Door>().Single().TypeId)!.ClassificationCode);
+            Assert.Equal("Pr_30_59_24_28", back.FindType<DoorType>(back.Elements.OfType<Door>().Single().TypeId)!.ClassificationCode);
         }
         finally { File.Delete(path); }
     }
@@ -102,7 +102,7 @@ public class CobieClassificationTests
             Assert.Equal(3, components.Count);
             Assert.All(components, row => Assert.True(types.ContainsKey(row[4]), $"{row[4]} is not on the Type sheet"));
             var door = components.Single(row => row[0] == "D1");
-            Assert.Equal("EF_25_30_25: Doors", types[door[4]][3]);
+            Assert.Equal("Pr_30_59_24_28: Fire doorsets", types[door[4]][3]);
             Assert.Equal("Fixed", types[door[4]][5]);
             Assert.Equal("G01", door[5]);
             Assert.Contains(types.Values, row => row[5] == "Movable");

@@ -10,7 +10,7 @@ namespace BIMDesigner.Core.Architecture;
 public sealed record StoreyFigures(Level Level, double GrossHeight, double? NetHeight, double GrossArea, double NetArea, double GrossVolume, bool? AboveGround, bool Entrance);
 
 /// <summary>The building measured: its storeys, its height over the ground, its footprint, and its gross and net floor areas and volume, all its storeys'.</summary>
-public sealed record BuildingFigures(int Storeys, double Height, double Footprint, double GrossArea, double NetArea, double GrossVolume);
+public sealed record BuildingFigures(int Storeys, double Height, double Footprint, double GrossArea, double NetArea, double GrossVolume, double? EaveHeight = null);
 
 /// <summary>The site measured by its boundary: its area and perimeter, the area inside its setback, how much of it the building covers, and its floor area ratio.</summary>
 public sealed record SiteFigures(PropertyLine Boundary, double Area, double Perimeter, double? Buildable, double Coverage, double FloorAreaRatio);
@@ -90,8 +90,12 @@ public static class BuildingStoreys
         var storeys = Storeys(document).Select(storey => Figures(document, storey)).ToList();
         var top = ModelMeshBuilder.Build(document, element => element is Wall or Slab or Chimney or Column or PolygonWall)
             .Select(mesh => mesh.Bounds()).Where(bounds => bounds is not null).Select(bounds => bounds!.Value.Max.Z).DefaultIfEmpty(Escape.Ground(document)).Max();
+        // Its eaves: the lowest of its pitched roofs, over the ground.
+        var eaves = ModelMeshBuilder.Build(document, element => element is Roof roof && roof.Form != RoofForm.Flat)
+            .Select(mesh => mesh.Bounds()).Where(bounds => bounds is not null).Select(bounds => (double?)bounds!.Value.Min.Z).Min();
         return new BuildingFigures(storeys.Count(storey => storey.GrossArea > 0), Math.Max(0, top - Escape.Ground(document)), PropertyLines.Footprint(document),
-            storeys.Sum(storey => storey.GrossArea), storeys.Sum(storey => storey.NetArea), storeys.Sum(storey => storey.GrossVolume));
+            storeys.Sum(storey => storey.GrossArea), storeys.Sum(storey => storey.NetArea), storeys.Sum(storey => storey.GrossVolume),
+            eaves is { } low ? Math.Max(0, low - Escape.Ground(document)) : null);
     }
 
     /// <summary>

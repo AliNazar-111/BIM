@@ -72,7 +72,7 @@ public sealed record BarLine(string Member, string Mark, string Size, int Member
 /// codes 00 straight and 51 closed link - and weighed; cover to the bars as BS EN 1992-1-1 (4.4.1.3(4))
 /// and ACI 318-19 (Table 20.5.1.3.1) ask of concrete cast against the ground.
 /// </summary>
-public static class Reinforcement
+public static partial class Reinforcement
 {
     /// <summary>The bar diameters made to BS 4449, mm.</summary>
     public static readonly IReadOnlyList<int> UkDiameters = new[] { 6, 8, 10, 12, 16, 20, 25, 32, 40 };
@@ -208,6 +208,10 @@ public static class Reinforcement
 
             case Pile pile when BarSpec.Parse(pile.Bars) is { Count: { } count } bars && pile.CageLength > 0:
                 lines.Add(new BarLine(member, mark(), bars.Size, 1, count, Scheduled(Math.Min(pile.CageLength, pile.Length - cover)), "00", Scheduled(Math.Min(pile.CageLength, pile.Length - cover))));
+                break;
+
+            case Beam or Column or Floor:
+                lines.AddRange(FrameLines(document, element, mark));
                 break;
 
             case RaftFoundation raft:
@@ -447,6 +451,10 @@ public static class Reinforcement
 
                 break;
             }
+
+            case Beam or Column or Floor:
+                Frame(document, element, steel);
+                break;
         }
 
         return steel;

@@ -20,6 +20,7 @@ using Xbim.Ifc2x3.ProductExtension;
 using Xbim.Ifc2x3.ProfileResource;
 using Xbim.Ifc2x3.PropertyResource;
 using Xbim.Ifc2x3.QuantityResource;
+using BIMDesigner.Core.Schedules;
 using Xbim.Ifc2x3.RepresentationResource;
 using Xbim.Ifc2x3.SharedBldgElements;
 using Xbim.Ifc2x3.TopologyResource;
@@ -118,9 +119,48 @@ public static class Ifc2x3Export
 
             ExportClassifications();
 
-            // The site, the building and its storeys measured; then the levels that are only references folded into their storeys.
+            // Each element's base quantities (round 177); the site, the building and its storeys measured; then the levels that are only
+            // references folded into their storeys.
+            ExportBaseQuantities();
             DescribeSpatialStructure();
             FoldReferenceLevels();
+        }
+
+        /// <summary>
+        /// Each element's base quantities as IFC2x3 keeps them - an IfcElementQuantity named BaseQuantities, the quantities as IFC4's
+        /// sets name them - on the wall, slab, ceiling, roof, door, window or space it went out as.
+        /// </summary>
+        private void ExportBaseQuantities()
+        {
+            var products = _model.Instances.OfType<IfcProduct>().GroupBy(product => product.GlobalId.ToString()).ToDictionary(group => group.Key, group => group.First());
+            foreach (var element in _document.Elements)
+            {
+                if (!products.TryGetValue(element.Id.ToIfc2x3().ToString(), out var product)) continue;
+                var set = element is Room room ? BaseQuantities.Space(_document, room) : BaseQuantities.Of(_document, element);
+                if (set is null) continue;
+                var fits = set.Name switch
+                {
+                    "Qto_WallBaseQuantities" or "Qto_CurtainWallQuantities" => product is IfcWall or IfcCurtainWall,
+                    "Qto_SlabBaseQuantities" => product is IfcSlab,
+                    "Qto_RoofBaseQuantities" => product is IfcRoof,
+                    "Qto_CoveringBaseQuantities" => product is IfcCovering,
+                    "Qto_DoorBaseQuantities" => product is IfcDoor,
+                    "Qto_WindowBaseQuantities" => product is IfcWindow,
+                    "Qto_SpaceBaseQuantities" => product is IfcSpace,
+                    "Qto_ColumnBaseQuantities" => product is IfcColumn,
+                    "Qto_BeamBaseQuantities" => product is IfcBeam,
+                    _ => false
+                };
+                if (!fits) continue;
+                Quantities(product, set.Quantities.Where(quantity => double.IsFinite(quantity.Value) && quantity.Value >= 0 && quantity.Kind is not QuantityKind.Count)
+                    .Select(quantity => quantity.Kind switch
+                    {
+                        QuantityKind.Length => (quantity.Name, quantity.Value, 'L'),
+                        QuantityKind.Area => (quantity.Name, quantity.Value / 1e6, 'A'),
+                        QuantityKind.Volume => (quantity.Name, quantity.Value / 1e9, 'V'),
+                        _ => (quantity.Name, quantity.Value, 'W')
+                    }).ToArray());
+            }
         }
 
         private IfcSite _site = null!;
@@ -158,9 +198,11 @@ public static class Ifc2x3Export
                 ["OccupancyType"] = string.IsNullOrWhiteSpace(information.BuildingType) ? null : new IfcLabel(information.BuildingType),
                 ["SprinklerProtection"] = new IfcBoolean(sprinklered),
                 ["SprinklerProtectionAutomatic"] = sprinklered ? new IfcBoolean(true) : null,
-                ["GrossPlannedArea"] = new IfcAreaMeasure(Math.Round(whole.GrossArea / 1e6, 3))
+                ["GrossPlannedArea"] = new IfcAreaMeasure(Math.Round(whole.GrossArea / 1e6, 3)),
+                ["YearOfConstruction"] = information.YearOfConstruction is { } year ? new IfcLabel(year.ToString(System.Globalization.CultureInfo.InvariantCulture)) : null,
+                ["IsLandmarked"] = new IfcLogical(information.Listed)
             });
-            Quantities(_building, ("Height", whole.Height, 'L'), ("FootprintArea", whole.Footprint / 1e6, 'A'), ("GrossFloorArea", whole.GrossArea / 1e6, 'A'),
+            Quantities(_building, ("Height", whole.Height, 'L'), ("EaveHeight", whole.EaveHeight ?? double.NaN, 'L'), ("FootprintArea", whole.Footprint / 1e6, 'A'), ("GrossFloorArea", whole.GrossArea / 1e6, 'A'),
                 ("NetFloorArea", whole.NetArea / 1e6, 'A'), ("GrossVolume", whole.GrossVolume / 1e9, 'V'));
 
             if (BuildingStoreys.Site(_document, whole) is { } land)
@@ -174,7 +216,7 @@ public static class Ifc2x3Export
             }
         }
 
-        /// <summary>An object's base quantities, as IFC2x3 names them: lengths (L, mm), areas (A, m²) and volumes (V, m³) - none not a number.</summary>
+        /// <summary>An object's base quantities, as IFC2x3 names them: lengths (L, mm), areas (A, m²), volumes (V, m³) and weights (W, kg) - none not a number.</summary>
         private void Quantities(IfcObject product, params (string Name, double Value, char Kind)[] values)
         {
             var given = values.Where(value => double.IsFinite(value.Value)).ToList();
@@ -186,8 +228,9 @@ public static class Ifc2x3Export
                     quantity.Quantities.Add(kind switch
                     {
                         'L' => New<IfcQuantityLength>(q => { q.Name = name; q.LengthValue = Math.Round(value, 1); }),
-                        'A' => New<IfcQuantityArea>(q => { q.Name = name; q.AreaValue = Math.Round(value, 3); }),
-                        _ => (IfcPhysicalSimpleQuantity)New<IfcQuantityVolume>(q => { q.Name = name; q.VolumeValue = Math.Round(value, 3); })
+                        'A' => New<IfcQuantityArea>(q => { q.Name = name; q.AreaValue = Math.Round(value, 4); }),
+                        'W' => New<IfcQuantityWeight>(q => { q.Name = name; q.WeightValue = Math.Round(value, 2); }),
+                        _ => (IfcPhysicalSimpleQuantity)New<IfcQuantityVolume>(q => { q.Name = name; q.VolumeValue = Math.Round(value, 4); })
                     });
             });
             New<IfcRelDefinesByProperties>(r => { r.RelatingPropertyDefinition = set; r.RelatedObjects.Add(product); });
@@ -209,11 +252,22 @@ public static class Ifc2x3Export
                     relation.RelatedObjects.Remove(reference);
                     if (relation.RelatedObjects.Count == 0) _model.Delete(relation);
                 }
+                // IFC2x3 lets a placement place one product, no more and no fewer: what was placed on the level's is put on the storey's,
+                // raised by the level's height over it, and the level's placement goes with it.
                 if (reference.ObjectPlacement is IfcLocalPlacement placement)
                 {
-                    placement.PlacementRelTo = host.ObjectPlacement;
-                    placement.RelativePlacement = Placement(0, 0, level.Elevation - hostLevel.Elevation);
+                    var rise = level.Elevation - hostLevel.Elevation;
+                    foreach (var child in _model.Instances.OfType<IfcLocalPlacement>().Where(each => each.PlacementRelTo == placement).ToList())
+                    {
+                        child.PlacementRelTo = host.ObjectPlacement;
+                        if (child.RelativePlacement is IfcAxis2Placement3D axis)
+                        {
+                            var at = axis.Location;
+                            axis.Location = Point(at.X, at.Y, (double.IsNaN(at.Z) ? 0 : at.Z) + rise);
+                        }
+                    }
                     reference.ObjectPlacement = null;
+                    _model.Delete(placement);
                 }
                 _model.Delete(reference);
                 _storeys[level.Id] = host;
@@ -311,7 +365,7 @@ public static class Ifc2x3Export
             {
                 b.Name = string.IsNullOrWhiteSpace(information.Name) ? "Building" : information.Name;
                 b.CompositionType = IfcElementCompositionEnum.ELEMENT;
-                b.ObjectPlacement = _origin;
+                b.ObjectPlacement = New<IfcLocalPlacement>(p => { p.PlacementRelTo = _origin; p.RelativePlacement = Placement(0, 0, 0); });
                 b.ElevationOfRefHeight = information.SiteAltitude * 1000;
                 if (address is not null) b.BuildingAddress = address;
             });
@@ -329,16 +383,16 @@ public static class Ifc2x3Export
                     ["VerticalDatum"] = vertical is null ? null : new IfcIdentifier(vertical),
                     ["MapProjection"] = projection is null ? null : new IfcIdentifier(projection),
                     ["MapZone"] = zone is null ? null : new IfcIdentifier(zone),
-                    ["MapUnit"] = new IfcLabel("METRE")
+                    ["MapUnit"] = new IfcLabel(information.MapUnit switch { MapUnit.UsSurveyFoot => "US SURVEY FOOT", MapUnit.Foot => "FOOT", _ => "METRE" })
                 });
                 Set(site, "ePSet_MapConversion", new Dictionary<string, IfcValue?>
                 {
                     ["Eastings"] = new IfcLengthMeasure(eastings),
                     ["Northings"] = new IfcLengthMeasure(northings),
-                    ["OrthogonalHeight"] = new IfcLengthMeasure(information.SiteAltitude),
+                    ["OrthogonalHeight"] = new IfcLengthMeasure(information.SiteAltitude / Georeference.MetresPer(information.MapUnit)),
                     ["XAxisAbscissa"] = new IfcReal(Round(abscissa)),
                     ["XAxisOrdinate"] = new IfcReal(Round(ordinate)),
-                    ["Scale"] = new IfcReal(0.001)
+                    ["Scale"] = new IfcReal(Georeference.Scale(information))
                 });
             }
             Aggregate(project, site);
@@ -560,6 +614,33 @@ public static class Ifc2x3Export
             var storey = _storeys[_document.Levels.OrderBy(level => level.Elevation).First().Id];
             var first = (grids[0].End - grids[0].Start).NormalisedOrDefault(Vector2D.UnitX);
 
+            // A single gridline is no grid - two rows of axes at least - and goes out as an annotation of it, its ObjectType GRID.
+            if (grids.Count == 1)
+            {
+                var lone = grids[0];
+                var note = New<Xbim.Ifc2x3.ProductExtension.IfcAnnotation>(annotation =>
+                {
+                    annotation.GlobalId = lone.Id.ToIfc2x3();
+                    annotation.Name = lone.Name;
+                    annotation.ObjectType = "GRID";
+                    annotation.ObjectPlacement = New<IfcLocalPlacement>(p => { p.PlacementRelTo = storey.ObjectPlacement; p.RelativePlacement = Placement(0, 0, 0); });
+                    annotation.Representation = New<IfcProductDefinitionShape>(shape => shape.Representations.Add(New<IfcShapeRepresentation>(r =>
+                    {
+                        r.ContextOfItems = _context;
+                        r.RepresentationIdentifier = "FootPrint";
+                        r.RepresentationType = "GeometricCurveSet";
+                        r.Items.Add(New<Xbim.Ifc2x3.GeometricModelResource.IfcGeometricCurveSet>(set => set.Elements.Add(New<IfcPolyline>(line =>
+                        {
+                            line.Points.Add(Point(lone.Start.X, lone.Start.Y));
+                            line.Points.Add(Point(lone.End.X, lone.End.Y));
+                        }))));
+                    })));
+                });
+                _done.Add(lone.Id);
+                New<IfcRelContainedInSpatialStructure>(r => { r.RelatingStructure = storey; r.RelatedElements.Add(note); });
+                return;
+            }
+
             var axes = grids.Select(grid => (Grid: grid, Axis: New<IfcGridAxis>(axis =>
             {
                 axis.AxisTag = grid.Name;
@@ -576,6 +657,14 @@ public static class Ifc2x3Export
                 {
                     if (Math.Abs((grid.End - grid.Start).NormalisedOrDefault(Vector2D.UnitX).Dot(first)) >= Math.Cos(Math.PI / 4)) g.UAxes.Add(axis);
                     else g.VAxes.Add(axis);
+                }
+
+                // Gridlines all one way: the first the U row, the rest the V - both rows as IFC asks, every line where it is drawn.
+                if (g.VAxes.Count == 0 && g.UAxes.Count > 1)
+                {
+                    var rest = g.UAxes.Skip(1).ToList();
+                    foreach (var axis in rest) g.UAxes.Remove(axis);
+                    g.VAxes.AddRange(rest);
                 }
             });
             foreach (var grid in grids) _done.Add(grid.Id);
@@ -688,7 +777,7 @@ public static class Ifc2x3Export
 
         private void Set(IfcObject product, string name, Dictionary<string, IfcValue?> values)
         {
-            var properties = values.Where(entry => entry.Value is not null)
+            var properties = values.Where(entry => entry.Value is not null && (entry.Value is not IExpressValueType typed || typed.Value is not null && typed.Value is not string { Length: 0 }))
                 .Select(entry => New<IfcPropertySingleValue>(p => { p.Name = entry.Key; p.NominalValue = entry.Value; }))
                 .ToList();
             if (properties.Count == 0) return;

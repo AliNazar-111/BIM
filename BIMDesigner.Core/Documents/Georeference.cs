@@ -64,8 +64,31 @@ public static class Georeference
         var (cos, sin) = CosSin(GridAngle(project));
         var shift = project.SurveyOffset;
         var turned = new Vector2D(shift.X * cos - shift.Y * sin, shift.X * sin + shift.Y * cos);
-        return ((origin.X - turned.X) / 1000, (origin.Y - turned.Y) / 1000, cos, sin);
+        var unit = MetresPer(project.MapUnit) * 1000;
+        return ((origin.X - turned.X) / unit, (origin.Y - turned.Y) / unit, cos, sin);
     }
+
+    /// <summary>Metres in a unit of a map grid: the foot 0.3048, the US survey foot 1200/3937.</summary>
+    public static double MetresPer(MapUnit unit) => unit switch
+    {
+        MapUnit.Foot => 0.3048,
+        MapUnit.UsSurveyFoot => 1200.0 / 3937,
+        _ => 1
+    };
+
+    /// <summary>The map conversion's scale: a millimetre of the model in the grid's unit - 0.001 for metres.</summary>
+    public static double Scale(ProjectInformation project) => 0.001 / MetresPer(project.MapUnit);
+
+    /// <summary>The unit a map conversion read from a file names, by how many metres it is.</summary>
+    public static MapUnit UnitOf(double metresPerUnit) =>
+        Math.Abs(metresPerUnit - 1200.0 / 3937) < 2e-7 ? MapUnit.UsSurveyFoot : Math.Abs(metresPerUnit - 0.3048) < 2e-7 ? MapUnit.Foot : MapUnit.Metre;
+
+    /// <summary>A unit's name, as a map grid's is written: "m", "ft", "ftUS".</summary>
+    public static string Short(MapUnit unit) => unit switch { MapUnit.Foot => "ft", MapUnit.UsSurveyFoot => "ftUS", _ => "m" };
+
+    /// <summary>Grid north at the site worked out: true north turned by the grid's convergence there - none where the grid or the site does not give it.</summary>
+    public static double? GridNorthAtSite(ProjectInformation project) =>
+        Convergence(project) is { } gamma ? Normalised(project.TrueNorth + gamma) : null;
 
     /// <summary>The survey point and grid angle a map conversion read from a file gives: its origin on the grid, m, and grid north's angle.</summary>
     public static (double Easting, double Northing, double GridNorth) FromMapConversion(
@@ -142,12 +165,15 @@ public static class Georeference
         var said = new List<string>();
         if (!string.IsNullOrWhiteSpace(project.MapCrs)) said.Add(Named(project.MapCrs));
         if (Origin(project) is { } origin)
-            said.Add($"origin at E {origin.X / 1000:#,0.000} m, N {origin.Y / 1000:#,0.000} m, {project.SiteAltitude:0.###} m above datum");
+        {
+            var unit = MetresPer(project.MapUnit) * 1000;
+            said.Add($"origin at E {origin.X / unit:#,0.000} {Short(project.MapUnit)}, N {origin.Y / unit:#,0.000} {Short(project.MapUnit)}, {project.SiteAltitude:0.###} m above datum");
+        }
         said.Add($"grid north {GridAngle(project):0.###}° clockwise from up the plan{(project.GridNorth is null ? " (true north's)" : string.Empty)}");
         if (Site(project) is var (latitude, longitude))
             said.Add($"site at {Math.Abs(latitude):0.######}° {(latitude < 0 ? "S" : "N")}, {Math.Abs(longitude):0.######}° {(longitude < 0 ? "W" : "E")}");
         if (Convergence(project) is { } gamma && project.GridNorth is null && Math.Abs(gamma) >= 0.05)
-            said.Add($"at the site grid north is {Math.Abs(gamma):0.##}° {(gamma >= 0 ? "east" : "west")} of true north: Grid North {Normalised(project.TrueNorth + gamma):0.##}° where True North is not read off the map");
+            said.Add($"at the site grid north is {Math.Abs(gamma):0.##}° {(gamma >= 0 ? "east" : "west")} of true north: Grid North {Normalised(project.TrueNorth + gamma):0.##}° (type \"site\") where True North is not read off the map");
 
         return (missing.Count == 0 ? "Georeferenced: " : $"Not fully georeferenced ({string.Join(", ", missing)}): ") + string.Join("; ", said);
     }

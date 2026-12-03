@@ -288,7 +288,12 @@ public static class PlateDesign
         var fck = ConcreteDesign.StrengthOf(panel.Material.Quality);
         var h = panel.Thickness;
         var raft = panel.Element as RaftFoundation;
-        var (topBars, bottomBars) = raft is null ? (null, null) : (BarSpec.Parse(raft.TopReinforcement), BarSpec.Parse(raft.BottomReinforcement));
+        var (topBars, bottomBars) = panel.Element switch
+        {
+            RaftFoundation each => (BarSpec.Parse(each.TopReinforcement), BarSpec.Parse(each.BottomReinforcement)),
+            Floor floor => (BarSpec.Parse(floor.TopBars), BarSpec.Parse(floor.BottomBars)),
+            _ => (null, null)
+        };
         var (topCover, bottomCover) = raft is null ? (30.0, 30.0) : (Reinforcement.CoverTop, Reinforcement.CoverOnBlinding);
         var (dTop, dBottom) = (h - topCover - (topBars?.Diameter ?? 12), h - bottomCover - (bottomBars?.Diameter ?? 12));
 

@@ -112,6 +112,9 @@ public sealed class StructuralAnalysis
     /// <summary>What a load case puts along a beam of the mesh, in its axes, where it does.</summary>
     public double[]? LoadAlong(LoadCase loadCase, int beam) => _beamLoads.GetValueOrDefault((loadCase, beam));
 
+    /// <summary>Whether nothing holds the structure up - no footing, pile or raft, no ground under a slab - so its forces are none to design to.</summary>
+    public bool Unsupported => Model.Supports.Count == 0 && _groundNodes.Count == 0;
+
     // ---- the mesh ---------------------------------------------------------------------------
 
     /// <summary>The mesh node at a point - one already there within 2 mm, or a new one.</summary>
@@ -236,7 +239,7 @@ public sealed class StructuralAnalysis
             Notes.Add("A wall on a ground beam is a plate joined to it along its foot, so the two act as one composite deep beam - the masonry arching over the piles, " +
                       "the beam its tie - and the beam's moments are a fraction of wL²/8. Until the masonry has hardened the beam carries it alone; " +
                       "the rough check of 1.4 times its load and wL²/10 in Warnings stays for that, and where the wall's openings break the arch.");
-        if (Model.Supports.Count == 0 && _groundNodes.Count == 0)
+        if (Unsupported)
             Problems.Add("Nothing holds the structure up: no footing, pile or raft is under it, so it cannot be analysed.");
 
         // Loads, case by case.

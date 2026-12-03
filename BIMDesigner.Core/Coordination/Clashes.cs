@@ -295,7 +295,7 @@ public static class ClashDetective
     private static Dictionary<Guid, ClashSolid> SolidsOf(BimDocument document, IReadOnlyList<Mesh3D> meshes)
     {
         return meshes
-            .Where(mesh => !mesh.IsEmpty)
+            .Where(mesh => !mesh.IsEmpty && mesh.Kind != MeshKind.Joint)
             .GroupBy(mesh => document.FindElement(mesh.ElementId) is not null ? mesh.ElementId : mesh.OwnerId)
             .Where(group => document.FindElement(group.Key) is not null)
             .ToDictionary(group => group.Key, group => new ClashSolid(group));
@@ -457,7 +457,7 @@ public static class ClashDetective
         {
             right = new List<Element>();
             foreach (var (link, model) in ModelLinks.Loaded(document))
-                foreach (var group in ModelLinks.ElementMeshes(document, link).Where(mesh => !mesh.IsEmpty).GroupBy(mesh => model.FindElement(mesh.ElementId) is not null ? mesh.ElementId : mesh.OwnerId))
+                foreach (var group in ModelLinks.ElementMeshes(document, link).Where(mesh => !mesh.IsEmpty && mesh.Kind != MeshKind.Joint).GroupBy(mesh => model.FindElement(mesh.ElementId) is not null ? mesh.ElementId : mesh.OwnerId))
                     if (model.FindElement(group.Key) is { } element && setB.Contains(element.Category) && Solidly(element.Category) && linked.TryAdd(group.Key, new ClashSolid(group)))
                         right.Add(element);
         }

@@ -226,57 +226,15 @@ public sealed class ClassificationTable
     }
 
     /// <summary>
-    /// A start: Uniclass 2015's Elements/functions codes for what a building is drawn with here -
-    /// as NBS publishes them. A whole table, its products' and spaces' codes with it, can be read
-    /// from NBS's download.
+    /// A start: Uniclass 2015 as NBS publishes it - its Elements/functions table whole (v1.10), and the Systems and Products codes
+    /// (v1.25) the library's types are classified to (see <see cref="LibraryClassification"/>). A whole table, its spaces' codes with it,
+    /// can be read from NBS's download.
     /// </summary>
     public static ClassificationTable Starter()
     {
-        var table = new ClassificationTable { System = "Uniclass 2015", Edition = "Elements/functions (EF)" };
-        table.Entries.AddRange(new[]
-        {
-            new ClassificationEntry("EF_20_05", "Substructure"),
-            new ClassificationEntry("EF_20_10", "Superstructure"),
-            new ClassificationEntry("EF_25_10", "Walls"),
-            new ClassificationEntry("EF_25_10_25", "External walls"),
-            new ClassificationEntry("EF_25_10_27", "External walls below DPC"),
-            new ClassificationEntry("EF_25_10_28", "External walls below ground"),
-            new ClassificationEntry("EF_25_10_30", "Free-standing walls"),
-            new ClassificationEntry("EF_25_10_40", "Internal walls"),
-            new ClassificationEntry("EF_25_10_60", "Parapet walls"),
-            new ClassificationEntry("EF_25_30", "Openings"),
-            new ClassificationEntry("EF_25_30_25", "Doors"),
-            new ClassificationEntry("EF_25_30_33", "Gates"),
-            new ClassificationEntry("EF_25_30_36", "Hatches"),
-            new ClassificationEntry("EF_25_30_45", "Louvres"),
-            new ClassificationEntry("EF_25_30_95", "Vents"),
-            new ClassificationEntry("EF_25_30_97", "Windows"),
-            new ClassificationEntry("EF_25_55", "Barriers"),
-            new ClassificationEntry("EF_30_05", "Building levels"),
-            new ClassificationEntry("EF_30_10", "Roofs"),
-            new ClassificationEntry("EF_30_10_04", "Arched roofs"),
-            new ClassificationEntry("EF_30_10_18", "Curved roofs"),
-            new ClassificationEntry("EF_30_10_23", "Domed roofs"),
-            new ClassificationEntry("EF_30_10_30", "Flat roofs"),
-            new ClassificationEntry("EF_30_10_64", "Pitched roofs"),
-            new ClassificationEntry("EF_30_20", "Floors"),
-            new ClassificationEntry("EF_30_20_06", "Basement floors"),
-            new ClassificationEntry("EF_30_20_34", "Ground floors"),
-            new ClassificationEntry("EF_30_20_52", "Mezzanine floors"),
-            new ClassificationEntry("EF_30_20_93", "Upper floors"),
-            new ClassificationEntry("EF_30_25", "Ceilings and soffits"),
-            new ClassificationEntry("EF_30_30", "Decks"),
-            new ClassificationEntry("EF_30_60", "Pavements"),
-            new ClassificationEntry("EF_35_10", "Stairs"),
-            new ClassificationEntry("EF_35_20", "Ramps"),
-            new ClassificationEntry("EF_40", "Signage, fittings, furnishings and equipment"),
-            new ClassificationEntry("EF_50", "Waste disposal functions"),
-            new ClassificationEntry("EF_55", "Piped supply functions"),
-            new ClassificationEntry("EF_60", "Heating, cooling and refrigeration functions"),
-            new ClassificationEntry("EF_65", "Ventilation and air conditioning functions"),
-            new ClassificationEntry("EF_70", "Electrical power and lighting functions"),
-            new ClassificationEntry("EF_75", "Communications, security, safety and protection functions")
-        });
+        var table = new ClassificationTable { System = "Uniclass 2015", Edition = "EF v1.10; Ss, Pr v1.25" };
+        table.Entries.AddRange(UniclassElements.Table);
+        table.Entries.AddRange(LibraryClassification.Entries);
         return table;
     }
 }

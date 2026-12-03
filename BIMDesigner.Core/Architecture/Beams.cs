@@ -254,6 +254,18 @@ public sealed class Beam : Element
 
     public double Length => Start.DistanceTo(End);
 
+    /// <summary>A concrete beam's bars - "2 H16" top, "3 H20" bottom - and its links, "H8 @ 200"; none given where empty (round 181).</summary>
+    public string TopBars { get; set; } = string.Empty;
+
+    public string BottomBars { get; set; } = string.Empty;
+
+    public string Links { get; set; } = string.Empty;
+
+    /// <summary>A steel beam's joint at each end as it is made - "End plate 150 x 250 x 10 S275, 6 M20 8.8 in 3 rows at 70, 90 gauge, 6 fillets"; none given where empty (round 182).</summary>
+    public string StartJoint { get; set; } = string.Empty;
+
+    public string EndJoint { get; set; } = string.Empty;
+
     public override IEnumerable<ParameterValue> GetInstanceParameters(BimDocument document)
     {
         yield return ParameterValue.BindChoice(BeamParameters.ReferenceLevel,
@@ -279,6 +291,18 @@ public sealed class Beam : Element
         yield return AnalyticalParameters.Release(AnalyticalParameters.StartRelease, () => StartRelease, v => StartRelease = v);
         yield return AnalyticalParameters.Release(AnalyticalParameters.EndRelease, () => EndRelease, v => EndRelease = v);
         yield return AnalyticalParameters.Said(document, this);
+        if (Reinforcement.IsConcrete(document, this))
+        {
+            yield return ParameterValue.BindValidated(DeepFoundationParameters.TopBars, () => TopBars, v => RaftFoundation.Spec(v, x => TopBars = x));
+            yield return ParameterValue.BindValidated(DeepFoundationParameters.BottomBars, () => BottomBars, v => RaftFoundation.Spec(v, x => BottomBars = x));
+            yield return ParameterValue.BindValidated(DeepFoundationParameters.Links, () => Links, v => RaftFoundation.Spec(v, x => Links = x));
+        }
+
+        if (Beams.TypeOf(document, this) is { Section: BeamSection.IBeam, Material: BeamMaterial.Steel })
+        {
+            yield return ParameterValue.BindValidated(BeamParameters.StartJoint, () => StartJoint, v => SteelJoints.Take(v, x => StartJoint = x));
+            yield return ParameterValue.BindValidated(BeamParameters.EndJoint, () => EndJoint, v => SteelJoints.Take(v, x => EndJoint = x));
+        }
 
         foreach (var parameter in GetCommonParameters(document)) yield return parameter;
     }
@@ -304,6 +328,8 @@ public static class BeamParameters
     public static readonly ParameterDefinition Mass = new("Mass", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Dimensions);
     public static readonly ParameterDefinition Volume = new("Volume", ParameterDataType.Volume, ParameterBinding.Instance, ParameterGroup.Dimensions);
     public static readonly ParameterDefinition Rule = new("Clearances", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.IdentityData);
+    public static readonly ParameterDefinition StartJoint = new(SteelJoints.StartField, ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Structural);
+    public static readonly ParameterDefinition EndJoint = new(SteelJoints.EndField, ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Structural);
 }
 
 /// <summary>
@@ -368,26 +394,34 @@ public static class Beams
     {
         if (beam.Length < 1) return (beam.Start, beam.End);
         var (top, bottom) = (Math.Max(Top(document, beam, 0), Top(document, beam, 1)), Math.Min(Bottom(document, beam, 0), Bottom(document, beam, 1)));
-        return (Trimmed(document, beam, beam.Start, beam.End, top, bottom), Trimmed(document, beam, beam.End, beam.Start, top, bottom));
+        return (Trimmed(document, beam, beam.Start, beam.End, top, bottom).At, Trimmed(document, beam, beam.End, beam.Start, top, bottom).At);
     }
 
-    private static Point2D Trimmed(BimDocument document, Beam beam, Point2D end, Point2D other, double top, double bottom)
+    /// <summary>What an end of a beam is cut back to: the column it lands on, or the beam it frames into; none where it runs on to nothing.</summary>
+    public static Element? HeldBy(BimDocument document, Beam beam, bool atStart)
+    {
+        if (beam.Length < 1) return null;
+        var (top, bottom) = (Math.Max(Top(document, beam, 0), Top(document, beam, 1)), Math.Min(Bottom(document, beam, 0), Bottom(document, beam, 1)));
+        return (atStart ? Trimmed(document, beam, beam.Start, beam.End, top, bottom) : Trimmed(document, beam, beam.End, beam.Start, top, bottom)).By;
+    }
+
+    private static (Point2D At, Element? By) Trimmed(BimDocument document, Beam beam, Point2D end, Point2D other, double top, double bottom)
     {
         foreach (var column in document.All<Column>())
         {
             if (document.FindType<ColumnType>(column.TypeId) is not { } type) continue;
             if (column.GetBaseElevation(document) >= top || column.GetTopElevation(document) <= bottom) continue;
             var outline = column.Outline(type);
-            if (outline.Count >= 3 && Polygon2D.Contains(outline, end)) return Exit(outline, end, other) ?? end;
+            if (outline.Count >= 3 && Polygon2D.Contains(outline, end)) return (Exit(outline, end, other) ?? end, column);
         }
 
         foreach (var carrier in document.All<Beam>())
         {
             if (ReferenceEquals(carrier, beam) || FramesInto(document, end, other, carrier, top, bottom) is not { } face) continue;
-            return Exit(face, end, other) ?? end;
+            return (Exit(face, end, other) ?? end, carrier);
         }
 
-        return end;
+        return (end, null);
     }
 
     /// <summary>

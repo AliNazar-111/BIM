@@ -36,6 +36,9 @@ public enum MeshKind
     /// <summary>A beam: steel, timber, glulam or concrete.</summary>
     Beam,
 
+    /// <summary>A steel joint's plate and bolts, as its beam's or column's own (round 182); not a solid of its own to clash.</summary>
+    Joint,
+
     /// <summary>The ground.</summary>
     Terrain,
 

@@ -4348,9 +4348,13 @@ public partial class MainWindow : Window
     private static readonly ParameterDefinition SiteLatitudeParameter = new("Site Latitude (°, south negative)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition SiteLongitudeParameter = new("Site Longitude (°, west negative)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition MapCrsParameter = new("Map Coordinate System (EPSG code)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
-    private static readonly ParameterDefinition SurveyEastingParameter = new("Survey Point Easting (m, the origin on the grid)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
-    private static readonly ParameterDefinition SurveyNorthingParameter = new("Survey Point Northing (m, the origin on the grid)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
-    private static readonly ParameterDefinition GridNorthParameter = new("Grid North (° clockwise from up the plan, blank = true north)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition MapUnitParameter = new("Map Unit", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition SurveyEastingParameter = new("Survey Point Easting (in the map unit, the origin on the grid)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition SurveyNorthingParameter = new("Survey Point Northing (in the map unit, the origin on the grid)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition GridNorthParameter = new("Grid North (° clockwise from up the plan, blank = true north, \"site\" = worked out)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition YearBuiltParameter = new("Year of Construction", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.IdentityData);
+    private static readonly ParameterDefinition ListedParameter = new("Listed Building (landmark)", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.IdentityData);
+    private static readonly string[] MapUnits = { "Metre", "Foot", "US survey foot" };
     private static readonly ParameterDefinition GeoreferenceParameter = new("Georeference", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
 
     /// <summary>What levels and spot elevations are labelled from: the project's 0, or the datum - the site's altitude added (round 176).</summary>
@@ -4410,8 +4414,8 @@ public partial class MainWindow : Window
     {
         var information = _document.ProjectInformation;
         var said = (text ?? string.Empty).Trim().TrimEnd('m', 'M', ' ');
-        double? value = double.TryParse(said, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.CurrentCulture, out var typed) && double.IsFinite(typed) && Math.Abs(typed) < 1e8
-            ? typed : null;
+        double? value = double.TryParse(said, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.CurrentCulture, out var typed) && double.IsFinite(typed) && Math.Abs(typed) < 1e9
+            ? typed * Georeference.MetresPer(information.MapUnit) : null;
         var origin = Georeference.Origin(information);
         if (value is null)
         {
@@ -4494,6 +4498,9 @@ public partial class MainWindow : Window
                 Dispatcher.BeginInvoke(DispatcherPriority.Background, RefreshProjectBrowser);
             }),
             ParameterValue.Bind(ProjectNumberParameter, () => _document.ProjectInformation.Number, text => _document.ProjectInformation.Number = (text ?? string.Empty).Trim()),
+            ParameterValue.Bind(YearBuiltParameter, () => _document.ProjectInformation.YearOfConstruction?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "Not set",
+                text => _document.ProjectInformation.YearOfConstruction = int.TryParse((text ?? string.Empty).Trim(), out var year) && year is > 0 and < 3000 ? year : null),
+            ParameterValue.Bind(ListedParameter, () => _document.ProjectInformation.Listed, listed => _document.ProjectInformation.Listed = listed),
             ParameterValue.Bind(ClientNameParameter, () => _document.ProjectInformation.Client, text => _document.ProjectInformation.Client = (text ?? string.Empty).Trim()),
             ParameterValue.Bind(ProjectAddressParameter, () => _document.ProjectInformation.Address.Replace("\r", string.Empty).Replace("\n", ", "), text =>
                 _document.ProjectInformation.Address = string.Join(", ", (text ?? string.Empty).Split('\n', ',').Select(part => part.Trim()).Where(part => part.Length > 0))),
@@ -4732,17 +4739,25 @@ public partial class MainWindow : Window
                     _document.ProjectInformation.MapCrs = said.Length == 0 || said.Equals("None", StringComparison.OrdinalIgnoreCase) ? string.Empty : Georeference.Named(said);
                     Dispatcher.BeginInvoke(DispatcherPriority.Background, RefreshProperties);
                 }),
+            ParameterValue.BindChoice(MapUnitParameter, () => MapUnits[(int)_document.ProjectInformation.MapUnit], text =>
+            {
+                _document.ProjectInformation.MapUnit = (MapUnit)Math.Max(0, Array.IndexOf(MapUnits, text));
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, RefreshProperties);
+            }, MapUnits),
             ParameterValue.Bind(SurveyEastingParameter,
-                () => Georeference.Origin(_document.ProjectInformation) is { } origin ? (origin.X / 1000).ToString("0.000", System.Globalization.CultureInfo.CurrentCulture) : "Not set",
+                () => Georeference.Origin(_document.ProjectInformation) is { } origin ? (origin.X / 1000 / Georeference.MetresPer(_document.ProjectInformation.MapUnit)).ToString("0.000", System.Globalization.CultureInfo.CurrentCulture) : "Not set",
                 text => SetSurveyPoint(text, east: true)),
             ParameterValue.Bind(SurveyNorthingParameter,
-                () => Georeference.Origin(_document.ProjectInformation) is { } origin ? (origin.Y / 1000).ToString("0.000", System.Globalization.CultureInfo.CurrentCulture) : "Not set",
+                () => Georeference.Origin(_document.ProjectInformation) is { } origin ? (origin.Y / 1000 / Georeference.MetresPer(_document.ProjectInformation.MapUnit)).ToString("0.000", System.Globalization.CultureInfo.CurrentCulture) : "Not set",
                 text => SetSurveyPoint(text, east: false)),
             ParameterValue.Bind(GridNorthParameter,
                 () => _document.ProjectInformation.GridNorth is { } grid ? grid.ToString("0.######", System.Globalization.CultureInfo.CurrentCulture) : "True north's",
                 text =>
                 {
-                    _document.ProjectInformation.GridNorth = Georeference.ParseAngle(text, 360) is { } grid ? grid is >= 0 and < 360 ? grid : (grid % 360 + 360) % 360 : null;
+                    var information = _document.ProjectInformation;
+                    information.GridNorth = (text ?? string.Empty).Trim().Equals("site", StringComparison.OrdinalIgnoreCase)
+                        ? Georeference.GridNorthAtSite(information) ?? information.GridNorth
+                        : Georeference.ParseAngle(text, 360) is { } grid ? grid is >= 0 and < 360 ? grid : (grid % 360 + 360) % 360 : null;
                     Dispatcher.BeginInvoke(DispatcherPriority.Background, RefreshProperties);
                 }),
             ParameterValue.ReadOnly(GeoreferenceParameter, () => Georeference.Status(_document.ProjectInformation)),

@@ -176,6 +176,9 @@ public static class ElementCopy
 
         Column column => CarryCommon(new Column
         {
+            Bars = column.Bars,
+            Links = column.Links,
+            BasePlate = column.BasePlate,
             Location = column.Location,
             Rotation = column.Rotation,
             BaseOffset = column.BaseOffset,
@@ -403,7 +406,8 @@ public static class ElementCopy
         Beam beam => CarryCommon(new Beam
         {
             Start = beam.Start, End = beam.End, StartOffset = beam.StartOffset, EndOffset = beam.EndOffset,
-            Justification = beam.Justification, Usage = beam.Usage, StartRelease = beam.StartRelease, EndRelease = beam.EndRelease
+            Justification = beam.Justification, Usage = beam.Usage, StartRelease = beam.StartRelease, EndRelease = beam.EndRelease,
+            TopBars = beam.TopBars, BottomBars = beam.BottomBars, Links = beam.Links, StartJoint = beam.StartJoint, EndJoint = beam.EndJoint
         }, beam),
         Railing railing => CarryCommon(Path(new Railing
         {
@@ -483,7 +487,8 @@ public static class ElementCopy
         copy.HeightOffset = original.HeightOffset;
         copy.SetBoundary(original.Boundary);
         copy.SetHoles(original.Holes);
-        if (copy is Floor copiedFloor && original is Floor floor) (copiedFloor.SpanDirection, copiedFloor.AnalyseAs) = (floor.SpanDirection, floor.AnalyseAs);
+        if (copy is Floor copiedFloor && original is Floor floor)
+            (copiedFloor.SpanDirection, copiedFloor.AnalyseAs, copiedFloor.BottomBars, copiedFloor.TopBars) = (floor.SpanDirection, floor.AnalyseAs, floor.BottomBars, floor.TopBars);
 
         // A copied roof is the same roof: the edges that slope carry over, or the copy would
         // come out flat.

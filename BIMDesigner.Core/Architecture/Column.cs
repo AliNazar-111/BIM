@@ -339,6 +339,14 @@ public sealed class Column : Element
     /// <summary>Which face of the wall its placement is measured from.</summary>
     public ColumnJoins.Face PlacementFace { get; set; } = ColumnJoins.Face.Interior;
 
+    /// <summary>A concrete column's bars - "4 H16", round its section - and the links that tie them, "H8 @ 200"; none given where empty (round 181).</summary>
+    public string Bars { get; set; } = string.Empty;
+
+    public string Links { get; set; } = string.Empty;
+
+    /// <summary>A steel column's base plate and holding-down bolts as made - "Base plate 360 x 400 x 15 S275, 4 M20 4.6 in 2 rows at 90, 100 gauge, 6 fillets"; none given where empty (round 182).</summary>
+    public string BasePlate { get; set; } = string.Empty;
+
     /// <summary>
     /// Whether the walls it is buried in are taken out of it. On by default: a column and a
     /// wall in the same place is two solids in one place, which is wrong everywhere it is
@@ -559,6 +567,14 @@ public sealed class Column : Element
             yield return ParameterValue.ReadOnly(ColumnParameters.Load, () => Math.Round(Loads.OnColumn(document, this), 1));
             yield return ParameterValue.ReadOnly(ColumnParameters.Regulations, () => StructureRules.Verdict(document, this));
             yield return AnalyticalParameters.Said(document, this);
+            if (Reinforcement.IsConcrete(document, this))
+            {
+                yield return ParameterValue.BindValidated(DeepFoundationParameters.Bars, () => Bars, v => RaftFoundation.Spec(v, x => Bars = x));
+                yield return ParameterValue.BindValidated(DeepFoundationParameters.Links, () => Links, v => RaftFoundation.Spec(v, x => Links = x));
+            }
+
+            if (SteelJoints.IsSteel(document, this))
+                yield return ParameterValue.BindValidated(ColumnParameters.BasePlate, () => BasePlate, v => SteelJoints.Take(v, x => BasePlate = x));
         }
 
         if (Monitor is not null)
@@ -668,6 +684,9 @@ public static class ColumnParameters
 
     public static readonly ParameterDefinition Rotation =
         new("Rotation", ParameterDataType.Angle, ParameterBinding.Instance, ParameterGroup.Constraints);
+
+    public static readonly ParameterDefinition BasePlate =
+        new(SteelJoints.BaseField, ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Structural);
 
     public static readonly ParameterDefinition TopIsAttached =
         new("Top is Attached", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Constraints);

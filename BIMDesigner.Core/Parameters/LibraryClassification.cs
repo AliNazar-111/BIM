@@ -1,0 +1,414 @@
+using System.Text.RegularExpressions;
+using BIMDesigner.Core.Architecture;
+using BIMDesigner.Core.Documents;
+using BIMDesigner.Core.Elements;
+using BIMDesigner.Core.Mep;
+
+namespace BIMDesigner.Core.Parameters;
+
+/// <summary>
+/// The Uniclass 2015 code each type in the library is classified to as a project starts: a system's from the Systems table (Ss, v1.25)
+/// for what is built up of several products - a wall, a floor, a roof, a ceiling, a stair, a frame, a foundation - and a product's from
+/// the Products table (Pr, v1.25) for what is bought as one: a doorset, a window, a basin, a boiler, a luminaire, a pipe. Each code and
+/// title as NBS publishes it; a type nothing in the tables names - a person, a car, a turning circle - left uncoded. What a schedule, the
+/// IFC's IfcClassificationReference and COBie's Type sheet carry.
+/// </summary>
+public static class LibraryClassification
+{
+    /// <summary>The Systems and Products codes the library is classified to, with their titles as published.</summary>
+    public static readonly IReadOnlyDictionary<string, string> Titles = new Dictionary<string, string>
+    {
+        // Walls
+        ["Ss_20_60"] = "Retaining wall systems",
+        ["Ss_25_10_20"] = "Curtain walling systems",
+        ["Ss_25_10_20_85"] = "Stick curtain walling systems",
+        ["Ss_25_10_30_35"] = "Gypsum board partition systems",
+        ["Ss_25_10_32_90"] = "Timber wall framing systems",
+        ["Ss_25_10_35_35"] = "Glazed screen systems",
+        ["Ss_25_11_16_70"] = "Reinforced concrete wall structure systems",
+        ["Ss_25_11_90"] = "Timber wall systems",
+        ["Ss_25_13_50"] = "Masonry wall systems",
+        ["Ss_25_13_50_56"] = "Masonry internal partition systems",
+        ["Ss_25_14_63"] = "Post, rail and board fence systems",
+        ["Ss_25_60_05_05"] = "Balustrade and guarding systems",
+        // Floors, roofs, ceilings
+        ["Ss_30_12_33_90"] = "Timber-framed floor systems",
+        ["Ss_30_12_85_70"] = "Reinforced concrete deck systems",
+        ["Ss_30_25_10"] = "Board and sheet ceiling systems",
+        ["Ss_30_25_10_26"] = "External ceiling systems",
+        ["Ss_30_25_22_51"] = "Modular suspended ceiling systems",
+        ["Ss_30_40_30"] = "Flat roof covering systems",
+        ["Ss_30_40_32"] = "Framed glazed roof systems",
+        ["Ss_30_40_92_85"] = "Thatch roofing systems",
+        ["Ss_30_40_95"] = "Unit roofing systems",
+        ["Ss_30_40_95_10"] = "Bitumen membrane shingle roofing systems",
+        ["Ss_30_40_95_40"] = "Interlocking tile roofing systems",
+        ["Ss_30_40_95_55"] = "Natural slate roofing systems",
+        ["Ss_30_40_95_65"] = "Plain tile roofing systems",
+        ["Ss_30_40_95_74"] = "Roofing edges and junction systems",
+        // Stairs and ramps
+        ["Ss_35_10_25_83"] = "Suspended external ramp systems",
+        ["Ss_35_10_40_42"] = "Internal stair systems",
+        ["Ss_35_10_85_15"] = "Concrete stair or ramp systems",
+        ["Ss_35_10_85_35"] = "Heavy steel stair or ramp systems",
+        // Frame and foundations
+        ["Ss_20_05_15_70"] = "Reinforced concrete pad and strip foundation systems",
+        ["Ss_20_05_15_91"] = "Unreinforced concrete pad and strip foundation systems",
+        ["Ss_20_20_75_35"] = "Heavy steel beam systems",
+        ["Ss_20_20_75_70"] = "Reinforced concrete beam systems",
+        ["Ss_20_20_75_85"] = "Timber beam systems",
+        ["Ss_20_30_75_35"] = "Heavy steel column systems",
+        ["Ss_20_30_75_70"] = "Reinforced concrete column systems",
+        ["Ss_20_30_75_85"] = "Timber column systems",
+        // Chimneys, lifts, cold rooms
+        ["Ss_37_17_13"] = "Chimney systems",
+        ["Ss_37_17_13_50"] = "Masonry chimney stack systems",
+        ["Ss_80_50_60"] = "Passenger and goods lift systems",
+        ["Ss_60_60_15_10"] = "Catering cold room systems",
+        ["Ss_50_70_85_34"] = "Geocellular soakaway systems",
+        // Doors, windows, roof windows
+        ["Pr_30_59_24"] = "Doorsets",
+        ["Pr_30_59_24_28"] = "Fire doorsets",
+        ["Pr_30_59_24_75"] = "Sectional overhead doorsets",
+        ["Pr_30_59_24_81"] = "Sliding folding doorsets",
+        ["Pr_30_59_46_46"] = "Lift landing doorsets",
+        ["Pr_30_59_98"] = "Window units",
+        ["Pr_30_59_72_42"] = "Individual rooflights",
+        // Roof edges, trims, mullions
+        ["Pr_65_50_35_06"] = "Aluminium eaves gutters",
+        ["Pr_65_50_35_15"] = "Copper eaves gutters",
+        ["Pr_65_50_35_31"] = "Galvanized steel eaves gutters",
+        ["Pr_65_50_35_92"] = "Unplasticized polyvinyl chloride (PVC-U) eaves gutters",
+        ["Pr_65_50_35_98"] = "Zinc eaves gutters",
+        ["Pr_35_90_28_02"] = "Aluminium fascias",
+        ["Pr_65_50_35_91"] = "Unplasticized polyvinyl chloride (PVC-U) combined fascias, soffits and gutters",
+        ["Pr_35_90_43_58"] = "Medium-density fibreboard (MDF) skirtings",
+        ["Pr_35_90_43_51"] = "Medium-density fibreboard (MDF) dado rails",
+        ["Pr_35_90_43_62"] = "Plaster cornices",
+        ["Pr_20_76_51_51"] = "Metal mullions and transoms",
+        ["Pr_20_76_88_89"] = "Timber mullions and transoms",
+        // Pipes and ducts
+        ["Pr_65_52_63_17"] = "Copper pipelines",
+        ["Pr_65_52_63_23"] = "Cross-linked polyethylene (PE-X) pipes and fittings",
+        ["Pr_65_52_63_78"] = "Stainless steel pipelines",
+        ["Pr_65_52_63_82"] = "Steel pipelines",
+        ["Pr_65_52_03_87"] = "Unplasticized polyvinyl chloride (PVC-U) above-ground drainage pipes and fittings",
+        ["Pr_65_52_07_88"] = "Unplasticized polyvinyl chloride (PVC-U) solid wall below-ground drainage pipes and fittings",
+        ["Pr_65_65_25_13"] = "Circular plastics ductwork and fittings",
+        ["Pr_65_65_25_14"] = "Circular sheet metal ductwork and fittings",
+        ["Pr_65_65_25_32"] = "Flexible ductwork",
+        ["Pr_65_65_25_71"] = "Rectangular plastics ductwork and fittings",
+        ["Pr_65_65_25_72"] = "Rectangular sheet metal ductwork and fittings",
+        // Air terminals and ventilation
+        ["Pr_30_59_94_90"] = "Trickle vents",
+        ["Pr_70_65_04"] = "Air terminals and diffusers",
+        ["Pr_70_65_04_02"] = "Air diffusers",
+        ["Pr_70_65_04_24"] = "Domestic air diffusers and grilles",
+        ["Pr_70_65_04_56"] = "Natural smoke and heat exhaust ventilators",
+        ["Pr_65_67_29"] = "Fans",
+        ["Pr_60_60_36"] = "Heat recovery distribution equipment",
+        ["Pr_60_65_94_45"] = "Kitchen canopies",
+        ["Pr_60_65_94_46"] = "Kitchen extractor hoods",
+        // Casework and furniture
+        ["Pr_40_30_87"] = "Storage units and cupboards",
+        ["Pr_40_30_87_25"] = "Drawer units",
+        ["Pr_40_30_87_31"] = "Floor-standing kitchen cupboards",
+        ["Pr_40_30_87_48"] = "Lockers",
+        ["Pr_40_30_87_95"] = "Wall-mounted kitchen cupboards",
+        ["Pr_40_30_87_96"] = "Wardrobes",
+        ["Pr_40_30_78"] = "Shelves, hangers and racks",
+        ["Pr_40_30_78_16"] = "Clothes rails",
+        ["Pr_40_30_78_35"] = "Gym weights storage racks",
+        ["Pr_40_30_30_79"] = "Servery counters",
+        ["Pr_40_30_75_38"] = "Home and office safes",
+        ["Pr_40_50_06"] = "Beds",
+        ["Pr_40_50_06_10"] = "Bunk beds",
+        ["Pr_40_50_06_16"] = "Cots",
+        ["Pr_40_50_12"] = "Chairs, seats and benches",
+        ["Pr_40_50_12_05"] = "Auditorium chairs",
+        ["Pr_40_50_12_26"] = "Easy chairs",
+        ["Pr_40_50_12_81"] = "Sofas",
+        ["Pr_40_50_21"] = "Desks and tables",
+        ["Pr_40_50_21_14"] = "Coffee tables",
+        ["Pr_40_50_21_32"] = "Food preparation tables",
+        ["Pr_40_70_84"] = "Sports equipment",
+        ["Pr_40_70_84_27"] = "Exercise bikes",
+        ["Pr_40_70_84_91"] = "Treadmills",
+        // Appliances
+        ["Pr_40_70_17_22"] = "Commercial electric deep fat fryers",
+        ["Pr_40_70_17_43"] = "Commercial general-purpose electric ovens",
+        ["Pr_40_70_21_24"] = "Domestic dishwashers",
+        ["Pr_40_70_24_25"] = "Electric free-standing cookers",
+        ["Pr_40_70_25_47"] = "Laundry washing machines",
+        ["Pr_40_70_26_72"] = "Refrigerators",
+        ["Pr_40_70_47_91"] = "Tumble dryers",
+        ["Pr_40_70_62_37"] = "Hand dryers",
+        // Sanitary
+        ["Pr_40_20_06_08"] = "Baths",
+        ["Pr_40_20_06_84"] = "Shower trays",
+        ["Pr_40_20_93_82"] = "Wall-hung urinals",
+        ["Pr_40_20_93_94"] = "WC pans",
+        ["Pr_40_20_93_97"] = "WC suites",
+        ["Pr_40_20_96"] = "Washbasins, sinks and troughs",
+        ["Pr_40_20_96_45"] = "Kitchen sinks",
+        ["Pr_65_54_24_02"] = "Air admittance valves",
+        ["Pr_65_54_95_19"] = "Copper alloy stop valves",
+        // Drainage
+        ["Pr_65_52_01_01"] = "Access and inspection chambers",
+        ["Pr_65_52_24_60"] = "Plastics one-piece gullies",
+        ["Pr_65_52_25_06"] = "Below-ground grease separators and converters",
+        ["Pr_65_52_25_32"] = "Free-standing grease separators and converters",
+        ["Pr_70_55_76_62"] = "Private packaged pumping stations",
+        // Heating and hot water
+        ["Pr_60_60_08"] = "Boilers",
+        ["Pr_60_60_08_15"] = "Combination gas-fired condensing boilers",
+        ["Pr_60_60_08_56"] = "Oil-fired condensing boilers",
+        ["Pr_70_60_37"] = "Heat pumps",
+        ["Pr_70_60_37_04"] = "Air-to-water heat pumps",
+        ["Pr_60_50_20"] = "Cylinders and buffer vessels",
+        ["Pr_70_60_36_73"] = "Radiators",
+        ["Pr_70_60_36_35"] = "Gas fires",
+        ["Pr_70_60_36_48"] = "Low-temperature hot water heated towel rails",
+        ["Pr_70_60_36_49"] = "Low-temperature hot water underfloor heating",
+        ["Pr_80_51_51_33"] = "Gas meters",
+        ["Pr_60_50_33_46"] = "Liquefied gas cylinders",
+        ["Pr_60_50_67_48"] = "Liquefied petroleum gas (LPG) storage vessels",
+        ["Pr_60_50_47_63"] = "Plastics oil tanks",
+        // Electrical, lighting, communications
+        ["Pr_60_70_22_22"] = "Distribution boards",
+        ["Pr_65_72_97_29"] = "Electric vehicle charging points",
+        ["Pr_65_72_97_31"] = "Fused connection units",
+        ["Pr_65_72_97_46"] = "Light switches",
+        ["Pr_65_72_97_78"] = "Shaver supply units",
+        ["Pr_65_72_97_84"] = "Standard socket outlets",
+        ["Pr_70_70_48"] = "Luminaires, lighting track and lighting accessories",
+        ["Pr_70_70_48_77"] = "Self-contained emergency luminaires",
+        ["Pr_70_70_48_85"] = "Surface luminaires",
+        ["Pr_40_10_57_45"] = "Internally illuminated emergency exit signs",
+        ["Pr_70_75_04_88"] = "Telecommunications outlet plates",
+        ["Pr_70_75_36_40"] = "Induction loop amplifiers",
+        ["Pr_75_30_30_42"] = "Intercom entrance panels",
+        ["Pr_75_30_30_43"] = "Intercom remote handsets",
+        ["Pr_75_75_04_28"] = "Emergency assistance call pull cord units",
+        // Fire
+        ["Pr_75_30_23_26"] = "Electromagnetic door holders",
+        ["Pr_75_50_76_12"] = "Carbon monoxide detectors",
+        ["Pr_75_80_30_22"] = "Duct smoke detectors",
+        ["Pr_75_80_30_29"] = "Fire alarm panels",
+        ["Pr_75_80_30_30"] = "Fire alarm sounders",
+        ["Pr_75_80_30_37"] = "Heat alarms",
+        ["Pr_75_80_30_50"] = "Manual call points",
+        ["Pr_75_80_30_64"] = "Point heat detectors",
+        ["Pr_75_80_30_65"] = "Point smoke detectors",
+        ["Pr_75_80_30_80"] = "Smoke alarms",
+        ["Pr_75_80_30_97"] = "Visual alarm signal devices",
+        ["Pr_70_55_97_01"] = "Above-ground fire hydrants",
+        ["Pr_65_54_30_42"] = "Inlet breechings",
+        ["Pr_65_54_30_24"] = "Dry riser landing valves",
+        ["Pr_70_55_97_84"] = "Sprinkler heads",
+        ["Pr_65_54_30_85"] = "Sprinkler system alarm valves",
+        // Lifts and planting
+        ["Pr_65_80_47_95"] = "Vertical lifting platforms",
+        ["Pr_45_30_90"] = "Trees",
+        ["Pr_45_30_90_17"] = "Container-grown conifers",
+        ["Pr_45_30_80_20"] = "Container-grown shrubs"
+    };
+
+    /// <summary>The entries the library's codes add to the project's classification table.</summary>
+    public static IEnumerable<ClassificationEntry> Entries => Titles.Select(entry => new ClassificationEntry(entry.Key, entry.Value));
+
+    /// <summary>The library types left uncoded, and their codes given: what is new in a project gets its code as the project starts.</summary>
+    public static void Classify(BimDocument document)
+    {
+        foreach (var type in document.ElementTypes)
+            if (string.IsNullOrWhiteSpace(type.ClassificationCode) && CodeFor(type) is { } code)
+                type.ClassificationCode = code;
+    }
+
+    private static bool Is(string name, string pattern) => Regex.IsMatch(name, pattern, RegexOptions.IgnoreCase);
+
+    /// <summary>A type's code, by what it is: its class, its function or kind, and its name - none where the tables name nothing like it.</summary>
+    public static string? CodeFor(ElementType type)
+    {
+        var name = type.Name;
+        return type switch
+        {
+            WallType wall => Wall(wall, name),
+            CurtainWallType => Is(name, "Stick") ? "Ss_25_10_20_85" : Is(name, "Storefront") ? "Ss_25_10_35_35" : "Ss_25_10_20",
+            FloorType => Is(name, "Joist|Timber") ? "Ss_30_12_33_90" : "Ss_30_12_85_70",
+            RoofType => Roof(name),
+            CeilingType => Is(name, "Tile") ? "Ss_30_25_22_51" : Is(name, "Soffit") ? "Ss_30_25_10_26" : "Ss_30_25_10",
+            DoorType => Is(name, @"Fire|FD\d") ? "Pr_30_59_24_28" : Is(name, "Garage Door - Sectional") ? "Pr_30_59_24_75"
+                : Is(name, "Bi-fold") ? "Pr_30_59_24_81" : Is(name, "Lift Landing") ? "Pr_30_59_46_46" : "Pr_30_59_24",
+            WindowType => "Pr_30_59_98",
+            RoofWindowType => Is(name, "Rooflight") ? "Pr_30_59_72_42" : "Pr_30_59_98",
+            StairType => Is(name, "Concrete") ? "Ss_35_10_85_15" : Is(name, "Steel") ? "Ss_35_10_85_35" : "Ss_35_10_40_42",
+            RampType => Is(name, "Concrete") ? "Ss_35_10_85_15" : "Ss_35_10_25_83",
+            RailingType => Is(name, "Fence") ? "Ss_25_14_63" : "Ss_25_60_05_05",
+            ColumnType column => column.StructuralMaterial switch
+            {
+                BeamMaterial.Steel => "Ss_20_30_75_35",
+                BeamMaterial.Concrete => "Ss_20_30_75_70",
+                _ => "Ss_20_30_75_85"
+            },
+            BeamType beam => beam.Material switch
+            {
+                BeamMaterial.Steel => "Ss_20_20_75_35",
+                BeamMaterial.Concrete => "Ss_20_20_75_70",
+                _ => "Ss_20_20_75_85"
+            },
+            FootingType footing => footing.Kind == FootingKind.Pad ? "Ss_20_05_15_70" : "Ss_20_05_15_91",
+            ChimneyType => Is(name, "Masonry|Pumice|Brick") ? "Ss_37_17_13_50" : "Ss_37_17_13",
+            GutterType => Is(name, "Aluminium") ? "Pr_65_50_35_06" : Is(name, "Copper") ? "Pr_65_50_35_15" : Is(name, "Galvanised") ? "Pr_65_50_35_31"
+                : Is(name, "Zinc") ? "Pr_65_50_35_98" : "Pr_65_50_35_92",
+            FasciaType => Is(name, "Aluminium") ? "Pr_35_90_28_02" : Is(name, "uPVC") ? "Pr_65_50_35_91" : null,
+            SoffitType => Is(name, "uPVC") ? "Pr_65_50_35_91" : null,
+            EaveType => "Ss_30_40_95_74",
+            MullionType => Is(name, "Timber") ? "Pr_20_76_88_89" : "Pr_20_76_51_51",
+            WallSweepType or SweepProfileType => Is(name, "Skirting") ? "Pr_35_90_43_58" : Is(name, "Dado") ? "Pr_35_90_43_51" : Is(name, "Cornice") ? "Pr_35_90_43_62" : null,
+            PipeType pipe => pipe.Material switch
+            {
+                PipeMaterial.Copper or PipeMaterial.CopperTypeL => "Pr_65_52_63_17",
+                PipeMaterial.PeX or PipeMaterial.PexCts => "Pr_65_52_63_23",
+                PipeMaterial.StainlessSteel => "Pr_65_52_63_78",
+                PipeMaterial.GalvanisedSteel or PipeMaterial.SteelSchedule40 => "Pr_65_52_63_82",
+                PipeMaterial.PvcU when Is(name, "Drain|1401") => "Pr_65_52_07_88",
+                _ => "Pr_65_52_03_87"
+            },
+            DuctType => Is(name, "Flexible") ? "Pr_65_65_25_32" : Is(name, "Round.*PVC") ? "Pr_65_65_25_13" : Is(name, "PVC") ? "Pr_65_65_25_71"
+                : Is(name, "Round") ? "Pr_65_65_25_14" : "Pr_65_65_25_72",
+            ComponentType component => Component(component, name),
+            _ => null
+        };
+    }
+
+    private static string? Wall(WallType wall, string name)
+    {
+        if (wall.Function == WallFunction.Retaining) return "Ss_20_60";
+        if (Is(name, "Log Wall")) return "Ss_25_11_90";
+        if (Is(name, "Timber Frame|Wood Frame")) return "Ss_25_10_32_90";
+        if (Is(name, "Concrete")) return "Ss_25_11_16_70";
+        if (Is(name, "Stud|Gypsum|Partition")) return "Ss_25_10_30_35";
+        if (Is(name, "Party|Separating|Cavity|Brick|Stone|Exterior|Half-Timbered")) return "Ss_25_13_50";
+        if (Is(name, "Block")) return wall.Function == WallFunction.Interior ? "Ss_25_13_50_56" : "Ss_25_13_50";
+        return null;
+    }
+
+    private static string Roof(string name) =>
+        Is(name, "Thatch") ? "Ss_30_40_92_85"
+        : Is(name, "Slate") ? "Ss_30_40_95_55"
+        : Is(name, "Plain Clay") ? "Ss_30_40_95_65"
+        : Is(name, "Interlocking") ? "Ss_30_40_95_40"
+        : Is(name, "Shingles") ? "Ss_30_40_95_10"
+        : Is(name, "Flat") ? "Ss_30_40_30"
+        : Is(name, "Glazing") ? "Ss_30_40_32"
+        : "Ss_30_40_95";
+
+    private static string? Component(ComponentType type, string name) => type.Form switch
+    {
+        ComponentForm.BackgroundVentilator => "Pr_30_59_94_90",
+        ComponentForm.ExtractTerminal => "Pr_70_65_04_24",
+        ComponentForm.SupplyTerminal => "Pr_70_65_04_02",
+        ComponentForm.OutsideTerminal => "Pr_70_65_04",
+        ComponentForm.SmokeOutlet => "Pr_70_65_04_56",
+        ComponentForm.Counter => "Pr_40_30_87_31",
+        ComponentForm.OvenHousing or ComponentForm.TallUnit or ComponentForm.TelevisionUnit => "Pr_40_30_87",
+        ComponentForm.WallUnit => "Pr_40_30_87_95",
+        ComponentForm.DrainAccess => "Pr_65_52_01_01",
+        ComponentForm.GreaseSeparator => type.Kind == BuiltInCategory.Drainage ? "Pr_65_52_25_06" : "Pr_65_52_25_32",
+        ComponentForm.Gully => "Pr_65_52_24_60",
+        ComponentForm.PumpingStation => "Pr_70_55_76_62",
+        ComponentForm.Soakaway => "Ss_50_70_85_34",
+        ComponentForm.AssistanceAlarm => "Pr_75_75_04_28",
+        ComponentForm.CommsAccessPoint or ComponentForm.NetworkTerminationPoint => "Pr_70_75_04_88",
+        ComponentForm.ConsumerUnit => "Pr_60_70_22_22",
+        ComponentForm.EvChargePoint => "Pr_65_72_97_29",
+        ComponentForm.HandDryer => "Pr_40_70_62_37",
+        ComponentForm.HearingLoop => "Pr_70_75_36_40",
+        ComponentForm.DoorEntryHandset => "Pr_75_30_30_43",
+        ComponentForm.DoorEntryPanel => "Pr_75_30_30_42",
+        ComponentForm.FusedSpur => "Pr_65_72_97_31",
+        ComponentForm.ShaverSocket => "Pr_65_72_97_78",
+        ComponentForm.Socket => "Pr_65_72_97_84",
+        ComponentForm.CarbonMonoxideAlarm => "Pr_75_50_76_12",
+        ComponentForm.DoorRelease => "Pr_75_30_23_26",
+        ComponentForm.DuctSmokeDetector => "Pr_75_80_30_22",
+        ComponentForm.FireAlarmCallPoint => "Pr_75_80_30_50",
+        ComponentForm.FireAlarmPanel => "Pr_75_80_30_29",
+        ComponentForm.FireAlarmSounder => "Pr_75_80_30_30",
+        ComponentForm.HeatAlarm => "Pr_75_80_30_37",
+        ComponentForm.HeatDetector => "Pr_75_80_30_64",
+        ComponentForm.SmokeAlarm => "Pr_75_80_30_80",
+        ComponentForm.SmokeDetector => "Pr_75_80_30_65",
+        ComponentForm.VisualAlarm => "Pr_75_80_30_97",
+        ComponentForm.Armchair => "Pr_40_50_12_26",
+        ComponentForm.AudienceSeat => "Pr_40_50_12_05",
+        ComponentForm.Chair => "Pr_40_50_12",
+        ComponentForm.Sofa or ComponentForm.CornerSofa => "Pr_40_50_12_81",
+        ComponentForm.Bed => "Pr_40_50_06",
+        ComponentForm.BunkBed => "Pr_40_50_06_10",
+        ComponentForm.Cot => "Pr_40_50_06_16",
+        ComponentForm.ClothesRail => "Pr_40_30_78_16",
+        ComponentForm.Shelving => "Pr_40_30_78",
+        ComponentForm.CoffeeTable => "Pr_40_50_21_14",
+        ComponentForm.Desk or ComponentForm.Table or ComponentForm.RoundTable => "Pr_40_50_21",
+        ComponentForm.Drawers => "Pr_40_30_87_25",
+        ComponentForm.Locker => "Pr_40_30_87_48",
+        ComponentForm.Wardrobe => "Pr_40_30_87_96",
+        ComponentForm.ServiceCounter => "Pr_40_30_30_79",
+        ComponentForm.DumbbellRack => "Pr_40_30_78_35",
+        ComponentForm.ExerciseBike => "Pr_40_70_84_27",
+        ComponentForm.Treadmill => "Pr_40_70_84_91",
+        ComponentForm.RowingMachine or ComponentForm.WeightBench => "Pr_40_70_84",
+        ComponentForm.Lift => "Ss_80_50_60",
+        ComponentForm.LiftingPlatform => "Pr_65_80_47_95",
+        ComponentForm.Switch => "Pr_65_72_97_46",
+        ComponentForm.CeilingLight => "Pr_70_70_48",
+        ComponentForm.WallLight => "Pr_70_70_48_85",
+        ComponentForm.EmergencyLight => "Pr_70_70_48_77",
+        ComponentForm.ExitSign => "Pr_40_10_57_45",
+        ComponentForm.Boiler => Is(name, @"\bOil\b") ? "Pr_60_60_08_56" : Is(name, "Combi") ? "Pr_60_60_08_15" : "Pr_60_60_08",
+        ComponentForm.ExtractCanopy => "Pr_60_65_94_45",
+        ComponentForm.ExtractFan or ComponentForm.ExtractUnit => "Pr_65_67_29",
+        ComponentForm.GasFire => "Pr_70_60_36_35",
+        ComponentForm.GasMeter => "Pr_80_51_51_33",
+        ComponentForm.HeatPump => Is(name, @"\bAir\b") ? "Pr_70_60_37_04" : "Pr_70_60_37",
+        ComponentForm.HeatRecoveryUnit => "Pr_60_60_36",
+        ComponentForm.HotWaterCylinder => "Pr_60_50_20",
+        ComponentForm.LpgCylinders => "Pr_60_50_33_46",
+        ComponentForm.LpgTank => "Pr_60_50_67_48",
+        ComponentForm.OilTank => "Pr_60_50_47_63",
+        ComponentForm.Radiator => "Pr_70_60_36_73",
+        ComponentForm.TowelRail => "Pr_70_60_36_48",
+        ComponentForm.UnderfloorHeating => "Pr_70_60_36_49",
+        ComponentForm.Tree => "Pr_45_30_90",
+        ComponentForm.Conifer => "Pr_45_30_90_17",
+        ComponentForm.Shrub => "Pr_45_30_80_20",
+        ComponentForm.AirAdmittanceValve => "Pr_65_54_24_02",
+        ComponentForm.Basin => "Pr_40_20_96",
+        ComponentForm.Bath => "Pr_40_20_06_08",
+        ComponentForm.Shower => "Pr_40_20_06_84",
+        ComponentForm.Sink => "Pr_40_20_96_45",
+        ComponentForm.StopValve => "Pr_65_54_95_19",
+        ComponentForm.Toilet => "Pr_40_20_93_97",
+        ComponentForm.WallHungToilet => "Pr_40_20_93_94",
+        ComponentForm.Urinal => "Pr_40_20_93_82",
+        ComponentForm.ColdRoom => "Ss_60_60_15_10",
+        ComponentForm.CombiOven => "Pr_40_70_17_43",
+        ComponentForm.Cooker => "Pr_40_70_24_25",
+        ComponentForm.CookerHood => "Pr_60_65_94_46",
+        ComponentForm.Dishwasher => "Pr_40_70_21_24",
+        ComponentForm.Fridge => "Pr_40_70_26_72",
+        ComponentForm.Fryer => "Pr_40_70_17_22",
+        ComponentForm.PrepTable => "Pr_40_50_21_32",
+        ComponentForm.Safe => "Pr_40_30_75_38",
+        ComponentForm.TumbleDryer => "Pr_40_70_47_91",
+        ComponentForm.WashingMachine => "Pr_40_70_25_47",
+        ComponentForm.FireHydrant => "Pr_70_55_97_01",
+        ComponentForm.FireMainInlet => "Pr_65_54_30_42",
+        ComponentForm.FireMainOutlet => "Pr_65_54_30_24",
+        ComponentForm.Sprinkler => "Pr_70_55_97_84",
+        ComponentForm.SprinklerValve => "Pr_65_54_30_85",
+        _ => null
+    };
+}

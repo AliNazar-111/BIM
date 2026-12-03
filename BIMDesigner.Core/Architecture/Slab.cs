@@ -146,6 +146,10 @@ public sealed class Floor : Slab
     /// <summary>How it goes into the analytical model: by its build-up - a plate where its structure is concrete, spanning one way where it is not - or as set.</summary>
     public FloorAnalysis AnalyseAs { get; set; }
 
+    /// <summary>A concrete slab's bars in each face - "H12 @ 200" each way, or a fabric, "A393"; none given where empty (round 181).</summary>
+    public string BottomBars { get; set; } = string.Empty;
+
+    public string TopBars { get; set; } = string.Empty;
 
     protected override IEnumerable<ParameterValue> ExtraParameters(BimDocument document)
     {
@@ -170,6 +174,20 @@ public sealed class Floor : Slab
             v => { if (EnumText.TryParse<FloorAnalysis>(v, out var analysis)) AnalyseAs = analysis; },
             EnumText.Choices<FloorAnalysis>());
         yield return AnalyticalParameters.Said(document, this);
+        if (Reinforcement.IsConcrete(document, this))
+        {
+            yield return ParameterValue.BindValidated(DeepFoundationParameters.BottomBars, () => BottomBars, v => Faced(v, x => BottomBars = x));
+            yield return ParameterValue.BindValidated(DeepFoundationParameters.TopBars, () => TopBars, v => Faced(v, x => TopBars = x));
+        }
+    }
+
+    /// <summary>A slab's face as written: bars at centres or a fabric - not a number of bars, which a slab is not reinforced by.</summary>
+    private static bool Faced(string value, Action<string> set)
+    {
+        if (string.IsNullOrWhiteSpace(value)) { set(string.Empty); return true; }
+        if (BarSpec.Parse(value) is not { Spacing: not null }) return false;
+        set(value.Trim());
+        return true;
     }
 }
 

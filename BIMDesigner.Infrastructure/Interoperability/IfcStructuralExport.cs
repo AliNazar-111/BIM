@@ -203,7 +203,22 @@ public static partial class IfcExport
                 Link(support.Foundation.Id, new[] { line });
             }
 
-            foreach (var support in model.Supports.Where(support => support.Node is not null))
+            // A node no member or plate is joined to - one a member left out of the analysis stood on - left out with it.
+            foreach (var loose in _nodes.Values.Select(node => node.Connection).Where(connection => !_joined.Contains(connection)).ToList())
+            {
+                items.Remove(loose);
+                var shape = loose.Representation;
+                _model.Delete(loose);
+
+                // Its shape with it: a product's shape is to be a product's (ShapeOfProduct SET [1:?]).
+                if (shape is not null)
+                {
+                    foreach (var representation in shape.Representations.ToList()) _model.Delete(representation);
+                    _model.Delete(shape);
+                }
+            }
+
+            foreach (var support in model.Supports.Where(support => support.Node is not null && _joined.Contains(_nodes[support.Node!].Connection)))
                 Link(support.Foundation.Id, new[] { _nodes[support.Node!].Connection });
 
             New<IfcRelAssignsToGroup>(relation =>
@@ -383,13 +398,20 @@ public static partial class IfcExport
             edge.EdgeEnd = NodeOf(to).Vertex;
         });
 
-        private void Join(IfcStructuralMember member, AnalyticalNode node, bool pinned) =>
+        private void Join(IfcStructuralMember member, AnalyticalNode node, bool pinned)
+        {
+            var connection = NodeOf(node).Connection;
+            _joined.Add(connection);
             New<IfcRelConnectsStructuralMember>(relation =>
             {
                 relation.RelatingStructuralMember = member;
-                relation.RelatedStructuralConnection = NodeOf(node).Connection;
+                relation.RelatedStructuralConnection = connection;
                 if (pinned) relation.AppliedCondition = NodeCondition("Pinned", true, false);
             });
+        }
+
+        // The nodes a member or a plate is joined to: a point connection IFC asks to connect one member at least (ConnectsStructuralMembers SET [1:?]).
+        private readonly HashSet<IfcStructuralPointConnection> _joined = new();
 
         private IfcBoundaryNodeCondition NodeCondition(string name, bool held, bool turning) => New<IfcBoundaryNodeCondition>(condition =>
         {

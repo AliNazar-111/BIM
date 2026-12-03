@@ -12,6 +12,17 @@ public sealed record JointCheck(string Name, string Kind, IReadOnlyList<Strength
     public double Ratio => Worst?.Ratio ?? 0;
 
     public bool Enough => Ratio <= 1 + 1e-9;
+
+    /// <summary>The steel joint it is: as given in the model, or as designed here where none is (round 182).</summary>
+    public SteelJoint? Joint { get; init; }
+
+    /// <summary>The member whose field holds that joint, and the field: a beam's Start Joint or End Joint, a column's Base Plate.</summary>
+    public Element? Holder { get; init; }
+
+    public string? Field { get; init; }
+
+    /// <summary>Whether the joint was given in the model rather than designed here.</summary>
+    public bool Given { get; init; }
 }
 
 /// <summary>A cavity wall tie, by what PD 6697 asks of each type: its declared tension and compression, kN, and the tallest building it is for, m.</summary>
@@ -150,9 +161,9 @@ public static class JointDesign
     /// <summary>
     /// A bolt bearing on a plate by BS EN 1993-1-8 Table 3.4, kN: k1 αb fu d t / γM2. An end bolt's αd is e1/3d0, the smallest of that, fub/fu and 1; k1 at an edge the least of 2.8 e2/d0 - 1.7 and 2.5.
     /// </summary>
-    public static double BoltBearingEurocode(double d, double hole, double t, double fu, double e1, double e2)
+    public static double BoltBearingEurocode(double d, double hole, double t, double fu, double e1, double e2, double fub = 800)
     {
-        var alpha = Math.Min(Math.Min(e1 / (3 * hole), 800 / fu), 1);
+        var alpha = Math.Min(Math.Min(e1 / (3 * hole), fub / fu), 1);
         var k1 = Math.Min(2.8 * e2 / hole - 1.7, 2.5);
         return k1 * alpha * fu * d * t / 1.25 / 1000;
     }
@@ -209,29 +220,45 @@ public static class JointDesign
     /// A steel beam's end as a partial depth end plate by BS EN 1993-1-8: 150 wide and 10 thick in S275, M20 8.8 bolts at 90 gauge and 70 pitch, 40 from the plate's ends, as few rows as carry it, deep at least 0.6 of the beam (P358 as quoted,
     /// which takes each bolt at 0.8 for the tension a simple joint's small moment puts in it); the beam's web at 0.9 of the plate's depth and the plate at 1/1.27 of it, as P358 has them; 6 mm fillets each side of the web. What it bolts to is so thick.
     /// </summary>
-    public static (IReadOnlyList<StrengthCheck> Checks, string Wants) EndPlateEurocode(double shear, SteelSection beam, double supporter)
+    public static (IReadOnlyList<StrengthCheck> Checks, string Wants) EndPlateEurocode(double shear, SteelSection beam, double supporter, SteelJoint? given = null)
     {
-        const double fyPlate = 275, fuPlate = 410, thick = 10, fy = 355, fu = 470, weld = 6;
-        var (each, onPlate, onSupporter) = (BoltShearEurocode(245), BoltBearingEurocode(20, 22, thick, fuPlate, 40, 30), BoltBearingEurocode(20, 22, supporter, fu, 200, 30));
+        const double fy = 355, fu = 470, first = 40;
+        var joint = given ?? SteelJoints.EndPlate(beam, SteelJoints.EndPlateRows(shear, beam, false), false);
+        var (fyPlate, fuPlate) = joint.PlateStrength;
+        var (thick, depth, bolts, rows, weld, hole) = (joint.Thickness, joint.Depth, joint.Bolts, joint.Rows, joint.Weld, joint.Hole);
+        var fub = SteelJoints.BoltStrength(joint.BoltGrade).Fub;
+        var edge = (joint.Width - joint.Gauge) / 2;
+        var (each, onPlate, onSupporter) = (SteelJoints.ShearEurocode(joint), BoltBearingEurocode(joint.Bolt, hole, thick, fuPlate, first, edge, fub), BoltBearingEurocode(joint.Bolt, hole, supporter, fu, 200, edge, fub));
         var clear = beam.H - 2 * (beam.Tf + beam.Root);
-        var rows = 2;
-        while (0.8 * 2 * rows * each < shear && 80 + rows * 70 <= clear) rows++;
-        var depth = Math.Max(80 + (rows - 1) * 70.0, Math.Min(0.6 * beam.H, clear));
-        var bolts = 2 * rows;
         var throat = 0.7 * weld;
         var checks = new List<StrengthCheck>
         {
-            new("Bolts in shear", shear, 0.8 * bolts * each, "kN", "Table 3.4", $"{bolts} M20 8.8, 0.8 of {each:0.0} kN each, as P358 is quoted"),
-            new("Bolts bearing on the plate", shear, bolts * onPlate, "kN", "Table 3.4", $"10 mm S275, {onPlate:0.0} kN a bolt"),
+            new("Bolts in shear", shear, 0.8 * bolts * each, "kN", "Table 3.4", $"{bolts} {joint.BoltName}, 0.8 of {each:0.0} kN each, as P358 is quoted"),
+            new("Bolts bearing on the plate", shear, bolts * onPlate, "kN", "Table 3.4", $"{thick:0.#} mm {joint.Grade}, {onPlate:0.0} kN a bolt"),
             new("Bolts bearing on what it bolts to", shear, bolts * onSupporter, "kN", "Table 3.4", $"{supporter:0.0} mm of S355"),
             new("Web in shear at the plate", shear, 0.9 * depth * beam.Tw * fy / Math.Sqrt(3) / 1000, "kN", "EC3-1-1 6.2.6", $"{depth:0} deep, {beam.Tw:0.0} web"),
             new("Plate in shear", shear, 2 * depth * thick * fyPlate / 1.27 / Math.Sqrt(3) / 1000, "kN", "P358", "as P358 is quoted"),
-            new("Plate's block tearing", shear, 2 * (fuPlate * thick * (30 - 22.0 / 2) / 1.25 + fyPlate * thick * (depth - 40 - (rows - 0.5) * 22) / Math.Sqrt(3)) / 1000, "kN", "3.10.2 (3.9)",
-                "each side, 30 to its edge, sheared from its top row to its foot"),
+            new("Plate's block tearing", shear, 2 * (fuPlate * thick * (edge - hole / 2) / 1.25 + fyPlate * thick * (depth - first - (rows - 0.5) * hole) / Math.Sqrt(3)) / 1000, "kN", "3.10.2 (3.9)",
+                $"each side, {edge:0} to its edge, sheared from its top row to its foot"),
             new("Welds to the web", shear, 2 * fu / Math.Sqrt(3) / (0.9 * 1.25) * throat * (depth - 2 * weld) / 1000, "kN", "4.5.3.3", $"{weld:0} mm fillets, βw 0.9")
         };
         if (depth > clear) checks.Add(new StrengthCheck("Plate within the web", depth, clear, "mm", "P358", "between its root radii; past them, a full depth plate"));
-        return (checks, $"a partial depth end plate 150 by {depth:0} by 10, {bolts} M20 8.8, 6 mm fillets");
+        if (given is not null) checks.AddRange(SetOut(given, first, first));
+        return (checks, given is not null ? string.Empty : $"a partial depth end plate 150 by {depth:0} by 10, {bolts} M20 8.8, 6 mm fillets");
+    }
+
+    /// <summary>
+    /// A joint as written, set out: its bolts no closer than BS EN 1993-1-8 Table 3.3 lets them be - 2.2 d0 apart in a row's way and 2.4 d0 across, 1.2 d0 to an edge - or
+    /// AISC 360-16 J3.3, 2 2/3 d; and its rows within its plate, so far from its top and its foot.
+    /// </summary>
+    private static IEnumerable<StrengthCheck> SetOut(SteelJoint joint, double top, double foot)
+    {
+        var us = joint.Us;
+        var (along, across) = us ? (8.0 / 3 * joint.Bolt, 8.0 / 3 * joint.Bolt) : (2.2 * joint.Hole, 2.4 * joint.Hole);
+        var clause = us ? "AISC 360-16 J3.3" : "Table 3.3";
+        if (joint.Rows > 1) yield return new StrengthCheck("Bolts' pitch", along, joint.Pitch, "mm", clause, $"its {joint.Rows} rows at the least so far apart");
+        if (joint.Lines > 1) yield return new StrengthCheck("Bolts' gauge", across, joint.Gauge / (joint.Lines - 1), "mm", clause, "its lines at the least so far apart");
+        yield return new StrengthCheck("Bolts within the plate", top + (joint.Rows - 1) * joint.Pitch + foot, joint.Depth, "mm", clause, $"its rows with {top:0} above them and {foot:0} below");
     }
 
     /// <summary>
@@ -240,38 +267,62 @@ public static class JointDesign
     /// shear, gross by 1.27, net and by block tearing (3.10.2(3)); its bending where it is short of 2.73 z; the beam web's bearing and shear; the supporting web's own shear; 6 mm fillets
     /// each side, more than half the plate's thickness. P358's own method as remembered, BS EN 1993-1-8's clauses read.
     /// </summary>
-    public static (IReadOnlyList<StrengthCheck> Checks, string Wants) FinPlateEurocode(double shear, SteelSection beam, double supporter)
+    public static (IReadOnlyList<StrengthCheck> Checks, string Wants) FinPlateEurocode(double shear, SteelSection beam, double supporter, SteelJoint? given = null)
     {
-        const double tp = 10, fyp = 275, fup = 410, fyb = 355, fub = 470, d0 = 22, p1 = 70, e1 = 40, e2 = 50, z = 60, gm2 = 1.25;
+        const double fyb = 355, fub = 470, e1 = 40, e2 = 50, gm2 = 1.25;
+        var joint = given ?? SteelJoints.FinPlate(beam, false);
+        var (fyp, fup) = joint.PlateStrength;
+        var (tp, d0, p1, n, rows, lines, hp, d) = (joint.Thickness, joint.Hole, joint.Pitch, joint.Bolts, joint.Rows, joint.Lines, joint.Depth, joint.Bolt);
+        var boltFub = SteelJoints.BoltStrength(joint.BoltGrade).Fub;
+        var spread = lines > 1 ? joint.Gauge : 0;
+        var z = joint.Width - e2 - spread / 2;
         var clear = beam.H - 2 * (beam.Tf + beam.Root);
-        var n = 2;
-        while (2 * e1 + (n - 1) * p1 < 0.6 * beam.H && 2 * e1 + n * p1 <= clear) n++;
-        var hp = 2 * e1 + (n - 1) * p1;
-        var each = BoltShearEurocode(245);
-        var beta = 6 * z / (n * (n + 1) * p1);
+        var each = SteelJoints.ShearEurocode(joint);
+        var (alpha, beta) = Eccentric(joint, z);
         double Bearing(double t, double fu, double endVertical, double endHorizontal)
         {
-            var vertical = Math.Min(2.8 * endHorizontal / d0 - 1.7, 2.5) * Math.Min(Math.Min(endVertical / (3 * d0), p1 / (3 * d0) - 0.25), Math.Min(800 / fu, 1)) * fu * 20 * t / gm2 / 1000;
-            var horizontal = Math.Min(Math.Min(2.8 * endVertical / d0 - 1.7, 1.4 * p1 / d0 - 1.7), 2.5) * Math.Min(endHorizontal / (3 * d0), Math.Min(800 / fu, 1)) * fu * 20 * t / gm2 / 1000;
-            return n / Math.Sqrt(Math.Pow(1 / vertical, 2) + Math.Pow(beta * n / horizontal, 2));
+            var vertical = Math.Min(2.8 * endHorizontal / d0 - 1.7, 2.5) * Math.Min(Math.Min(endVertical / (3 * d0), p1 / (3 * d0) - 0.25), Math.Min(boltFub / fu, 1)) * fu * d * t / gm2 / 1000;
+            var horizontal = Math.Min(Math.Min(2.8 * endVertical / d0 - 1.7, 1.4 * p1 / d0 - 1.7), 2.5) * Math.Min(endHorizontal / (3 * d0), Math.Min(boltFub / fu, 1)) * fu * d * t / gm2 / 1000;
+            return n / Math.Sqrt(Math.Pow((1 + alpha * n) / vertical, 2) + Math.Pow(beta * n / horizontal, 2));
         }
 
         var web = (beam.H - 2 * beam.Tf) * beam.Tw;
         var checks = new List<StrengthCheck>
         {
-            new("Bolt group in shear", shear, n * each / Math.Sqrt(1 + Math.Pow(beta * n, 2)), "kN", "3.6.1, Table 3.4", $"{n} M20 8.8, z {z:0}, β {beta:0.000}"),
+            new("Bolt group in shear", shear, n * each / Math.Sqrt(Math.Pow(1 + alpha * n, 2) + Math.Pow(beta * n, 2)), "kN", "3.6.1, Table 3.4", $"{n} {joint.BoltName}, z {z:0}, β {beta:0.000}"),
             new("Bolts bearing on the plate", shear, Bearing(tp, fup, e1, e2), "kN", "Table 3.4", "vertical and horizontal together"),
             new("Bolts bearing on the beam's web", shear, Bearing(beam.Tw, fub, 1000, 50), "kN", "Table 3.4", $"{beam.Tw:0.0} web, 50 to its end"),
             new("Plate in shear, gross", shear, hp * tp * fyp / (1.27 * Math.Sqrt(3)) / 1000, "kN", "P358", "1.27 for the moment its eccentricity puts on it"),
-            new("Plate in shear, net", shear, tp * (hp - n * d0) * fup / (Math.Sqrt(3) * gm2) / 1000, "kN", "6.2.6"),
-            new("Plate's block tearing", shear, (0.5 * fup * tp * (e2 - d0 / 2) / gm2 + fyp * tp * (hp - e1 - (n - 0.5) * d0) / Math.Sqrt(3)) / 1000, "kN", "3.10.2 (3.10)", "eccentric, 0.5 of the tension face"),
-            new("Beam's web in shear, net", shear, (web - n * d0 * beam.Tw) * fub / (Math.Sqrt(3) * gm2) / 1000, "kN", "6.2.6", $"{web - n * d0 * beam.Tw:0} mm² net"),
+            new("Plate in shear, net", shear, tp * (hp - rows * d0) * fup / (Math.Sqrt(3) * gm2) / 1000, "kN", "6.2.6"),
+            new("Plate's block tearing", shear, (0.5 * fup * tp * (e2 + spread - (lines - 0.5) * d0) / gm2 + fyp * tp * (hp - e1 - (rows - 0.5) * d0) / Math.Sqrt(3)) / 1000, "kN", "3.10.2 (3.10)", "eccentric, 0.5 of the tension face"),
+            new("Beam's web in shear, net", shear, (web - rows * d0 * beam.Tw) * fub / (Math.Sqrt(3) * gm2) / 1000, "kN", "6.2.6", $"{web - rows * d0 * beam.Tw:0} mm² net"),
             new("Supporting web in shear", shear, hp * supporter * fyb / Math.Sqrt(3) / 1000, "kN", "P358", $"{supporter:0.0} mm over the plate's depth"),
-            new("Welds to what holds it", shear, 2 * fup / Math.Sqrt(3) / (0.85 * gm2) * 0.7 * 6 * (hp - 12) / 1000, "kN", "4.5.3.3", "6 mm fillets each side, βw 0.85")
+            new("Welds to what holds it", shear, 2 * fup / Math.Sqrt(3) / (0.85 * gm2) * 0.7 * joint.Weld * (hp - 2 * joint.Weld) / 1000, "kN", "4.5.3.3", $"{joint.Weld:0} mm fillets each side, βw 0.85")
         };
         if (hp > clear) checks.Add(new StrengthCheck("Plate within the beam's web", hp, clear, "mm", "P358", "between its root radii; past them, the beam's flanges notched"));
         if (hp < 2.73 * z) checks.Add(new StrengthCheck("Plate in bending", shear, tp * hp * hp / 6 * fyp / z / 1000, "kN", "P358", $"hp {hp:0} short of 2.73 z"));
-        return (checks, $"a fin plate {hp:0} deep by {z + e2:0} by 10 S275, {n} M20 8.8 in one line at 70, 6 mm fillets each side");
+        if (given is not null) checks.AddRange(SetOut(given, e1, e1));
+        return (checks, given is not null ? string.Empty : $"a fin plate {hp:0} deep by {z + e2:0} by 10 S275, {n} M20 8.8 in one line at 70, 6 mm fillets each side");
+    }
+
+    /// <summary>
+    /// A bolt group's eccentricity by the elastic method, its bolts' line of action <paramref name="z"/> from the centre of the group: the share of the force on its outermost bolt across
+    /// its rows, α = z x / Ip, and along them, β = z y / Ip, Ip the sum of each bolt's x² + y². For one line of n at p1, α 0 and β 6z / n(n + 1)p1, as P358 has it.
+    /// </summary>
+    private static (double Alpha, double Beta) Eccentric(SteelJoint joint, double z)
+    {
+        var (rows, lines) = (joint.Rows, joint.Lines);
+        var spacing = lines > 1 ? joint.Gauge / (lines - 1) : 0;
+        var polar = 0.0;
+        for (var row = 0; row < rows; row++)
+        for (var line = 0; line < lines; line++)
+        {
+            var (x, y) = ((line - (lines - 1) / 2.0) * spacing, (row - (rows - 1) / 2.0) * joint.Pitch);
+            polar += x * x + y * y;
+        }
+
+        if (polar < 1e-9) return (0, 0);
+        return (z * (lines - 1) * spacing / 2 / polar, z * (rows - 1) * joint.Pitch / 2 / polar);
     }
 
     /// <summary>
@@ -279,23 +330,26 @@ public static class JointDesign
     /// from the plate's ends and edge, the bolt line a = 3 in from the weld; the bolt group by the elastic method with e = a; bolt bearing and tearout (J3.10), the plate's shear yielding and rupture
     /// (J4.2), block shear (J4.3), its flexure on Fy Z, and 5/8 of its thickness in fillets each side. As the Manual is remembered.
     /// </summary>
-    public static (IReadOnlyList<StrengthCheck> Checks, string Wants) FinPlateAisc(double shear, SteelSection beam, double supporter)
+    public static (IReadOnlyList<StrengthCheck> Checks, string Wants) FinPlateAisc(double shear, SteelSection beam, double supporter, SteelJoint? given = null)
     {
-        const double tp = 9.525, fy = 248, fu = 400, fub = 448, d = 19.05, hole = 20.6, pitch = 76.2, end = 38.1, a = 76.2;
+        const double fub = 448, end = 38.1;
+        var joint = given ?? SteelJoints.FinPlate(beam, true);
+        var (fy, fu) = joint.PlateStrength;
+        var (tp, d, hole, pitch, depth, n, rows, lines) = (joint.Thickness, joint.Bolt, joint.Hole, joint.Pitch, joint.Depth, joint.Bolts, joint.Rows, joint.Lines);
+        var spread = lines > 1 ? joint.Gauge : 0;
+        var a = joint.Width - end - spread / 2;
         var clear = beam.H - 2 * (beam.Tf + beam.Root);
-        var n = 2;
-        while (2 * end + (n - 1) * pitch < 0.5 * beam.H && 2 * end + n * pitch <= clear) n++;
-        var depth = 2 * end + (n - 1) * pitch;
-        var each = 0.75 * 372 * 285 / 1000;
-        var share = 1 / Math.Sqrt(1 + Math.Pow(6 * a / ((n + 1) * pitch), 2));
+        var each = 0.75 * SteelJoints.UsShearStress(joint.BoltGrade) * joint.TensileArea / 1000;
+        var (alpha, beta) = Eccentric(joint, a);
+        var share = 1 / Math.Sqrt(Math.Pow(1 + alpha * n, 2) + Math.Pow(beta * n, 2));
         var group = n * each * share;
         double Bearing(double t, double fuOf, double edge) =>
-            share * 0.75 * (Math.Min(1.2 * (edge - hole / 2) * t * fuOf, 2.4 * d * t * fuOf) + (n - 1) * Math.Min(1.2 * (pitch - hole) * t * fuOf, 2.4 * d * t * fuOf)) / 1000;
-        var (gross, net) = (depth * tp, (depth - n * hole) * tp);
-        var (nv, nt) = ((depth - end - (n - 0.5) * hole) * tp, (end - hole / 2) * tp);
+            share * 0.75 * (lines * Math.Min(1.2 * (edge - hole / 2) * t * fuOf, 2.4 * d * t * fuOf) + (n - lines) * Math.Min(1.2 * (pitch - hole) * t * fuOf, 2.4 * d * t * fuOf)) / 1000;
+        var (gross, net) = (depth * tp, (depth - rows * hole) * tp);
+        var (nv, nt) = ((depth - end - (rows - 0.5) * hole) * tp, (end + spread - (lines - 0.5) * hole) * tp);
         var checks = new List<StrengthCheck>
         {
-            new("Bolt group in shear", shear, group, "kN", "J3.6, elastic method", $"{n} 3/4 in A325-N, e = a = 3 in"),
+            new("Bolt group in shear", shear, group, "kN", "J3.6, elastic method", $"{n} {joint.BoltName}, e = a = {SteelJoints.Inches(a)}"),
             new("Bolts bearing on the plate", shear, Bearing(tp, fu, end), "kN", "J3.10", "bearing and tearout, by C / n for the eccentricity"),
             new("Bolts bearing on the beam's web", shear, Bearing(beam.Tw, fub, 1000), "kN", "J3.10", $"{beam.Tw:0.0} web"),
             new("Plate's shear yielding", shear, 1.0 * 0.6 * fy * gross / 1000, "kN", "J4.2(a)"),
@@ -304,7 +358,8 @@ public static class JointDesign
             new("Plate in flexure", shear * a, 0.9 * fy * tp * depth * depth / 4 / 1000, "kN mm", "Manual Part 10", "Fy Z on the bolt line's eccentricity")
         };
         if (depth > clear) checks.Add(new StrengthCheck("Plate within the beam's web", depth, clear, "mm", "Manual Part 10", "the beam's T; past it, its flanges coped"));
-        return (checks, $"a single plate {depth / 25.4:0.#} in deep by 4 1/2 by 3/8 in A36, {n} 3/4 in A325-N at 3 in, 1/4 in fillets each side");
+        if (given is not null) checks.AddRange(SetOut(given, end, end));
+        return (checks, given is not null ? string.Empty : $"a single plate {depth / 25.4:0.#} in deep by 4 1/2 by 3/8 in A36, {n} 3/4 in A325-N at 3 in, 1/4 in fillets each side");
     }
 
     /// <summary>
@@ -377,30 +432,30 @@ public static class JointDesign
     /// A steel beam's end as a shear end plate by AISC 360-16, LRFD: 3/4 in A325-N bolts at 3 in pitch, 1 1/4 in from the plate's ends (J3.6, Table J3.2, φ 0.75, 54 ksi), bearing and tearout (J3.10), 3/8 in A36;
     /// the web in shear over the plate (G2.1, φ 1.0) and 1/4 in E70 fillets each side (J2.4, φ 0.75).
     /// </summary>
-    public static (IReadOnlyList<StrengthCheck> Checks, string Wants) EndPlateAisc(double shear, SteelSection beam, double supporter)
+    public static (IReadOnlyList<StrengthCheck> Checks, string Wants) EndPlateAisc(double shear, SteelSection beam, double supporter, SteelJoint? given = null)
     {
-        const double d = 19.05, hole = 20.6, thick = 9.525, end = 31.75, pitch = 76.2, weld = 6.35;
-        var (fyPlate, fuPlate, fy, fu) = (36000 * Psi, 58000 * Psi, 50000 * Psi, 65000 * Psi);
-        var each = 0.75 * 54000 * Psi * Math.PI * d * d / 4 / 1000;
+        const double end = 31.75;
+        var joint = given ?? SteelJoints.EndPlate(beam, SteelJoints.EndPlateRows(shear, beam, true), true);
+        var (d, hole, thick, pitch, weld, rows, bolts, depth) = (joint.Bolt, joint.Hole, joint.Thickness, joint.Pitch, joint.Weld, joint.Rows, joint.Bolts, joint.Depth);
+        var (fyPlate, fuPlate) = joint.PlateStrength;
+        var (fy, fu) = (50000 * Psi, 65000 * Psi);
+        var each = 0.75 * SteelJoints.UsShearStress(joint.BoltGrade) * joint.TensileArea / 1000;
         double Bearing(double t, double strength, double clearEdge) => 0.75 * Math.Min(1.2 * clearEdge * t * strength, 2.4 * d * t * strength) / 1000;
         var clear = beam.H - 2 * (beam.Tf + beam.Root);
-        var rows = 2;
-        while (2 * rows * each < shear && 2 * end + rows * pitch <= clear) rows++;
-        var depth = 2 * end + (rows - 1) * pitch;
-        var bolts = 2 * rows;
         var edge = end - hole / 2;
-        var onPlate = 2 * Bearing(thick, fuPlate, edge) + (bolts - 2) * Bearing(thick, fuPlate, pitch - hole);
+        var onPlate = joint.Lines * Bearing(thick, fuPlate, edge) + (bolts - joint.Lines) * Bearing(thick, fuPlate, pitch - hole);
         var checks = new List<StrengthCheck>
         {
-            new("Bolts in shear", shear, bolts * each, "kN", "J3.6", $"{bolts} 3/4 in A325-N, {each:0.0} kN each"),
-            new("Bolts bearing on the plate", shear, onPlate, "kN", "J3.10", "3/8 in A36, tearout at its ends"),
+            new("Bolts in shear", shear, bolts * each, "kN", "J3.6", $"{bolts} {joint.BoltName}, {each:0.0} kN each"),
+            new("Bolts bearing on the plate", shear, onPlate, "kN", "J3.10", $"{SteelJoints.Inches(thick)} {joint.Grade}, tearout at its ends"),
             new("Bolts bearing on what it bolts to", shear, bolts * Bearing(supporter, fu, 1e6), "kN", "J3.10", $"{supporter:0.0} mm of A992"),
             new("Web in shear at the plate", shear, 0.6 * fy * depth * beam.Tw / 1000, "kN", "G2.1", $"{depth:0} deep, {beam.Tw:0.0} web"),
             new("Plate in shear", shear, 2 * 0.6 * fyPlate * depth * thick / 1000, "kN", "J4.2", "its gross section, φ 1.0"),
-            new("Welds to the web", shear, 2 * 0.75 * 0.6 * 70000 * Psi * 0.7071 * weld * (depth - 2 * weld) / 1000, "kN", "J2.4", "1/4 in E70 fillets")
+            new("Welds to the web", shear, 2 * 0.75 * 0.6 * 70000 * Psi * 0.7071 * weld * (depth - 2 * weld) / 1000, "kN", "J2.4", $"{SteelJoints.Inches(weld)} E70 fillets")
         };
         if (depth > clear) checks.Add(new StrengthCheck("Plate within the web", depth, clear, "mm", "Manual Part 10", "the beam's T; past it, a full depth plate"));
-        return (checks, $"a shear end plate {depth / 25.4:0.#} in deep, 3/8 in A36, {bolts} 3/4 in A325-N, 1/4 in fillets");
+        if (given is not null) checks.AddRange(SetOut(given, end, end));
+        return (checks, given is not null ? string.Empty : $"a shear end plate {depth / 25.4:0.#} in deep, 3/8 in A36, {bolts} 3/4 in A325-N, 1/4 in fillets");
     }
 
     /// <summary>
@@ -420,22 +475,38 @@ public static class JointDesign
     /// <summary>
     /// A steel column's base plate under axial load by BS EN 1993-1-8 6.2.5: fjd = fcd = 0.85 fck / 1.5, as P398 takes it for a foundation of usual proportions, the thinnest S275 plate whose T-stubs carry it, at least 100 more than the column each way for its bolts.
     /// </summary>
-    public static (StrengthCheck Check, string Wants) BasePlateEurocode(double force, SteelSection column, double fck)
+    public static (StrengthCheck Check, string Wants) BasePlateEurocode(double force, SteelSection column, double fck, SteelJoint? given = null)
+    {
+        var fjd = 0.85 * fck / 1.5;
+        if (given is not null)
+        {
+            var c = Math.Min(BaseWidth(given.Thickness, given.PlateStrength.Fy, fjd), Math.Max(0, Math.Min((given.Width - column.B) / 2, (given.Depth - column.H) / 2)));
+            return (new StrengthCheck("Column on its base plate", force, BaseArea(column, c) * fjd / 1000, "kN", "6.2.5", $"fjd {fjd:0.0} N/mm², c {c:0} mm, {given.Thickness:0} mm {given.Grade}"), string.Empty);
+        }
+
+        var (thick, wide, deep, carries) = BasePlateSizeEurocode(force, column, fck);
+        var c0 = BaseWidth(thick, thick <= 16 ? 275.0 : 265, fjd);
+        return carries >= force
+            ? (new StrengthCheck("Column on its base plate", force, carries, "kN", "6.2.5", $"fjd {fjd:0.0} N/mm², c {c0:0} mm"), $"a base plate {wide:0} by {deep:0} by {thick:0}")
+            : (new StrengthCheck("Column on its base plate", force, carries, "kN", "6.2.5", "more than a 40 mm plate carries"), string.Empty);
+    }
+
+    /// <summary>
+    /// The base plate <see cref="BasePlateEurocode"/> chooses: the thinnest from 10 to 40 whose T-stubs carry the force, at least 100 more than the column each way - 40 where none
+    /// does - and what it carries, kN.
+    /// </summary>
+    public static (double Thickness, double Wide, double Deep, double Carries) BasePlateSizeEurocode(double force, SteelSection column, double fck)
     {
         var fjd = 0.85 * fck / 1.5;
         foreach (var thick in new[] { 10.0, 12, 15, 20, 25, 30, 40 })
         {
-            var fy = thick <= 16 ? 275.0 : 265;
-            var c = BaseWidth(thick, fy, fjd);
+            var c = BaseWidth(thick, thick <= 16 ? 275.0 : 265, fjd);
             var carries = BaseArea(column, c) * fjd / 1000;
-            if (carries >= force)
-            {
-                var (wide, deep) = (Math.Ceiling((column.B + Math.Max(2 * c, 100)) / 10) * 10, Math.Ceiling((column.H + Math.Max(2 * c, 100)) / 10) * 10);
-                return (new StrengthCheck("Column on its base plate", force, carries, "kN", "6.2.5", $"fjd {fjd:0.0} N/mm², c {c:0} mm"), $"a base plate {wide:0} by {deep:0} by {thick:0}");
-            }
+            if (carries >= force || thick >= 40)
+                return (thick, Math.Ceiling((column.B + Math.Max(2 * c, 100)) / 10) * 10, Math.Ceiling((column.H + Math.Max(2 * c, 100)) / 10) * 10, carries);
         }
 
-        return (new StrengthCheck("Column on its base plate", force, BaseArea(column, BaseWidth(40, 265, fjd)) * fjd / 1000, "kN", "6.2.5", "more than a 40 mm plate carries"), string.Empty);
+        return (40, column.B + 100, column.H + 100, 0);
     }
 
     // ---- from the model ----------------------------------------------------------------
@@ -482,8 +553,29 @@ public static class JointDesign
     /// <summary>Where each beam lands, a run of the same joists on the same thing being one row, the worst of them.</summary>
     private static IEnumerable<JointCheck> Landings(BimDocument document, SecondOrderAnalysis second, bool us)
     {
-        var model = second.Analysis.Model;
         var worst = new Dictionary<string, (JointCheck Joint, int Count)>();
+        foreach (var (key, joint) in Landed(document, second, us)) Keep(worst, key, joint);
+        return worst.Values.Select(entry => entry.Count > 1 ? entry.Joint with { Name = $"{entry.Joint.Name}, and {entry.Count - 1} like it" } : entry.Joint);
+    }
+
+    /// <summary>Every steel beam's end and steel column's foot this designs, one by one - not gathered as <see cref="Of"/> gathers joints alike - for <see cref="SteelJoints.Fit"/>.</summary>
+    internal static IEnumerable<JointCheck> Each(BimDocument document, SecondOrderAnalysis second)
+    {
+        var us = document.ProjectInformation.ClearanceStandard.IsUs();
+        return Landed(document, second, us).Select(each => each.Joint).Concat(BaseOf(document, second, us)).Where(joint => joint.Joint is not null);
+    }
+
+    /// <summary>Whether an analytical node is at a beam's start rather than its end, by which of the two it is nearer in plan.</summary>
+    private static bool StartOf(Beam beam, AnalyticalNode node)
+    {
+        var at = new Point2D(node.At.X, node.At.Y);
+        return at.DistanceTo(beam.Start) <= at.DistanceTo(beam.End);
+    }
+
+    /// <summary>Each landing's joint, with the key its like are gathered under.</summary>
+    private static IEnumerable<(string Key, JointCheck Joint)> Landed(BimDocument document, SecondOrderAnalysis second, bool us)
+    {
+        var model = second.Analysis.Model;
         foreach (var member in model.Members.Where(member => member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist))
         {
             var landings = second.LandingsOf(member);
@@ -493,7 +585,7 @@ public static class JointDesign
                 if (WallUnder(model, node) is { } wall)
                 {
                     if (AlongWall(member, wall)) continue;
-                    if (OnWall(document, member, node, wall, landings, us) is { } onWall) Keep(worst, $"{run}|{wall.Name}", onWall);
+                    if (OnWall(document, member, node, wall, landings, us) is { } onWall) yield return ($"{run}|{wall.Name}", onWall);
                     continue;
                 }
 
@@ -508,11 +600,9 @@ public static class JointDesign
                 var under = ends ? passing ?? post : post is not null && (ReferenceEquals(post.Start, node) || ReferenceEquals(post.End, node)) ? post : null;
                 if (under is null || MomentJoints.Carries(model, member, node)) continue;
                 var connection = member.Element is Beam drawn && document.FindType<BeamType>(drawn.TypeId) is { } beamType ? beamType.Connection : BeamConnection.EndPlate;
-                if (OnMember(member, under, node, landings, us, connection, through) is { } onMember) Keep(worst, $"{run}|{under.Name}", onMember);
+                if (OnMember(member, under, node, landings, us, connection, through) is { } onMember) yield return ($"{run}|{under.Name}", onMember);
             }
         }
-
-        return worst.Values.Select(entry => entry.Count > 1 ? entry.Joint with { Name = $"{entry.Joint.Name}, and {entry.Count - 1} like it" } : entry.Joint);
     }
 
     private static void Keep(Dictionary<string, (JointCheck Joint, int Count)> worst, string key, JointCheck joint)
@@ -641,8 +731,14 @@ public static class JointDesign
             }
 
             var thick = other.Kind == AnalyticalMemberKind.Column ? support.Tf : support.Tw;
-            var fin = connection == BeamConnection.FinPlate;
-            var (checks, wants) = fin ? us ? FinPlateAisc(down, beam, thick) : FinPlateEurocode(down, beam, thick) : us ? EndPlateAisc(down, beam, thick) : EndPlateEurocode(down, beam, thick);
+
+            // The joint as the beam's end holds it, where it does; else as its type says, designed here.
+            var holder = member.Element as Beam;
+            var atStart = holder is not null && StartOf(holder, node);
+            var given = holder is not null && SteelJoint.Parse(atStart ? holder.StartJoint : holder.EndJoint) is { Kind: SteelJointKind.EndPlate or SteelJointKind.FinPlate } written ? written : null;
+            var fin = given is not null ? given.Kind == SteelJointKind.FinPlate : connection == BeamConnection.FinPlate;
+            var (checks, wants) = fin ? us ? FinPlateAisc(down, beam, thick, given) : FinPlateEurocode(down, beam, thick, given) : us ? EndPlateAisc(down, beam, thick, given) : EndPlateEurocode(down, beam, thick, given);
+            var designed = given ?? (fin ? SteelJoints.FinPlate(beam, us) : SteelJoints.EndPlate(beam, SteelJoints.EndPlateRows(down, beam, us), us));
             var fixedEnd = ReferenceEquals(node, member.Start) ? member.StartRelease == MemberRelease.Fixed : member.EndRelease == MemberRelease.Fixed;
             var limits = fin
                 ? "Tying forces and the fin plate's lateral torsional buckling, it being short (z no more than tp / 0.15), are not worked out."
@@ -651,7 +747,10 @@ public static class JointDesign
                 limits = other.Kind == AnalyticalMemberKind.Column
                     ? $"It is modelled fixed into the column's web, or askew to it, and this plate is for shear alone: a moment joint there is not worked out here. {limits}"
                     : $"It is modelled fixed, and this plate is for shear alone: the moment at it wants a joint of its own, not worked out here. {limits}";
-            return new JointCheck(name, fin ? "Fin plate" : "Steel end plate", checks.Select(check => check with { Under = combination.Name }).ToList(), wants, limits, new[] { member, other });
+            return new JointCheck(name, fin ? "Fin plate" : "Steel end plate", checks.Select(check => check with { Under = combination.Name }).ToList(), wants, limits, new[] { member, other })
+            {
+                Joint = designed, Holder = holder, Field = holder is null ? null : atStart ? SteelJoints.StartField : SteelJoints.EndField, Given = given is not null
+            };
         }
 
         return new JointCheck(name, "Not worked out", Array.Empty<StrengthCheck>(), string.Empty, $"A {mine.ToString().ToLowerInvariant()} member on a {theirs.ToString().ToLowerInvariant()} one is not worked out here.");
@@ -737,21 +836,44 @@ public static class JointDesign
             var reinforced = support.Foundation is PadFooting { Reinforced: true } or RaftFoundation or Pile;
             var strength = us ? (reinforced ? 27.6 : 20.7) : reinforced ? 28.0 : 16;
 
+            // The base plate as the column's foot holds it, where it does; designed here where it does not.
+            var holder = member.Element as Column;
+            var given = holder is not null && SteelJoint.Parse(holder.BasePlate) is { Kind: SteelJointKind.BasePlate } written ? written : null;
+            JointCheck Held(JointCheck joint, SteelJoint? designed) =>
+                joint with { Joint = designed, Holder = holder, Field = holder is null ? null : SteelJoints.BaseField, Given = given is not null };
+
             // Fixed at its foot: a moment base plate, its bolts with it.
             if (support.Fixity == SupportFixity.Fixed)
             {
                 var feet = MomentJoints.AtNode(second, member, node).Where(each => each.Combination.Factored).Select(each => (each.Combination.Name, each.Forces)).ToList();
                 var footing = support.Foundation is PadFooting padded ? document.FindType<FootingType>(padded.TypeId) : null;
                 var (padWidth, padThickness) = footing is null ? (3000.0, 600.0) : (Math.Min(footing.Width, footing.Length), footing.Thickness);
-                yield return (us ? ColumnBases.Us($"{member.Name} base", column, feet, strength, padThickness) : ColumnBases.Uk($"{member.Name} base", column, feet, strength, padWidth, padThickness)) with { Joined = new[] { member } };
+                var fixedBase = us ? ColumnBases.Us($"{member.Name} base", column, feet, strength, padThickness, given) : ColumnBases.Uk($"{member.Name} base", column, feet, strength, padWidth, padThickness, given);
+                yield return Held(fixedBase with { Joined = new[] { member } }, fixedBase.Joint);
                 continue;
             }
             var (combination, down) = WorstOn(landings, node);
+            SteelJoint designed;
+            if (given is not null) designed = given;
+            else if (us)
+            {
+                var (thick, breadth, length) = BasePlateSizeAisc(Math.Max(0, down), column);
+                designed = SteelJoints.SimpleBase(column, thick, breadth, length, true);
+            }
+            else
+            {
+                var (thick, wide, deep, _) = BasePlateSizeEurocode(Math.Max(0, down), column, strength);
+                designed = SteelJoints.SimpleBase(column, thick, wide, deep, false);
+            }
+
             if (down > 0.01)
             {
-                var (check, wants) = us ? BasePlateAisc(down, column, strength) : BasePlateEurocode(down, column, strength);
-                yield return new JointCheck($"{member.Name} base", "Base plate", new[] { check with { Under = combination.Name } }, wants,
-                    us ? "Under axial load, the concrete's area under the plate taken as the plate's own, √(A2/A1) as 1." : "Under axial load; any moment at the base is not worked out.");
+                var (check, wants) = us ? BasePlateAisc(down, column, strength, given) : BasePlateEurocode(down, column, strength, given);
+                var checks = new List<StrengthCheck> { check with { Under = combination.Name } };
+                if (given is not null && us)
+                    checks.Add(new StrengthCheck("Plate thickness", BasePlateNeedAisc(down, column, given.Width, given.Depth), given.Thickness, "mm", "Design Guide 1", "l √(2 Pu / 0.9 Fy B N)", combination.Name));
+                yield return Held(new JointCheck($"{member.Name} base", "Base plate", checks, wants,
+                    us ? "Under axial load, the concrete's area under the plate taken as the plate's own, √(A2/A1) as 1." : "Under axial load; any moment at the base is not worked out."), designed);
             }
 
             // Its holding-down bolts, under what lifts it and what pushes it along: each combination's down at its foot and its shear there, the worst of each check kept.
@@ -766,18 +888,18 @@ public static class JointDesign
 
             var pad = support.Foundation as PadFooting;
             var padType = pad is null ? null : document.FindType<FootingType>(pad.TypeId);
-            var spacing = Math.Max(100, column.B);
+            var spacing = Math.Max(designed.Pitch * (designed.Rows - 1), designed.Lines > 1 ? designed.Gauge : 0);
             var edge = padType is null ? 1e9 : Math.Min(padType.Width, padType.Length) / 2 - spacing / 2;
             var thickness = padType?.Thickness ?? 600;
             var asked = landings.Select(each => (each.Combination.Name, Down: each.Down.GetValueOrDefault(node), Shear: shears.GetValueOrDefault(each.Combination.Name))).Where(each => each.Down < -0.01 || each.Shear > 0.01).ToList();
             if (asked.Count == 0) continue;
             var bolts = MemberStrength.Worst(asked.Select(each => (each.Name, (IEnumerable<StrengthCheck>)(us
-                ? HoldingDownAci(Math.Max(0, -each.Down), each.Shear, spacing, edge, thickness, strength).Checks
-                : HoldingDownEurocode(Math.Max(0, -each.Down), each.Shear, Math.Max(0, each.Down), spacing, edge, thickness, strength).Checks))));
+                ? HoldingDownAci(Math.Max(0, -each.Down), each.Shear, spacing, edge, thickness, strength, designed).Checks
+                : HoldingDownEurocode(Math.Max(0, -each.Down), each.Shear, Math.Max(0, each.Down), spacing, edge, thickness, strength, designed).Checks))));
             if (bolts.Count == 0) continue;
-            yield return new JointCheck($"{member.Name} holding down", "Holding-down bolts", bolts,
-                us ? "4 3/4 in F1554 grade 36 anchor rods with heavy hex nuts" : "4 M20 grade 4.6 holding-down bolts, cast in 300 with 50 x 50 washer plates",
-                $"Taken as four at {spacing:0} square, {(edge > 1e8 ? "far from an edge" : $"{Math.Max(0, edge):0} from the pad's edge")}, the concrete cracked{(us ? "; concrete breakout in shear (17.7.2) and pryout are not worked out" : "; their bearing on the plate and the concrete's edge in shear are not worked out")}.");
+            yield return Held(new JointCheck($"{member.Name} holding down", "Holding-down bolts", bolts,
+                given is not null ? string.Empty : us ? "4 3/4 in F1554 grade 36 anchor rods with heavy hex nuts" : "4 M20 grade 4.6 holding-down bolts, cast in 300 with 50 x 50 washer plates",
+                $"Taken as {designed.Bolts} at {designed.Pitch:0} by {designed.Gauge:0}, {(edge > 1e8 ? "far from an edge" : $"{Math.Max(0, edge):0} from the pad's edge")}, the concrete cracked{(us ? "; concrete breakout in shear (17.7.2) and pryout are not worked out" : "; their bearing on the plate and the concrete's edge in shear are not worked out")}."), designed);
         }
     }
 
@@ -787,22 +909,26 @@ public static class JointDesign
     /// an edge's ψs = 0.7 + 0.3 c / 1.5 hef, γMc 1.5; the washer plates pulling through, k2 7.5 Ah fck; the shear by 6.2.2(6) to (8), friction 0.2 of what bears with each bolt's αb fub As / γM2,
     /// αb = 0.44 - 0.0003 fyb; and shear and tension together. BS EN 1992-4's figures as remembered.
     /// </summary>
-    public static (IReadOnlyList<StrengthCheck> Checks, string Wants) HoldingDownEurocode(double uplift, double shear, double compression, double spacing, double edge, double thickness, double fck)
+    public static (IReadOnlyList<StrengthCheck> Checks, string Wants) HoldingDownEurocode(double uplift, double shear, double compression, double spacing, double edge, double thickness, double fck, SteelJoint? bolts = null)
     {
-        const int n = 4;
-        const double area = 245, fyb = 240, fub = 400, washer = 50;
+        var n = bolts?.Bolts ?? 4;
+        var area = bolts?.TensileArea ?? 245;
+        var (fyb, fub) = bolts is null ? (240.0, 400.0) : SteelJoints.BoltStrength(bolts.BoltGrade);
+        var (along, across) = bolts is null ? (spacing, spacing) : (bolts.Pitch * (bolts.Rows - 1), bolts.Lines > 1 ? bolts.Gauge : 0);
+        var (hole, washer) = bolts is null ? (22.0, 50.0) : (bolts.Hole, Math.Max(50, 2.5 * bolts.Bolt));
+        var name = bolts is null ? "4 M20 grade 4.6" : $"{n} {bolts.BoltName}";
         var hef = Math.Min(300, Math.Max(100, thickness - 100));
         var tension = 0.9 * fub * area / 1.25 / 1000;
         var checks = new List<StrengthCheck>();
         if (uplift > 0.01)
         {
-            checks.Add(new StrengthCheck("Bolts in tension", uplift, n * tension, "kN", "BS EN 1993-1-8 Table 3.4", $"4 M20 grade 4.6, {tension:0.0} kN each"));
+            checks.Add(new StrengthCheck("Bolts in tension", uplift, n * tension, "kN", "BS EN 1993-1-8 Table 3.4", $"{name}, {tension:0.0} kN each"));
             var reach = 1.5 * hef;
             var near = Math.Min(Math.Max(edge, 0), reach);
-            var spread = Math.Min(Math.Pow(spacing + 2 * near, 2) / Math.Pow(2 * reach, 2), n);
+            var spread = Math.Min((along + 2 * near) * (across + 2 * near) / Math.Pow(2 * reach, 2), n);
             var cone = 8.9 * Math.Sqrt(fck) * Math.Pow(hef, 1.5) / 1000 * spread * Math.Min(1, 0.7 + 0.3 * near / reach) / 1.5;
             checks.Add(new StrengthCheck("Concrete cone", uplift, cone, "kN", "BS EN 1992-4 7.2.1.4", $"hef {hef:0} mm, cracked, k1 8.9, γMc 1.5"));
-            checks.Add(new StrengthCheck("Washer plates pulling through", uplift, n * 7.5 * (washer * washer - Math.PI * 22 * 22 / 4) * fck / 1000 / 1.5, "kN", "BS EN 1992-4 7.2.1.5", "k2 7.5, γMc 1.5"));
+            checks.Add(new StrengthCheck("Washer plates pulling through", uplift, n * 7.5 * (washer * washer - Math.PI * hole * hole / 4) * fck / 1000 / 1.5, "kN", "BS EN 1992-4 7.2.1.5", "k2 7.5, γMc 1.5"));
         }
 
         if (shear > 0.01)
@@ -814,7 +940,7 @@ public static class JointDesign
                 checks.Add(new StrengthCheck("Bolts in shear and tension", Math.Max(0, shear - friction) / n / each + uplift / n / (1.4 * tension), 1, "", "BS EN 1993-1-8 Table 3.4"));
         }
 
-        return (checks, "4 M20 grade 4.6 holding-down bolts");
+        return (checks, $"{name} holding-down bolts");
     }
 
     /// <summary>
@@ -822,10 +948,14 @@ public static class JointDesign
     /// cracked concrete, its projected area against 9 hef² and ψed,N = 0.7 + 0.3 ca,min / 1.5 hef, φ 0.70; pullout, 8 Abrg f'c, φ 0.70; steel in shear, 0.6 Ase futa by 0.8 for a grout pad, φ 0.65;
     /// and the two together by 17.8.3. As remembered.
     /// </summary>
-    public static (IReadOnlyList<StrengthCheck> Checks, string Wants) HoldingDownAci(double uplift, double shear, double spacing, double edge, double thickness, double fc)
+    public static (IReadOnlyList<StrengthCheck> Checks, string Wants) HoldingDownAci(double uplift, double shear, double spacing, double edge, double thickness, double fc, SteelJoint? bolts = null)
     {
-        const int n = 4;
-        const double area = 215.5, futa = 400, bearing = 422;
+        var n = bolts?.Bolts ?? 4;
+        var area = bolts is null ? 215.5 : 215.5 * Math.Pow(bolts.Bolt / 19.05, 2);
+        var futa = bolts is null ? 400 : SteelJoints.RodStrength(bolts.BoltGrade);
+        var bearing = bolts is null ? 422 : 422 * Math.Pow(bolts.Bolt / 19.05, 2);
+        var (along, across) = bolts is null ? (spacing, spacing) : (bolts.Pitch * (bolts.Rows - 1), bolts.Lines > 1 ? bolts.Gauge : 0);
+        var name = bolts is null ? "4 3/4 in F1554 grade 36" : $"{n} {bolts.BoltName}";
         var hef = Math.Min(305, Math.Max(100, thickness - 75));
         var checks = new List<StrengthCheck>();
         var tension = double.PositiveInfinity;
@@ -834,11 +964,11 @@ public static class JointDesign
             var steel = 0.75 * n * area * futa / 1000;
             var reach = 1.5 * hef;
             var near = Math.Min(Math.Max(edge, 0), reach);
-            var spread = Math.Min(Math.Pow(spacing + 2 * near, 2) / Math.Pow(2 * reach, 2), n);
+            var spread = Math.Min((along + 2 * near) * (across + 2 * near) / Math.Pow(2 * reach, 2), n);
             var breakout = 0.70 * 10 * Math.Sqrt(fc) * Math.Pow(hef, 1.5) / 1000 * spread * (edge < reach ? 0.7 + 0.3 * near / reach : 1);
             var pullout = 0.70 * n * 8 * bearing * fc / 1000;
             tension = Math.Min(steel, Math.Min(breakout, pullout));
-            checks.Add(new StrengthCheck("Anchor rods in tension", uplift, steel, "kN", "ACI 318-19 17.6.1", "4 3/4 in F1554 grade 36, φ 0.75"));
+            checks.Add(new StrengthCheck("Anchor rods in tension", uplift, steel, "kN", "ACI 318-19 17.6.1", $"{name}, φ 0.75"));
             checks.Add(new StrengthCheck("Concrete breakout", uplift, breakout, "kN", "ACI 318-19 17.6.2", $"hef {hef:0} mm, cracked, φ 0.70"));
             checks.Add(new StrengthCheck("Pullout", uplift, pullout, "kN", "ACI 318-19 17.6.3", "heavy hex nuts, φ 0.70"));
         }
@@ -851,23 +981,39 @@ public static class JointDesign
                 checks.Add(new StrengthCheck("Tension and shear together", uplift / tension + shear / steelShear, 1.2, "", "ACI 318-19 17.8.3"));
         }
 
-        return (checks, "4 3/4 in anchor rods");
+        return (checks, bolts is null ? "4 3/4 in anchor rods" : $"{name} anchor rods");
     }
 
     /// <summary>
     /// A US column's base plate under axial load by AISC Design Guide 1: the plate 6 in more than the column each way, the concrete bearing φ 0.65 x 0.85 f'c A1 (J8), and its thickness
     /// l √(2 Pu / 0.9 Fy B N) with l the largest of m, n and n' = √(d bf) / 4, A36 plate.
     /// </summary>
-    public static (StrengthCheck Check, string Wants) BasePlateAisc(double force, SteelSection column, double fc)
+    public static (StrengthCheck Check, string Wants) BasePlateAisc(double force, SteelSection column, double fc, SteelJoint? given = null)
+    {
+        var (thick, breadth, length) = given is null ? BasePlateSizeAisc(force, column) : (given.Thickness, given.Width, given.Depth);
+        var bearing = 0.65 * 0.85 * fc * length * breadth / 1000;
+        return (new StrengthCheck("Column on its base plate", force, bearing, "kN", "AISC 360-16 J8, Design Guide 1", $"φ 0.65 x 0.85 f'c on {breadth / 25.4:0.#} x {length / 25.4:0.#} in"),
+            given is not null ? string.Empty : $"a base plate {breadth / 25.4:0} by {length / 25.4:0} by {thick / 25.4:0.###} in");
+    }
+
+    /// <summary>
+    /// The plate <see cref="BasePlateAisc"/> chooses, mm: 6 in more than the column each way, to the inch, and as thick as l √(2 Pu / 0.9 Fy B N) asks, l the largest of m, n and
+    /// n' = √(d bf) / 4, from the plates rolled.
+    /// </summary>
+    public static (double Thickness, double Breadth, double Length) BasePlateSizeAisc(double force, SteelSection column)
     {
         var (d, bf) = (column.H, column.B);
         var (length, breadth) = (Math.Ceiling((d + 152.4) / 25.4) * 25.4, Math.Ceiling((bf + 152.4) / 25.4) * 25.4);
-        var bearing = 0.65 * 0.85 * fc * length * breadth / 1000;
-        var l = Math.Max((length - 0.95 * d) / 2, Math.Max((breadth - 0.8 * bf) / 2, Math.Sqrt(d * bf) / 4));
-        var need = l * Math.Sqrt(2 * force * 1000 / (0.9 * 250 * breadth * length));
+        var need = BasePlateNeedAisc(force, column, breadth, length);
         var thick = new[] { 12.7, 15.875, 19.05, 22.225, 25.4, 31.75, 38.1, 44.45, 50.8 }.FirstOrDefault(t => t >= need, Math.Ceiling(need / 3.175) * 3.175);
-        return (new StrengthCheck("Column on its base plate", force, bearing, "kN", "AISC 360-16 J8, Design Guide 1", $"φ 0.65 x 0.85 f'c on {breadth / 25.4:0} x {length / 25.4:0} in"),
-            $"a base plate {breadth / 25.4:0} by {length / 25.4:0} by {thick / 25.4:0.###} in");
+        return (thick, breadth, length);
+    }
+
+    /// <summary>The thickness Design Guide 1 asks of a plate under axial load, mm: l √(2 Pu / 0.9 Fy B N), A36.</summary>
+    public static double BasePlateNeedAisc(double force, SteelSection column, double breadth, double length)
+    {
+        var l = Math.Max((length - 0.95 * column.H) / 2, Math.Max((breadth - 0.8 * column.B) / 2, Math.Sqrt(column.H * column.B) / 4));
+        return l * Math.Sqrt(2 * Math.Max(0, force) * 1000 / (0.9 * 250 * breadth * length));
     }
 
     /// <summary>The lintel each opening in a masonry wall wants: what comes down on it spread along it, no arching taken, and its end on the wall.</summary>

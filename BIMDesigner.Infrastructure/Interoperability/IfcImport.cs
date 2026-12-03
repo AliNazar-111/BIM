@@ -155,6 +155,7 @@ public static class IfcImport
             foreach (var space in _model.Instances.OfType<IIfcSpace>()) Try(space, ImportSpace);
             ReadDwellings();
             foreach (var grid in _model.Instances.OfType<IIfcGrid>()) Try(grid, ImportGrid);
+            foreach (var note in _model.Instances.OfType<IIfcAnnotation>().Where(note => note.ObjectType == "GRID")) Try(note, ImportGridLine);
 
             // Pipes and ducts as pipes and ducts, on the systems they are assigned to.
             foreach (var segment in _model.Instances.OfType<IIfcFlowSegment>()) Try(segment, ImportSegment);
@@ -184,6 +185,8 @@ public static class IfcImport
         /// </summary>
         private void ReadClassifications()
         {
+            // A type takes the first code the file gives it - over the code the library gave it, which the file's is the say of.
+            var coded = new HashSet<Guid>();
             foreach (var relation in _model.Instances.OfType<IIfcRelAssociatesClassification>())
             {
                 if (relation.RelatingClassification is not IIfcClassificationReference reference) continue;
@@ -203,7 +206,7 @@ public static class IfcImport
                     {
                         if (room.ClassificationCode.Length == 0) room.ClassificationCode = code.Trim();
                     }
-                    else if (_document.ElementTypes.FirstOrDefault(type => type.Id == element.TypeId) is { ClassificationCode.Length: 0 } type)
+                    else if (_document.ElementTypes.FirstOrDefault(type => type.Id == element.TypeId) is { } type && coded.Add(type.Id))
                         type.ClassificationCode = code.Trim();
                 }
             }
@@ -300,6 +303,15 @@ public static class IfcImport
             }
             if (site?.RefElevation is { } elevation) information.SiteAltitude = Math.Round(_geometry.Length(elevation) / 1000, 3);
 
+            // The building's year and listing, as its Pset_BuildingCommon gives them.
+            if (_model.Instances.OfType<IIfcBuilding>().FirstOrDefault() is { } building)
+                foreach (var set in building.IsDefinedBy.Select(relation => relation.RelatingPropertyDefinition).OfType<IIfcPropertySet>().Where(set => set.Name == "Pset_BuildingCommon"))
+                    foreach (var property in set.HasProperties.OfType<IIfcPropertySingleValue>())
+                    {
+                        if (property.Name == "YearOfConstruction" && int.TryParse(property.NominalValue?.Value?.ToString(), out var year) && year is > 0 and < 3000) information.YearOfConstruction = year;
+                        if (property.Name == "IsLandmarked" && property.NominalValue?.Value is bool listed) information.Listed = listed;
+                    }
+
             var postal = site?.SiteAddress ?? _model.Instances.OfType<IIfcBuilding>().FirstOrDefault()?.BuildingAddress;
             if (postal is not null)
             {
@@ -340,6 +352,7 @@ public static class IfcImport
             if (!double.IsFinite(eastings) || !double.IsFinite(northings) || scale <= 0) return;
             var (easting, northing, grid) = Georeference.FromMapConversion(eastings, northings, abscissa, ordinate, scale, shift, metresPerUnit);
             information.MapCrs = Georeference.Named(crs);
+            information.MapUnit = Georeference.UnitOf(metresPerUnit);
             (information.MapEasting, information.MapNorthing) = (Math.Round(easting, 4), Math.Round(northing, 4));
             var apart = Turned(grid - information.TrueNorth + 180) - 180;
             information.GridNorth = Math.Abs(apart) < 1e-6 ? null : Math.Round(grid, 6);
@@ -1898,6 +1911,21 @@ public static class IfcImport
                 _result.Count("Grids");
             }
 
+            return true;
+        }
+
+        /// <summary>A single gridline written as an annotation, its ObjectType GRID - IFC's grid having two rows of axes at least - back as a gridline.</summary>
+        private bool ImportGridLine(IIfcAnnotation note)
+        {
+            var frame = _geometry.Placement(note.ObjectPlacement);
+            var curve = note.Representation?.Representations.SelectMany(each => each.Items).OfType<IIfcGeometricCurveSet>().SelectMany(set => set.Elements).OfType<IIfcCurve>().FirstOrDefault();
+            if (curve is null) return false;
+            var points = _geometry.Curve(curve);
+            if (points.Count < 2) return false;
+            var (start, end) = (Plan(frame.Apply(new Point3D(points[0].X, points[0].Y, 0))), Plan(frame.Apply(new Point3D(points[^1].X, points[^1].Y, 0))));
+            if (start.DistanceTo(end) < 1) return false;
+            _document.Add(new Grid { Name = note.Name?.ToString() ?? string.Empty, Start = start, End = end, LevelId = _document.Levels[0].Id });
+            _result.Count("Grids");
             return true;
         }
 

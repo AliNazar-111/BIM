@@ -62,7 +62,11 @@ public static class ModelMeshBuilder
 
         Each(document.Walls, wall => AddWall(document, wall, meshes));
         Each(document.All<Slab>(), slab => AddSlab(document, slab, meshes));
-        Each(document.All<Column>(), column => AddColumn(document, column, meshes));
+        Each(document.All<Column>(), column =>
+        {
+            AddColumn(document, column, meshes);
+            meshes.AddRange(SteelJoints.Meshes(document, column));
+        });
 
         // Footings under the walls and columns, with the walls and piers on them.
         Each(document.Elements.Where(e => e is WallFooting or PadFooting), footing => meshes.AddRange(Footings.Meshes(document, footing)));
@@ -123,6 +127,7 @@ public static class ModelMeshBuilder
         Each(document.All<Beam>(), beam =>
         {
             if (Beams.Mesh(document, beam) is { } beamMesh) meshes.Add(beamMesh);
+            meshes.AddRange(SteelJoints.Meshes(document, beam));
         });
 
         // Cavity barriers, up from the ceilings to the floors and roofs over them.

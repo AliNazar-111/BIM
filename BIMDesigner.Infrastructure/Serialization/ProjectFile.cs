@@ -126,6 +126,9 @@ public static partial class ProjectFile
                 MapNorthing = document.ProjectInformation.MapNorthing,
                 GridNorth = document.ProjectInformation.GridNorth,
                 LevelsAboveDatum = document.ProjectInformation.LevelsAboveDatum ? true : null,
+                MapUnit = document.ProjectInformation.MapUnit == MapUnit.Metre ? null : document.ProjectInformation.MapUnit.ToString(),
+                YearOfConstruction = document.ProjectInformation.YearOfConstruction,
+                Listed = document.ProjectInformation.Listed ? true : null,
                 DuctRun = document.ProjectInformation.DuctRun.ToString(),
                 DuctInsulation = document.ProjectInformation.DuctInsulation,
                 DuctsSealed = document.ProjectInformation.DuctsSealed,
@@ -488,7 +491,9 @@ public static partial class ProjectFile
                 Id = beam.Id, TypeId = beam.TypeId, LevelId = beam.LevelId, StartX = beam.Start.X, StartY = beam.Start.Y, EndX = beam.End.X, EndY = beam.End.Y,
                 StartOffset = beam.StartOffset, EndOffset = beam.EndOffset, Justification = beam.Justification.ToString(), Usage = beam.Usage.ToString(),
                 StartRelease = beam.StartRelease == MemberRelease.Pinned ? null : beam.StartRelease.ToString(), EndRelease = beam.EndRelease == MemberRelease.Pinned ? null : beam.EndRelease.ToString(),
-                Mark = beam.Mark, Comments = beam.Comments
+                Mark = beam.Mark, Comments = beam.Comments,
+                TopBars = beam.TopBars.Length == 0 ? null : beam.TopBars, BottomBars = beam.BottomBars.Length == 0 ? null : beam.BottomBars, Links = beam.Links.Length == 0 ? null : beam.Links,
+                StartJoint = beam.StartJoint.Length == 0 ? null : beam.StartJoint, EndJoint = beam.EndJoint.Length == 0 ? null : beam.EndJoint
             });
 
         foreach (var underlay in document.All<CadUnderlay>())
@@ -1171,6 +1176,8 @@ public static partial class ProjectFile
                 SpanDirection = (slab as Floor)?.SpanDirection,
                 Monitor = ElementMonitorDto.Of(slab.Monitor),
                 AnalyseAs = slab is Floor { AnalyseAs: not FloorAnalysis.Automatic } analysed ? analysed.AnalyseAs.ToString() : null,
+                BottomBars = slab is Floor { BottomBars.Length: > 0 } bottomFaced ? bottomFaced.BottomBars : null,
+                TopBars = slab is Floor { TopBars.Length: > 0 } topFaced ? topFaced.TopBars : null,
                 RoofEdges = slab is Roof roof
                     ? roof.Edges.Select(edge => new RoofEdgeDto
                     {
@@ -1291,6 +1298,9 @@ public static partial class ProjectFile
         foreach (var column in document.All<Column>())
             dto.Columns.Add(new ColumnDto
             {
+                Bars = column.Bars.Length == 0 ? null : column.Bars,
+                Links = column.Links.Length == 0 ? null : column.Links,
+                BasePlate = column.BasePlate.Length == 0 ? null : column.BasePlate,
                 Id = column.Id,
                 Monitor = ElementMonitorDto.Of(column.Monitor),
                 TypeId = column.TypeId,
@@ -1826,6 +1836,12 @@ public static partial class ProjectFile
         Lights = settings.Lights == RenderLights.Auto ? null : settings.Lights.ToString()
     };
 
+    /// <summary>Bars as saved: kept where they read as bars, none where they do not.</summary>
+    private static string Bars(string? saved) => saved is { Length: > 0 } text && BarSpec.Parse(text) is not null ? text.Trim() : string.Empty;
+
+    /// <summary>A steel joint as saved, tidied as it is written; none where it cannot be read (round 182).</summary>
+    private static string Joint(string? saved) => SteelJoint.Parse(saved)?.ToString() ?? string.Empty;
+
     private static void ReadRender(RenderDto saved, RenderSettings settings)
     {
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
@@ -1946,6 +1962,9 @@ public static partial class ProjectFile
             document.ProjectInformation.SurveyOffset = new Vector2D(dto.Project.SurveyOffsetX, dto.Project.SurveyOffsetY);
         document.ProjectInformation.MapCrs = (dto.Project.MapCrs ?? string.Empty).Trim();
         document.ProjectInformation.LevelsAboveDatum = dto.Project.LevelsAboveDatum ?? false;
+        document.ProjectInformation.MapUnit = ParseEnum(dto.Project.MapUnit, MapUnit.Metre);
+        document.ProjectInformation.YearOfConstruction = dto.Project.YearOfConstruction is { } built && built is > 0 and < 3000 ? built : null;
+        document.ProjectInformation.Listed = dto.Project.Listed ?? false;
         document.ProjectInformation.MapEasting = dto.Project.MapEasting is { } easting && double.IsFinite(easting) && Math.Abs(easting) < 1e8 ? easting : null;
         document.ProjectInformation.MapNorthing = dto.Project.MapNorthing is { } northing && double.IsFinite(northing) && Math.Abs(northing) < 1e8 ? northing : null;
         document.ProjectInformation.GridNorth = dto.Project.GridNorth is { } gridNorth && double.IsFinite(gridNorth) ? gridNorth is >= 0 and < 360 ? gridNorth : (gridNorth % 360 + 360) % 360 : null;
@@ -2676,6 +2695,7 @@ public static partial class ProjectFile
                 element.SetHoles(sketchedHoles.Select(hole => Enumerable.Range(0, hole.Count / 2).Select(i => new Point2D(hole[2 * i], hole[2 * i + 1]))));
             if (element is Floor spanned && slab.SpanDirection is { } span && double.IsFinite(span)) spanned.SpanDirection = Floors.Normalised(span);
             if (element is Floor analysed && slab.AnalyseAs is { } analysis) analysed.AnalyseAs = ParseEnum(analysis, FloorAnalysis.Automatic);
+            if (element is Floor faced) (faced.BottomBars, faced.TopBars) = (Bars(slab.BottomBars), Bars(slab.TopBars));
             element.Monitor = slab.Monitor?.ToMonitor();
 
             // The edges come after the outline, since it is the outline that says how many
@@ -3081,7 +3101,9 @@ public static partial class ProjectFile
                 StartOffset = double.IsFinite(saved.StartOffset) ? saved.StartOffset : 0, EndOffset = double.IsFinite(saved.EndOffset) ? saved.EndOffset : 0,
                 Justification = ParseEnum(saved.Justification, BeamJustification.Top), Usage = ParseEnum(saved.Usage, BeamUsage.Beam),
                 StartRelease = ParseEnum(saved.StartRelease, MemberRelease.Pinned), EndRelease = ParseEnum(saved.EndRelease, MemberRelease.Pinned),
-                Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty
+                Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty,
+                TopBars = Bars(saved.TopBars), BottomBars = Bars(saved.BottomBars), Links = Bars(saved.Links),
+                StartJoint = Joint(saved.StartJoint), EndJoint = Joint(saved.EndJoint)
             });
         }
 
@@ -3362,6 +3384,9 @@ public static partial class ProjectFile
 
             document.Add(new Column
             {
+                Bars = Bars(column.Bars),
+                Links = Bars(column.Links),
+                BasePlate = Joint(column.BasePlate),
                 Id = column.Id,
                 Monitor = column.Monitor?.ToMonitor(),
                 TypeId = column.TypeId,

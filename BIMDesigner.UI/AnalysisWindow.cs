@@ -70,6 +70,50 @@ internal sealed class AnalysisWindow : System.Windows.Window
     private readonly Button _report = new() { Content = "Calculations PDF...", IsEnabled = false, ToolTip = "The loads, analysis, sway and every check, as a PDF for whoever checks them" };
     private bool _stale;
 
+    /// <summary>The concrete members' bars fitted from this analysis and put on them, as one step; said in the window's line.</summary>
+    internal IReadOnlyList<FittedBars> GiveConcreteBars()
+    {
+        if (_analysis.Unsupported)
+        {
+            _said.Text = "Nothing holds the structure up - no footing, pile or raft under it - so it has no forces to give bars for: give it its foundations first.";
+            return Array.Empty<FittedBars>();
+        }
+
+        var fitted = ConcreteBars.Fit(_main.Document, _analysis);
+        if (fitted.Count == 0)
+        {
+            _said.Text = "Every concrete beam, column and slab has its bars already - or there is none to give them to.";
+            return fitted;
+        }
+
+        var before = fitted.Select(each => each with { Spec = string.Empty }).ToList();
+        _main.History.Execute(new Core.Views.DelegateCommand($"Give Concrete Bars ({fitted.Count})", () => ConcreteBars.Apply(fitted), () => ConcreteBars.Apply(before)));
+        _said.Text = $"{fitted.Count} faces given bars: " + string.Join("; ", fitted.Take(6).Select(each => $"{Core.Architecture.Reinforcement.MemberLabel(_main.Document, each.Element)} {each.Field.ToLowerInvariant()} {each.Spec} ({each.Why})")) + (fitted.Count > 6 ? "; ..." : string.Empty);
+        return fitted;
+    }
+
+    /// <summary>The steel beams' end joints and steel columns' base plates fitted from this analysis and put on them, as one step; said in the window's line (round 182).</summary>
+    internal IReadOnlyList<FittedJoint> GiveSteelJoints()
+    {
+        if (_analysis.Unsupported)
+        {
+            _said.Text = "Nothing holds the structure up - no footing, pile or raft under it - so it has no forces to design its joints for: give it its foundations first.";
+            return Array.Empty<FittedJoint>();
+        }
+
+        var fitted = SteelJoints.Fit(_main.Document, _analysis);
+        if (fitted.Count == 0)
+        {
+            _said.Text = "Every steel beam's ends and steel column's foot have their joints already - or there is none to give them to.";
+            return fitted;
+        }
+
+        var before = fitted.Select(each => each with { Text = string.Empty }).ToList();
+        _main.History.Execute(new Core.Views.DelegateCommand($"Give Steel Joints ({fitted.Count})", () => SteelJoints.Apply(fitted), () => SteelJoints.Apply(before)));
+        _said.Text = $"{fitted.Count} joints given: " + string.Join("; ", fitted.Take(4).Select(each => $"{Core.Architecture.Reinforcement.MemberLabel(_main.Document, each.Element)} {each.Field.ToLowerInvariant()} {each.Text} ({each.Why})")) + (fitted.Count > 4 ? "; ..." : string.Empty);
+        return fitted;
+    }
+
     public AnalysisWindow(MainWindow main, StructuralAnalysis analysis)
     {
         _main = main;
@@ -85,6 +129,10 @@ internal sealed class AnalysisWindow : System.Windows.Window
         notes.Click += (_, _) => EditNotes();
         var close = new Button { Content = "Close", IsCancel = true, IsDefault = true };
         close.Click += (_, _) => Close();
+        var bars = new Button { Content = "Give Concrete Bars", ToolTip = "Each concrete beam, column and slab with no bars in a face given the bars this analysis asks of it - the fewest of the least size that fit - as one step to undo" };
+        bars.Click += (_, _) => GiveConcreteBars();
+        var joints = new Button { Content = "Give Steel Joints", ToolTip = "Each steel beam's end and steel column's foot with no joint given the end plate, fin plate or base plate and bolts this analysis asks of it - laid in the model, checked as given and written to the IFC - as one step to undo" };
+        joints.Click += (_, _) => GiveSteelJoints();
 
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 0, 16, 8) };
         bar.Children.Add(new TextBlock { Text = "Under", VerticalAlignment = VerticalAlignment.Center });
@@ -156,7 +204,7 @@ internal sealed class AnalysisWindow : System.Windows.Window
         tabs.Items.Add(new TabItem { Header = "Notes", Content = _notes });
 
         var root = new DockPanel();
-        root.Children.Add(DialogLook.Footer(_said, notes, _report, again, close));
+        root.Children.Add(DialogLook.Footer(_said, bars, joints, notes, _report, again, close));
         root.Children.Add(DialogLook.Intro("The structure analysed here, linear and elastic: its members as beams and its plates as shell triangles about the mesh size apart, sharing their nodes where they meet, " +
                                            "held at its footings and piles and by the ground under a raft, each load case solved and each combination added up. Forces are kN and kNm, deflections mm. " +
                                            "Its members are checked for strength on the Strength tab, on second-order forces where the Sway tab says the structure needs them, masonry, stud and concrete walls on the Walls tab, concrete floors and rafts on the Slabs tab, joints and bearings on the Joints tab, the period it must stand in a fire on the Fire tab, what an accident asks of it on the Robustness tab and the ground on the Foundations tab."));
