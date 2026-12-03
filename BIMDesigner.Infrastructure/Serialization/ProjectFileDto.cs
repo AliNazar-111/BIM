@@ -74,6 +74,10 @@ internal sealed class ProjectFileDto
     /// <summary>The ventilation's duct types and ducts. Missing from older files.</summary>
     public List<DuctTypeDto>? DuctTypes { get; set; }
     public List<DuctDto>? Ducts { get; set; }
+
+    /// <summary>The cable tray types and the cable trays, ladders, baskets and trunking (round 186); missing in a file from before.</summary>
+    public List<CableTrayTypeDto>? CableTrayTypes { get; set; }
+    public List<CableTrayDto>? CableTrays { get; set; }
     public List<RoomSeparatorDto> RoomSeparators { get; set; } = new();
 
     /// <summary>Cavity barriers in the voids over ceilings and in roof spaces (round 127); null in files from before them.</summary>
@@ -1178,6 +1182,9 @@ internal sealed class ColumnDto
 /// <summary>One type of a loadable component family: its category, form, size and placement.</summary>
 internal sealed class ComponentTypeDto
 {
+    /// <summary>What it is made of, as said; missing for nothing said (round 184).</summary>
+    public string? MadeOf { get; set; }
+
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Category { get; set; } = "Furniture";
@@ -1842,6 +1849,9 @@ internal sealed class StackedWallTypeDto
 
 internal sealed class CurtainWallTypeDto
 {
+    /// <summary>Its fire rating as said; missing for none said (round 183).</summary>
+    public string? FireRating { get; set; }
+
     public Guid Id { get; set; }
     public string Name { get; set; } = "Curtain Wall";
     public string TypeMark { get; set; } = string.Empty;
@@ -2498,6 +2508,9 @@ internal sealed class PartDto
 
 internal sealed class StairTypeDto
 {
+    /// <summary>Its fire rating as said; missing for none said (round 183).</summary>
+    public string? FireRating { get; set; }
+
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string TypeMark { get; set; } = string.Empty;
@@ -2569,6 +2582,9 @@ internal sealed class StairDto
 
 internal sealed class RampTypeDto
 {
+    /// <summary>Its fire rating as said; missing for none said (round 183).</summary>
+    public string? FireRating { get; set; }
+
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string TypeMark { get; set; } = string.Empty;
@@ -2798,6 +2814,35 @@ internal sealed class BeamTypeDto
     public string Connection { get; set; } = "EndPlate";
     public decimal Cost { get; set; }
     public string Description { get; set; } = string.Empty;
+}
+
+internal sealed class CableTrayTypeDto
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Kind { get; set; } = "Perforated";
+    public string Material { get; set; } = "GalvanisedSteel";
+    public bool Inches { get; set; }
+    public double SheetThickness { get; set; }
+}
+
+internal sealed class CableTrayDto
+{
+    public Guid Id { get; set; }
+    public Guid TypeId { get; set; }
+    public Guid LevelId { get; set; }
+    public double StartX { get; set; }
+    public double StartY { get; set; }
+    public double EndX { get; set; }
+    public double EndY { get; set; }
+    public double StartOffset { get; set; }
+    public double EndOffset { get; set; }
+    public double Width { get; set; }
+    public double Height { get; set; }
+    public List<Guid>? Circuits { get; set; }
+    public bool? Divided { get; set; }
+    public string Mark { get; set; } = string.Empty;
+    public string Comments { get; set; } = string.Empty;
 }
 
 internal sealed class DuctTypeDto

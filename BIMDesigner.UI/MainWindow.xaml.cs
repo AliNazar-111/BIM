@@ -711,6 +711,7 @@ public partial class MainWindow : Window
         Plan.ActiveRoofTypeId = (roofTypes.FirstOrDefault(type => !type.Name.Contains("Flat", StringComparison.OrdinalIgnoreCase)) ?? roofTypes.FirstOrDefault())?.Id ?? Guid.Empty;
         Plan.ActivePipeTypeId = _document.TypesOf<Core.Mep.PipeType>().FirstOrDefault()?.Id ?? Guid.Empty;
         Plan.ActiveDuctTypeId = _document.TypesOf<Core.Mep.DuctType>().FirstOrDefault()?.Id ?? Guid.Empty;
+        Plan.ActiveCableTrayTypeId = _document.TypesOf<Core.Mep.CableTrayType>().FirstOrDefault()?.Id ?? Guid.Empty;
         Plan.ActiveLevelId = _document.Levels.FirstOrDefault()?.Id ?? Guid.Empty;
         Plan.ActiveLocationLine = WallLocationLine.WallCentreline;
 
@@ -739,7 +740,7 @@ public partial class MainWindow : Window
             or PlanTool.Paint or PlanTool.SplitFace
             or PlanTool.WallJoins or PlanTool.JoinGeometry or PlanTool.WallOpening
             or PlanTool.JoinRoof or PlanTool.DormerOpening or PlanTool.RoofShape or PlanTool.Dormer or PlanTool.Shaft or PlanTool.FaceOpening or PlanTool.Downpipe or PlanTool.RoofDrain or PlanTool.Chimney
-            or PlanTool.Stair or PlanTool.Ramp or PlanTool.Railing or PlanTool.Beam or PlanTool.RoomSeparator or PlanTool.CavityBarrier or PlanTool.DetailLine or PlanTool.FilledRegion or PlanTool.RepeatingDetail or PlanTool.AreaBoundary or PlanTool.Area or PlanTool.Pipe or PlanTool.Valve or PlanTool.Duct or PlanTool.Terrain or PlanTool.Region or PlanTool.Joists
+            or PlanTool.Stair or PlanTool.Ramp or PlanTool.Railing or PlanTool.Beam or PlanTool.RoomSeparator or PlanTool.CavityBarrier or PlanTool.DetailLine or PlanTool.FilledRegion or PlanTool.RepeatingDetail or PlanTool.AreaBoundary or PlanTool.Area or PlanTool.Pipe or PlanTool.Valve or PlanTool.Duct or PlanTool.CableTray or PlanTool.Terrain or PlanTool.Region or PlanTool.Joists
             or PlanTool.Pad or PlanTool.PropertyLine or PlanTool.SpotElevation or PlanTool.Mass or PlanTool.Camera or PlanTool.Walkthrough
             or PlanTool.InteriorElevation or PlanTool.Callout or PlanTool.AngularDimension or PlanTool.RadialDimension
             or PlanTool.RevisionCloud or PlanTool.Keynote;
@@ -767,6 +768,8 @@ public partial class MainWindow : Window
         if (tool == PlanTool.Pipe) ShowPipeOptions();
         DuctOptions.Visibility = tool == PlanTool.Duct ? Visibility.Visible : Visibility.Collapsed;
         if (tool == PlanTool.Duct) ShowDuctOptions();
+        CableTrayOptions.Visibility = tool == PlanTool.CableTray ? Visibility.Visible : Visibility.Collapsed;
+        if (tool == PlanTool.CableTray) ShowCableTrayOptions();
         TerrainOptions.Visibility = tool == PlanTool.Terrain ? Visibility.Visible : Visibility.Collapsed;
         if (tool == PlanTool.Terrain) ShowGroundOptions();
         RegionOptions.Visibility = tool == PlanTool.Region ? Visibility.Visible : Visibility.Collapsed;
@@ -2639,6 +2642,7 @@ public partial class MainWindow : Window
             : PipeTool.IsChecked == true ? PlanTool.Pipe
             : ValveTool.IsChecked == true ? PlanTool.Valve
             : DuctTool.IsChecked == true ? PlanTool.Duct
+            : CableTrayTool.IsChecked == true ? PlanTool.CableTray
             : TerrainTool.IsChecked == true ? PlanTool.Terrain
             : RegionTool.IsChecked == true ? PlanTool.Region
             : JoistsTool.IsChecked == true ? PlanTool.Joists
@@ -7792,6 +7796,14 @@ public partial class MainWindow : Window
 
         // A key is not in the building: its row is typed into here.
         if (row.Element is ScheduleKey) return;
+
+        // A pipe or duct fitting is worked out from where its runs meet, not kept (round 187): the run it is reckoned with is picked.
+        if (row.Element is Core.Mep.ServiceFitting fitting)
+        {
+            Plan.Select(fitting.Owner);
+            StatusHint.Text = $"{fitting.Name} {fitting.SizeName}: made where its runs meet and kept to them - the run it goes with is picked.";
+            return;
+        }
 
         // A linked model's element is not this project's to pick: its link is.
         if (row.Link is { } link)

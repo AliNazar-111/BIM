@@ -195,10 +195,15 @@ public static class SectionProjection
                 if (Beams.Mesh(document, beam) is { } beamMesh) AddCut(marker, new[] { beamMesh }, pieces);
             foreach (var system in document.All<BeamSystem>().Where(system => shows(system) && system.Boundary.Any(point => Near(marker, point, 20000))))
                 AddCut(marker, BeamSystems.Meshes(document, system), pieces);
+            // The pipes and ducts stopping at their fittings, and the fittings (round 187).
+            var serviceFittings = Mep.ServiceFittings.Of(document);
+            var serviceTrims = Mep.ServiceFittings.Trims(serviceFittings);
             foreach (var run in document.All<Mep.Pipe>().Where(run => shows(run) && Near(marker, run.Start, run.Length + 500)))
-                if (Mep.PipeModel.Mesh(document, run) is { } runMesh) AddCut(marker, new[] { runMesh }, pieces);
+                if (Mep.PipeModel.Mesh(document, run, serviceTrims.GetValueOrDefault(run.Id)) is { } runMesh) AddCut(marker, new[] { runMesh }, pieces);
             foreach (var duct in document.All<Mep.Duct>().Where(duct => shows(duct) && Near(marker, duct.Start, duct.Length + 500)))
-                if (Mep.DuctModel.Mesh(document, duct) is { } ductMesh) AddCut(marker, new[] { ductMesh }, pieces);
+                if (Mep.DuctModel.Mesh(document, duct, serviceTrims.GetValueOrDefault(duct.Id)) is { } ductMesh) AddCut(marker, new[] { ductMesh }, pieces);
+            foreach (var fitting in serviceFittings.Where(fitting => shows(fitting.Owner) && Near(marker, new Point2D(fitting.At.X, fitting.At.Y), 1500)))
+                if (Mep.ServiceFittings.Mesh(fitting) is { } fittingMesh) AddCut(marker, new[] { fittingMesh }, pieces);
             foreach (var component in document.All<Component>().Where(component => shows(component)))
                 if (document.FindType<ComponentType>(component.TypeId) is { } componentType && Near(marker, component.Location, Math.Max(componentType.Width, componentType.Depth)))
                     Guarded(component, () => AddCut(marker, ModelMeshBuilder.BuildComponent(document, component), pieces));

@@ -363,7 +363,7 @@ public static class ConstructionPlanning
     private sealed record Trade(string Name, string Output, BuiltInCategory[] Categories, WallSide Walls = WallSide.Any);
 
     /// <summary>The services' first fix: the pipes and ducts run before the ceilings close them in.</summary>
-    private static readonly BuiltInCategory[] FirstFix = { BuiltInCategory.Pipes, BuiltInCategory.Ducts };
+    private static readonly BuiltInCategory[] FirstFix = { BuiltInCategory.Pipes, BuiltInCategory.Ducts, BuiltInCategory.CableTrays };
 
     /// <summary>The services' second fix: the fittings, equipment and terminals put on after the ceilings.</summary>
     private static readonly BuiltInCategory[] SecondFix =

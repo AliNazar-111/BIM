@@ -56,6 +56,8 @@ public static class BaseQuantities
         PadFooting or WallFooting or GroundBeam => Footing(document, element),
         Pipe pipe => Pipe(document, pipe),
         Duct duct => Duct(document, duct),
+        CableTray tray => CableTray(document, tray),
+        ServiceFitting fitting => Fitting(fitting),
         _ => null
     };
 
@@ -492,6 +494,32 @@ public static class BaseQuantities
         PipeMaterial.PvcU => 1400,
         _ => 0
     };
+
+    /// <summary>
+    /// A cable tray, ladder, basket or trunking (round 186), Qto_CableCarrierSegmentBaseQuantities: its length, the section it gives cables, the surface of its bottom and
+    /// sides - trunking's of its four - and its weight by its type's sheet.
+    /// </summary>
+    public static QuantitySet CableTray(BimDocument document, CableTray tray)
+    {
+        var size = tray.Size(document);
+        var type = document.FindType<CableTrayType>(tray.TypeId);
+        var girth = type?.Kind == CarrierKind.Trunking ? 2 * (size.Width + size.Height) : size.Width + 2 * size.Height;
+        var quantities = new List<Quantity> { Length("Length", tray.Length), Area("CrossSectionArea", size.Area), Area("OuterSurfaceArea", girth * tray.Length) };
+        if (type is not null) quantities.Add(Weight("GrossWeight", type.MassPerMetre(size) * tray.Length / 1000));
+        return new QuantitySet("Qto_CableCarrierSegmentBaseQuantities", quantities);
+    }
+
+    /// <summary>
+    /// A pipe or duct fitting (round 187), Qto_PipeFittingBaseQuantities or Qto_DuctFittingBaseQuantities: its length from port to port on its centre line - a
+    /// junction's longest way through; its section at its largest end with its bore, and a pipe fitting's without; its outside, its ends left out.
+    /// </summary>
+    public static QuantitySet Fitting(ServiceFitting fitting)
+    {
+        var quantities = new List<Quantity> { Length("Length", fitting.Length), Area("GrossCrossSectionArea", fitting.GrossArea) };
+        if (fitting.NetArea is { } net) quantities.Add(Area("NetCrossSectionArea", net));
+        quantities.Add(Area("OuterSurfaceArea", fitting.OuterSurface));
+        return new QuantitySet(fitting.Ducted ? "Qto_DuctFittingBaseQuantities" : "Qto_PipeFittingBaseQuantities", quantities);
+    }
 
     /// <summary>A duct: its length, the section it takes up, and its outside surface - its perimeter, round or rectangular, by its length.</summary>
     public static QuantitySet Duct(BimDocument document, Duct duct)

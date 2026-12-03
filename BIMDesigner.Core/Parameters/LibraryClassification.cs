@@ -89,11 +89,19 @@ public static class LibraryClassification
         ["Pr_20_76_88_89"] = "Timber mullions and transoms",
         // Pipes and ducts
         ["Pr_65_52_63_17"] = "Copper pipelines",
+        ["Pr_65_52_63_18"] = "Copper pipeline fittings",
+        ["Pr_65_52_63_79"] = "Stainless steel pipeline fittings",
+        ["Pr_65_52_63_83"] = "Steel pipeline fittings",
         ["Pr_65_52_63_23"] = "Cross-linked polyethylene (PE-X) pipes and fittings",
         ["Pr_65_52_63_78"] = "Stainless steel pipelines",
         ["Pr_65_52_63_82"] = "Steel pipelines",
         ["Pr_65_52_03_87"] = "Unplasticized polyvinyl chloride (PVC-U) above-ground drainage pipes and fittings",
         ["Pr_65_52_07_88"] = "Unplasticized polyvinyl chloride (PVC-U) solid wall below-ground drainage pipes and fittings",
+        ["Pr_65_70_11_12"] = "Cable baskets",
+        ["Pr_65_70_11_14"] = "Cable ladders",
+        ["Pr_65_70_11_17"] = "Cable trays",
+        ["Pr_65_70_11_18"] = "Cable trunking",
+        ["Pr_65_70_11_41"] = "Insulating cable trays",
         ["Pr_65_65_25_13"] = "Circular plastics ductwork and fittings",
         ["Pr_65_65_25_14"] = "Circular sheet metal ductwork and fittings",
         ["Pr_65_65_25_32"] = "Flexible ductwork",
@@ -275,12 +283,33 @@ public static class LibraryClassification
                 PipeMaterial.PvcU when Is(name, "Drain|1401") => "Pr_65_52_07_88",
                 _ => "Pr_65_52_03_87"
             },
+            CableTrayType tray => tray.Kind switch
+            {
+                CarrierKind.Ladder => "Pr_65_70_11_14",
+                CarrierKind.Basket => "Pr_65_70_11_12",
+                CarrierKind.Trunking => "Pr_65_70_11_18",
+                _ => tray.Material == CarrierMaterial.Pvc ? "Pr_65_70_11_41" : "Pr_65_70_11_17"
+            },
             DuctType => Is(name, "Flexible") ? "Pr_65_65_25_32" : Is(name, "Round.*PVC") ? "Pr_65_65_25_13" : Is(name, "PVC") ? "Pr_65_65_25_71"
                 : Is(name, "Round") ? "Pr_65_65_25_14" : "Pr_65_65_25_72",
             ComponentType component => Component(component, name),
             _ => null
         };
     }
+
+    /// <summary>
+    /// The code for a fitting on a run whose type is coded so (round 187): copper, stainless and steel pipelines' fittings have codes of their own; the rest of
+    /// the pipes' and ducts' codes are for "pipes and fittings", "ductwork and fittings" already - a flexible duct's fittings circular sheet metal's.
+    /// </summary>
+    public static string? FittingCode(string? run) => run?.Trim() switch
+    {
+        null or "" => null,
+        "Pr_65_52_63_17" => "Pr_65_52_63_18",
+        "Pr_65_52_63_78" => "Pr_65_52_63_79",
+        "Pr_65_52_63_82" => "Pr_65_52_63_83",
+        "Pr_65_65_25_32" => "Pr_65_65_25_14",
+        var code => code
+    };
 
     private static string? Wall(WallType wall, string name)
     {

@@ -284,6 +284,7 @@ public static class MepSystems
         problems.AddRange(Heating.Problems(document));
         problems.AddRange(Ventilation.Problems(document));
         problems.AddRange(DuctNetworks.Problems(document));
+        problems.AddRange(CableTrays.Problems(document));
         problems.AddRange(Circuits.Problems(document));
         problems.AddRange(Lighting.Problems(document));
         problems.AddRange(AlarmSiting.Problems(document));

@@ -171,7 +171,7 @@ public static class ClashDetective
         };
         var fabric = new[] { BuiltInCategory.Walls, BuiltInCategory.Columns, BuiltInCategory.StructuralColumns, BuiltInCategory.Stairs, BuiltInCategory.Ramps, BuiltInCategory.Railings };
         var built = Enum.GetValues<BuiltInCategory>().Where(Solidly).ToList();
-        var services = new[] { BuiltInCategory.Pipes, BuiltInCategory.Ducts };
+        var services = new[] { BuiltInCategory.Pipes, BuiltInCategory.Ducts, BuiltInCategory.CableTrays };
         ClashTest Insulated(ClashTest test)
         {
             test.AllowInsulation = true;

@@ -166,7 +166,16 @@ public enum BuiltInCategory
     PipeAccessories,
 
     /// <summary>Cavity barriers: lines in the voids over ceilings and in roof spaces, closing and dividing them (Approved Document B 5.17, 9.2).</summary>
-    CavityBarriers
+    CavityBarriers,
+
+    /// <summary>Cable trays, ladders, baskets and trunking: what carries the circuits' cables (round 186).</summary>
+    CableTrays,
+
+    /// <summary>Pipe fittings - bends, tees, reducers - where pipes meet, worked out from how they meet rather than kept (round 187).</summary>
+    PipeFittings,
+
+    /// <summary>Duct fittings likewise (round 187).</summary>
+    DuctFittings
 }
 
 /// <summary>Design phase of an element (specification section 7, "Phasing").</summary>

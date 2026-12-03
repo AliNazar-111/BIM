@@ -18,6 +18,18 @@ public partial class MainWindow
 
     private void OnWarnings(object sender, RoutedEventArgs e) => OpenWarnings();
 
+    private ReadinessWindow? _readinessWindow;
+
+    private void OnReadiness(object sender, RoutedEventArgs e) => OpenReadiness();
+
+    /// <summary>The Model Readiness window, opened or brought forward, its report as the model now stands (round 185).</summary>
+    internal ReadinessWindow OpenReadiness()
+    {
+        var window = Open(ref _readinessWindow, () => new ReadinessWindow(this), this);
+        window.Refresh();
+        return window;
+    }
+
     /// <summary>The Warnings window, opened or brought forward.</summary>
     internal WarningsWindow OpenWarnings() => Open(ref _warningsWindow, () => new WarningsWindow(this), this);
 

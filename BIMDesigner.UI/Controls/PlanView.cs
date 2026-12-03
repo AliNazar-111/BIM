@@ -63,6 +63,9 @@ public enum PlanTool
     Pipe,
     Duct,
 
+    /// <summary>Draws cable trays, ladders, baskets and trunking (round 186).</summary>
+    CableTray,
+
     /// <summary>Places a component of a loadable family: furniture, casework, a fixture.</summary>
     Component,
 
@@ -1335,6 +1338,7 @@ public partial class PlanView : FrameworkElement
         PlanTool.Valve => "Click a pipe where the valve goes: a servicing valve, to be made a stopvalve, a double check valve or a drain-off tap in Properties.",
         PlanTool.Pipe => "Click a fitting's connector, the end of a pipe or a point along one - or anywhere - where the pipe starts; then where it goes. It runs level at the height on the option bar and rises or drops to the fitting or pipe it ends at.",
         PlanTool.Duct => "Click a spigot - a heat recovery unit's, a valve's, an outside terminal's - the end of a duct or a point along one, or anywhere, where the duct starts; then where it goes. It runs level at the height on the option bar and rises or drops to the spigot or duct it ends at.",
+        PlanTool.CableTray => "Click where a cable tray starts - anywhere, or a tray's end - then each point it runs to, level with its underside at the offset on the option bar; end it on another tray's end. Esc to stop",
         PlanTool.Terrain => "Click where each spot level goes, at the elevation on the option bar - three make the ground, and each one after adds to it. Or read a points file in with Import Points.",
         PlanTool.Region => "Click the corners of the region of ground - a lawn, paving, gravel, planting - and its first again to close it; or, drawing a path, click along its middle and double-click where it ends. It lies on the ground, following it.",
         PlanTool.Joists => "Click the corners of the outline the joists fill - the faces of what carries their ends - and its first again to close it. They run across the short way, at the spacing on the option bar, and stop short of a stairwell, with trimmers across its ends.",
@@ -1533,6 +1537,7 @@ public partial class PlanView : FrameworkElement
                       | CancelRepeatingDetail()
                       | CancelPipe()
                       | CancelDuct()
+                      | CancelCableTray()
                       | CancelGround()
                       | CancelOutline()
                       | CancelExtrusion()
@@ -1986,6 +1991,11 @@ public partial class PlanView : FrameworkElement
         {
             _cursorModel = raw;
             DuctHover(raw);
+        }
+        else if (ActiveTool == PlanTool.CableTray)
+        {
+            _cursorModel = raw;
+            CableTrayHover(raw);
         }
         else if (ActiveTool == PlanTool.RoomSeparator)
         {
@@ -2488,6 +2498,11 @@ public partial class PlanView : FrameworkElement
             case PlanTool.Duct:
                 if (e.ClickCount == 2 && CancelDuct()) return;
                 ClickDuct(raw);
+                break;
+
+            case PlanTool.CableTray:
+                if (e.ClickCount == 2 && CancelCableTray()) return;
+                ClickCableTray(raw);
                 break;
 
             case PlanTool.Pipe:
@@ -6793,6 +6808,7 @@ public partial class PlanView : FrameworkElement
         foreach (var valve in ValvesAt(model)) yield return valve;
         foreach (var pipe in PipesAt(model)) yield return pipe;
         foreach (var duct in DuctsAt(model)) yield return duct;
+        foreach (var tray in CableTraysAt(model)) yield return tray;
 
         // An imported drawing by its lines, where it shows them: under the walls drawn over it, over the floors and rooms.
         foreach (var underlay in OnActiveLevel<CadUnderlay>())
@@ -6976,6 +6992,7 @@ public partial class PlanView : FrameworkElement
         DrawSystems(dc);
         DrawPipePreview(dc);
         DrawDuctPreview(dc);
+        DrawCableTrayPreview(dc);
         DrawGroundPreview(dc);
         DrawOutlinePreview(dc);
         DrawElevationMarkers(dc);

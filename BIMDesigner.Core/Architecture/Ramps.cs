@@ -96,9 +96,12 @@ public sealed class RampType : ElementType
 
     public Guid RailMaterialId { get; set; }
 
+    /// <summary>Its fire rating as said: a period, or "Not rated" - its flight not being an element of structure (round 183).</summary>
+    public string FireRating { get; set; } = string.Empty;
+
     public RampType Duplicate(string name) => WithCommonOf(new RampType(name)
     {
-        Construction = Construction, Thickness = Thickness, KerbHeight = KerbHeight, KerbWidth = KerbWidth,
+        FireRating = FireRating, Construction = Construction, Thickness = Thickness, KerbHeight = KerbHeight, KerbWidth = KerbWidth,
         HandrailHeight = HandrailHeight, HandrailDiameter = HandrailDiameter, HandrailExtension = HandrailExtension,
         LowerRail = LowerRail, Guarding = Guarding, PostSpacing = PostSpacing, LongestFlight = LongestFlight, Colour = Colour, MaterialId = MaterialId,
         RailMaterialId = RailMaterialId
@@ -143,6 +146,7 @@ public sealed class RampType : ElementType
         }
 
         foreach (var parameter in GetCommonTypeParameters()) yield return parameter;
+        yield return ParameterValue.Bind(RampTypeParameters.FireRating, () => FireRating, v => FireRating = v.Trim());
     }
 
     private static ParameterValue Size(ParameterDefinition definition, Func<double> get, Action<double> set, double least, double most) =>
@@ -159,18 +163,19 @@ public sealed class RampType : ElementType
     /// </summary>
     public static IReadOnlyList<RampType> Library() => new[]
     {
-        new RampType("Ramp - Concrete") { TypeMark = "RA1", Cost = 2800m },
-        new RampType("Ramp - Concrete Slab") { Construction = RampConstruction.Slab, Thickness = 200, TypeMark = "RA2", Cost = 3600m },
+        new RampType("Ramp - Concrete") { FireRating = FireRatings.NotRated, TypeMark = "RA1", Cost = 2800m },
+        new RampType("Ramp - Concrete Slab") { FireRating = FireRatings.NotRated, Construction = RampConstruction.Slab, Thickness = 200, TypeMark = "RA2", Cost = 3600m },
         new RampType("Ramp - Timber Deck")
-        {
+        { FireRating = FireRatings.NotRated,
             Construction = RampConstruction.Slab, Thickness = 150, Colour = new ColourRgb(0x9C, 0x7A, 0x55), TypeMark = "RA3", Cost = 2400m
         },
-        new RampType("Ramp - Concrete, Glass Guarding") { Guarding = RampGuarding.Glass, TypeMark = "RA4", Cost = 5200m }
+        new RampType("Ramp - Concrete, Glass Guarding") { FireRating = FireRatings.NotRated, Guarding = RampGuarding.Glass, TypeMark = "RA4", Cost = 5200m }
     };
 }
 
 public static class RampTypeParameters
 {
+    public static readonly ParameterDefinition FireRating = new("Fire Rating", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.IdentityData);
     public static readonly ParameterDefinition Construction = new("Construction", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition Thickness = new("Thickness", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);
     public static readonly ParameterDefinition KerbHeight = new("Kerb Height (0 for none)", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);

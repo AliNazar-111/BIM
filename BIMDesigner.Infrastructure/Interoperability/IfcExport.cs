@@ -600,6 +600,9 @@ public static partial class IfcExport
             "Qto_PileBaseQuantities" => product is Xbim.Ifc4.StructuralElementsDomain.IfcPile,
             "Qto_PipeSegmentBaseQuantities" => product is Xbim.Ifc4.HvacDomain.IfcPipeSegment,
             "Qto_DuctSegmentBaseQuantities" => product is Xbim.Ifc4.HvacDomain.IfcDuctSegment,
+            "Qto_CableCarrierSegmentBaseQuantities" => product is Xbim.Ifc4.ElectricalDomain.IfcCableCarrierSegment,
+            "Qto_PipeFittingBaseQuantities" => product is Xbim.Ifc4.HvacDomain.IfcPipeFitting,
+            "Qto_DuctFittingBaseQuantities" => product is Xbim.Ifc4.HvacDomain.IfcDuctFitting,
             _ => false
         };
 
@@ -634,11 +637,12 @@ public static partial class IfcExport
         private IfcQuantityLength LengthQuantity(string name, double millimetres) =>
             New<IfcQuantityLength>(quantity => { quantity.Name = name; quantity.LengthValue = Math.Round(millimetres, 1); });
 
+        // To the square and cubic millimetre (round 187: to a thousandth of a metre until then, which made a small pipe's section or a joint's plate nothing).
         private IfcQuantityArea AreaQuantity(string name, double squareMetres) =>
-            New<IfcQuantityArea>(quantity => { quantity.Name = name; quantity.AreaValue = Math.Round(squareMetres, 3); });
+            New<IfcQuantityArea>(quantity => { quantity.Name = name; quantity.AreaValue = Math.Round(squareMetres, 6); });
 
         private IfcQuantityVolume VolumeQuantity(string name, double cubicMetres) =>
-            New<IfcQuantityVolume>(quantity => { quantity.Name = name; quantity.VolumeValue = Math.Round(cubicMetres, 3); });
+            New<IfcQuantityVolume>(quantity => { quantity.Name = name; quantity.VolumeValue = Math.Round(cubicMetres, 9); });
 
         /// <summary>
         /// Each element's classification - its type's code, or a room's own - as a reference into
@@ -1885,7 +1889,8 @@ public static partial class IfcExport
                     ParameterDataType.Length => new IfcLengthMeasure(number),
                     ParameterDataType.Area => new IfcAreaMeasure(number),
                     ParameterDataType.Volume => new IfcVolumeMeasure(number),
-                    ParameterDataType.Angle => new IfcPlaneAngleMeasure(number),
+                    // Degrees as the model keeps them, in the file's radians (round 187: written as degrees until then).
+                    ParameterDataType.Angle => new IfcPlaneAngleMeasure(number * Math.PI / 180),
                     _ => new IfcReal(number)
                 },
 
@@ -2011,7 +2016,8 @@ public static partial class IfcExport
             AddProperties(curtain, wall, "Pset_CurtainWallCommon", new Dictionary<string, IfcValue?>
             {
                 ["IsExternal"] = new IfcBoolean(type.Function == WallFunction.Exterior),
-                ["Reference"] = new IfcIdentifier(type.Name)
+                ["Reference"] = new IfcIdentifier(type.Name),
+                ["FireRating"] = type is { FireRating.Length: > 0 } ? new IfcLabel(type.FireRating) : null
             });
         }
 
@@ -2279,7 +2285,8 @@ public static partial class IfcExport
                 ["TreadLength"] = new IfcPositiveLengthMeasure(layout.Going),
                 ["NosingLength"] = new IfcLengthMeasure(type.Nosing),
                 ["RequiredHeadroom"] = new IfcPositiveLengthMeasure(Stairs.Headroom(_document.ProjectInformation.ClearanceStandard, stair.Shape)),
-                ["IsExternal"] = new IfcBoolean(stair.Outside)
+                ["IsExternal"] = new IfcBoolean(stair.Outside),
+                ["FireRating"] = type is { FireRating.Length: > 0 } ? new IfcLabel(type.FireRating) : null
             });
             WriteSet(product, "Stair", new Dictionary<string, IfcValue?>
             {
@@ -2410,7 +2417,8 @@ public static partial class IfcExport
                 ["Reference"] = string.IsNullOrEmpty(type.TypeMark) ? null : new IfcIdentifier(type.TypeMark),
                 ["RequiredSlope"] = new IfcPlaneAngleMeasure(Math.Atan(1 / Math.Max(1, ramp.Gradient))),
                 ["HandicapAccessible"] = new IfcBoolean(Ramps.Problems(_document, ramp).Count == 0),
-                ["IsExternal"] = new IfcBoolean(ramp.Outside)
+                ["IsExternal"] = new IfcBoolean(ramp.Outside),
+                ["FireRating"] = type is { FireRating.Length: > 0 } ? new IfcLabel(type.FireRating) : null
             });
             WriteSet(product, "Ramp", new Dictionary<string, IfcValue?>
             {
@@ -2857,7 +2865,7 @@ public static partial class IfcExport
             {
                 ["Reference"] = new IfcIdentifier(type.Name),
                 ["Span"] = new IfcPositiveLengthMeasure(Math.Max(1, beam.Length)),
-                ["Slope"] = new IfcPlaneAngleMeasure(Math.Round(Math.Atan2(rise, Math.Max(1, beam.Length)) * 180 / Math.PI, 3)),
+                ["Slope"] = new IfcPlaneAngleMeasure(Math.Atan2(rise, Math.Max(1, beam.Length))),
                 ["LoadBearing"] = new IfcBoolean(true),
                 ["IsExternal"] = new IfcBoolean(false)
             });
@@ -3225,7 +3233,38 @@ public static partial class IfcExport
             });
 
             Contain(component, product);
+            MadeOf(product, type);
             return product;
+        }
+
+        private readonly Dictionary<string, IfcRelAssociatesMaterial> _madeOf = new();
+
+        /// <summary>
+        /// A fitting, piece of furniture or equipment associated with what it is made of (round 184): the project's material set as its type's Material, else
+        /// what its type says in Made Of, a material of that name in its category; nothing where its type says nothing. One association a material, holding all made of it.
+        /// </summary>
+        private void MadeOf(IfcProduct product, ComponentType type)
+        {
+            var key = type.MaterialId != Guid.Empty && _materials.ContainsKey(type.MaterialId) ? type.MaterialId.ToString() : type.MadeOf.Trim();
+            if (key.Length == 0) return;
+            if (_madeOf.TryGetValue(key, out var association))
+            {
+                association.RelatedObjects.Add(product);
+                return;
+            }
+
+            var material = type.MaterialId != Guid.Empty && _materials.TryGetValue(type.MaterialId, out var own)
+                ? own
+                : New<IfcMaterial>(m =>
+                {
+                    m.Name = type.MadeOf.Trim();
+                    if (ComponentMaterials.CategoryOf(type.MadeOf) is { } category) m.Category = category;
+                });
+            _madeOf[key] = New<IfcRelAssociatesMaterial>(relation =>
+            {
+                relation.RelatingMaterial = material;
+                relation.RelatedObjects.Add(product);
+            });
         }
 
         /// <summary>A wall shaped in plan as an IfcWall, its body stood up from its outline, with what it is made of.</summary>

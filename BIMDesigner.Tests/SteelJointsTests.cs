@@ -94,7 +94,7 @@ public class SteelJointsTests
     }
 
     /// <summary>A steel frame 6 m by 4 m on pads, its beams 305 UBs or W12s: its columns run on up past its beams, so each beam frames into a column's side on an end plate.</summary>
-    private static (BimDocument Document, List<Column> Columns, List<Beam> Beams) Frame(bool us)
+    internal static (BimDocument Document, List<Column> Columns, List<Beam> Beams) Frame(bool us)
     {
         var document = BimDocument.CreateDefault();
         if (us) document.ProjectInformation.ClearanceStandard = ClearanceStandard.Irc;

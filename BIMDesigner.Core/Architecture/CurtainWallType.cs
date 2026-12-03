@@ -284,9 +284,13 @@ public sealed class CurtainWallType : ElementType
     /// <summary>Whether its glass is marked at two levels so that it is seen, 850 to 1000 and 1400 to 1600 above the floor (Approved Document K 7.4, round 155).</summary>
     public bool Manifestation { get; set; }
 
+    /// <summary>Its fire rating as said: a period, or "Not rated" for curtain walling not built to resist fire (round 183).</summary>
+    public string FireRating { get; set; } = string.Empty;
+
     /// <summary>A new type with this one's settings, to change without touching any wall of this type.</summary>
     public CurtainWallType Duplicate(string name) => new(name)
     {
+        FireRating = FireRating,
         TypeMark = TypeMark,
         AssemblyCode = AssemblyCode,
         Keynote = Keynote,
@@ -394,6 +398,7 @@ public sealed class CurtainWallType : ElementType
     {
         foreach (var parameter in GetCommonTypeParameters()) yield return parameter;
 
+        yield return ParameterValue.Bind(WallTypeParameters.FireRating, () => FireRating, v => FireRating = v.Trim());
         yield return ParameterValue.ReadOnly(WallTypeParameters.Width, () => Width);
         yield return ParameterValue.ReadOnly(WallTypeParameters.Function, () => EnumText.Humanise(Function));
         yield return ParameterValue.ReadOnly(CurtainWallTypeParameters.VerticalGrid, () => GridText(VerticalLayout, VerticalSpacing, VerticalCount));

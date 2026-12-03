@@ -756,6 +756,9 @@ public sealed class ComponentType : ElementType
 
     public Guid MaterialId { get; set; }
 
+    /// <summary>What it is made of, as its specification says - "Vitreous china", "Stainless steel" - written to the IFC as its material unless a Material is set (round 184).</summary>
+    public string MadeOf { get; set; } = string.Empty;
+
     /// <summary>What it reads as before any material is set: a mid timber.</summary>
     public ColourRgb Colour { get; set; } = new(0xB4, 0x9A, 0x74);
 
@@ -765,7 +768,7 @@ public sealed class ComponentType : ElementType
     /// <summary>A new type starting as this one is - to be made another size or material without touching the pieces of this one.</summary>
     public ComponentType Duplicate(string name) => WithCommonOf(new ComponentType(name, Kind, Form, Width, Depth, Height)
     {
-        Placement = Placement, DefaultElevation = DefaultElevation, MaterialId = MaterialId, Colour = Colour, AgainstWall = AgainstWall,
+        Placement = Placement, DefaultElevation = DefaultElevation, MaterialId = MaterialId, MadeOf = MadeOf, Colour = Colour, AgainstWall = AgainstWall,
         Enclosure = Enclosure, Mesh = Mesh, ExtractRate = ExtractRate, Efficacy = Efficacy, WaterDemand = WaterDemand, StemDiameter = StemDiameter,
         HotWater = HotWater, FlowRate = FlowRate, FlushVolume = FlushVolume, PartFlushVolume = PartFlushVolume, Capacity = Capacity, WaterPerUse = WaterPerUse,
         SpaceEfficiency = SpaceEfficiency, WaterEfficiency = WaterEfficiency, StandingLoss = StandingLoss, SpecificFanPower = SpecificFanPower,
@@ -1052,6 +1055,7 @@ public sealed class ComponentType : ElementType
                 () => document.FindMaterial(MaterialId)?.Name ?? ByColour,
                 v => MaterialId = document.Materials.FirstOrDefault(material => material.Name == v)?.Id ?? Guid.Empty,
                 new[] { ByColour }.Concat(document.Materials.Select(material => material.Name).OrderBy(name => name)).ToArray());
+        yield return ParameterValue.Bind(ComponentTypeParameters.MadeOf, () => MadeOf, v => MadeOf = v.Trim());
 
         foreach (var parameter in GetCommonTypeParameters()) yield return parameter;
     }
@@ -1381,6 +1385,9 @@ public static class ComponentTypeParameters
 
     public static readonly ParameterDefinition Material =
         new("Material", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.MaterialsAndFinishes);
+
+    public static readonly ParameterDefinition MadeOf =
+        new("Made Of", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.MaterialsAndFinishes);
 
     public static readonly ParameterDefinition AgainstWall =
         new("Backs Onto a Wall", ParameterDataType.YesNo, ParameterBinding.Type, ParameterGroup.Constraints);

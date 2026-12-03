@@ -87,6 +87,7 @@ public static class CadLayers
             BuiltInCategory.Pipes or BuiltInCategory.PipingSystems => "P-PIPE",
             BuiltInCategory.MechanicalEquipment => "M-EQPM",
             BuiltInCategory.Ducts or BuiltInCategory.DuctSystems => "M-HVAC-DUCT",
+            BuiltInCategory.CableTrays => "E-CABL-TRAY",
             BuiltInCategory.AirTerminals => "M-HVAC-DIFF",
             BuiltInCategory.LightingFixtures => "E-LITE",
             BuiltInCategory.LightingDevices => "E-LITE-SWCH",

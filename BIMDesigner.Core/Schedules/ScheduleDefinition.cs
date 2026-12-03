@@ -311,6 +311,29 @@ public sealed class ScheduleDefinition
                 GroupBy = "System"
             },
 
+        // The cable trays, ladders, baskets and trunking: each's type and size, how long, the circuits it carries and whether it is divided (round 186).
+        new ScheduleDefinition("Cable Tray Schedule", BuiltInCategory.CableTrays,
+                "Type Name", "Size", "Length", "Circuits Carried", "Divider", "Cost")
+            {
+                SortBy = "Type Name"
+            },
+
+        // The fittings where pipes and ducts meet - bends, tees, reducers - counted system by system, by what each is and its size (round 187).
+        new ScheduleDefinition("Pipe Fitting Schedule", BuiltInCategory.PipeFittings,
+                "System", "Fitting", "Size", CountField)
+            {
+                SortBy = "Fitting",
+                GroupBy = "System",
+                Itemize = false
+            },
+        new ScheduleDefinition("Duct Fitting Schedule", BuiltInCategory.DuctFittings,
+                "System", "Fitting", "Size", CountField)
+            {
+                SortBy = "Fitting",
+                GroupBy = "System",
+                Itemize = false
+            },
+
         // The circuits, board by board: each one's use, breaker, cable and how it is installed, how long, what it is
         // designed for and its cable carries, its voltage drop, and what is wanting.
         new ScheduleDefinition("Board Schedule", BuiltInCategory.ElectricalCircuits,

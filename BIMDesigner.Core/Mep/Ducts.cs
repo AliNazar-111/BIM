@@ -234,6 +234,7 @@ public sealed class Duct : Element
             yield return ParameterValue.BindValidated(DuctParameters.DamperRating, () => (double)DamperRating, v => { if (v is < 0 or > 240) return false; DamperRating = (int)Math.Round(v); return true; });
         yield return ParameterValue.BindValidated(Units.Imperial ? DuctParameters.InsulationInches : DuctParameters.Insulation, () => Insulation, v => { if (v is < 0 or > 300) return false; Insulation = v; return true; });
         yield return ParameterValue.ReadOnly(PipeParameters.Carries, () => DuctNetworks.Describe(document, this));
+        yield return ParameterValue.ReadOnly(FittingParameters.Fittings, () => ServiceFittings.Describe(document, this));
 
         foreach (var parameter in GetCommonParameters(document)) yield return parameter;
     }
@@ -247,15 +248,15 @@ public sealed class Duct : Element
     };
 }
 
-/// <summary>A duct in 3D: a round bar, or a box along it, as big as it is, in its system's colour.</summary>
+/// <summary>A duct in 3D: a round bar, or a box along it, as big as it is, in its system's colour - stopping where the fittings at its ends take it (round 187).</summary>
 public static class DuctModel
 {
-    public static Mesh3D? Mesh(BimDocument document, Duct duct)
+    public static Mesh3D? Mesh(BimDocument document, Duct duct, (double Start, double End)? trim = null)
     {
         if (duct.Length < 1) return null;
         var type = document.FindType<DuctType>(duct.TypeId);
         var size = duct.Size(document);
-        var (start, end) = duct.Ends(document);
+        var (start, end) = ServiceFittings.Trimmed(duct.Ends(document), trim ?? ServiceFittings.TrimOf(document, duct));
         var mesh = new Mesh3D(duct.Id, duct.LevelId, MeshKind.Duct, duct.Kind.Colour(),
             $"{(type is null ? "Duct" : DuctType.Title(type.Material))} {size.Name}");
         if (size.Shape == DuctShape.Round) mesh.AddTube(new[] { start, end }, Math.Max(size.Width, 20) / 2, 16);

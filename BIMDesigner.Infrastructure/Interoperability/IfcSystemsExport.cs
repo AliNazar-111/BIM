@@ -1,5 +1,7 @@
 using BIMDesigner.Core.Architecture;
 using BIMDesigner.Core.Mep;
+using BIMDesigner.Core.Parameters;
+using BIMDesigner.Core.Schedules;
 using Xbim.Ifc4.GeometricConstraintResource;
 using Xbim.Ifc4.GeometryResource;
 using Xbim.Ifc4.Interfaces;
@@ -50,13 +52,19 @@ public static partial class IfcExport
                 });
             }
 
+            // The fittings where pipes and ducts meet (round 187), worked out once: each run stops where one takes it, and has its port there.
+            var fittings = ServiceFittings.Of(_document);
+            var trims = ServiceFittings.Trims(fittings);
+            var runPorts = new Dictionary<(Guid Run, bool AtStart), IfcDistributionPort>();
+
             // The pipes: each a segment with a port at each end, joined port to port where they meet a fitting or each other.
             var segments = new Dictionary<Guid, IfcProduct>();
             foreach (var pipe in _document.All<Pipe>())
             {
-                if (ExportPipe(pipe) is not { } segment) continue;
+                var trim = trims.GetValueOrDefault(pipe.Id);
+                if (ExportPipe(pipe, trim) is not { } segment) continue;
                 segments[pipe.Id] = segment;
-                var (start, end) = pipe.Ends(_document);
+                var (start, end) = ServiceFittings.Trimmed(pipe.Ends(_document), trim);
                 var ends = new[] { (start, "Start", 0), (end, "End", 1) }.Select(entry =>
                 {
                     var port = New<IfcDistributionPort>(each =>
@@ -74,6 +82,7 @@ public static partial class IfcExport
                         });
                     });
                     placedPorts.Add((entry.Item1, port, pipe.Id));
+                    runPorts[(pipe.Id, entry.Item3 == 0)] = port;
                     return port;
                 }).ToList();
                 New<IfcRelNests>(relation =>
@@ -92,12 +101,18 @@ public static partial class IfcExport
 
             // The ducts likewise, each a segment with a port at each end - and a damper where one keeps a fire wall it passes through.
             var ducts = new HashSet<Guid>();
+            // The cable trays, ladders, baskets and trunking (round 186), each grouped below with the circuits it carries.
+            var carriers = new Dictionary<Guid, IfcProduct>();
+            foreach (var tray in _document.All<CableTray>())
+                if (ExportCableTray(tray) is { } carrier) carriers[tray.Id] = carrier;
+
             foreach (var duct in _document.All<Duct>())
             {
-                if (ExportDuct(duct) is not { } segment) continue;
+                var trim = trims.GetValueOrDefault(duct.Id);
+                if (ExportDuct(duct, trim) is not { } segment) continue;
                 segments[duct.Id] = segment;
                 ducts.Add(duct.Id);
-                var (start, end) = duct.Ends(_document);
+                var (start, end) = ServiceFittings.Trimmed(duct.Ends(_document), trim);
                 var ends = new[] { (start, "Start", 0), (end, "End", 1) }.Select(entry =>
                 {
                     var port = New<IfcDistributionPort>(each =>
@@ -115,6 +130,7 @@ public static partial class IfcExport
                         });
                     });
                     placedPorts.Add((entry.Item1, port, duct.Id));
+                    runPorts[(duct.Id, entry.Item3 == 0)] = port;
                     return port;
                 }).ToList();
                 New<IfcRelNests>(relation =>
@@ -134,73 +150,68 @@ public static partial class IfcExport
                 }
             }
 
-            // Each port is joined to one other at most, as IFC has it: where three or more pipe or duct
-            // ends meet - a tee, a cross - a junction fitting there with a port for each.
-            static double Apart(BIMDesigner.Core.Geometry.Point3D a, BIMDesigner.Core.Geometry.Point3D b) =>
-                Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow(a.Z - b.Z, 2));
+            // Each fitting a pipe or duct fitting with a port at each of its ends, each joined to the port of the run that ends there.
             var joined = new HashSet<IfcDistributionPort>(ReferenceEqualityComparer.Instance);
             var junctions = new Dictionary<Guid, List<IfcProduct>>();
-            var runEnds = placedPorts.Where(entry => segments.ContainsKey(entry.Owner)).ToList();
-            foreach (var (at, port, owner) in runEnds)
+            var coded = new List<(string Code, IfcProduct Product)>();
+            foreach (var fitting in fittings)
             {
-                if (joined.Contains(port)) continue;
-                var touch = ducts.Contains(owner) ? DuctNetworks.Touch : PipeNetworks.Touch;
-                var meeting = runEnds.Where(other => !joined.Contains(other.Port) && other.Port.SystemType == port.SystemType && Apart(other.At, at) <= touch).ToList();
-                if (meeting.Select(other => other.Owner).Distinct().Count() < 3) continue;
-
-                BIMDesigner.Core.Elements.Element run = (BIMDesigner.Core.Elements.Element?)_document.Find<Pipe>(owner) ?? _document.Find<Duct>(owner)!;
-                var storey = StoreyOf(run);
-                var elevation = _document.FindLevel(run.LevelId)?.Elevation ?? 0;
-                var salt = (byte)(port.Name == "Start" ? 0x60 : 0x61);
-                IfcFlowFitting junction = ducts.Contains(owner)
-                    ? New<Xbim.Ifc4.HvacDomain.IfcDuctFitting>(each => each.PredefinedType = IfcDuctFittingTypeEnum.JUNCTION)
-                    : New<Xbim.Ifc4.HvacDomain.IfcPipeFitting>(each => each.PredefinedType = IfcPipeFittingTypeEnum.JUNCTION);
-                junction.GlobalId = PartId(owner, salt, 0xF7).ToIfc();
-                junction.Name = meeting.Count == 3 ? "Tee" : "Cross";
-                junction.ObjectPlacement = New<IfcLocalPlacement>(placement =>
-                {
-                    placement.PlacementRelTo = storey?.ObjectPlacement;
-                    placement.RelativePlacement = New<IfcAxis2Placement3D>(axis => axis.Location = Point3D(at.X, at.Y, at.Z - elevation));
-                });
-                Contain(run, junction);
-
+                if (ExportFitting(fitting) is not { } product) continue;
+                var salt = (byte)(fitting.OwnerAtStart ? 0x60 : 0x61);
                 var nested = new List<IfcDistributionPort>();
-                for (var i = 0; i < meeting.Count; i++)
+                for (var i = 0; i < fitting.Legs.Count; i++)
                 {
-                    var end = meeting[i].Port;
+                    var leg = fitting.Legs[i];
+                    var at = leg.Port(fitting.At);
                     var own = New<IfcDistributionPort>(each =>
                     {
-                        each.GlobalId = PartId(owner, (byte)(salt + 0x10 + i), 0xF8).ToIfc();
+                        // Each end's ports in a range of their own: a run with a fitting at either end owns both (round 187: salt + 0x10 + i had the start's second port the end's first).
+                        each.GlobalId = PartId(fitting.Owner.Id, (byte)((fitting.OwnerAtStart ? 0x10 : 0x40) + i), 0xF8).ToIfc();
                         each.Name = $"Port {i + 1}";
                         each.FlowDirection = IfcFlowDirectionEnum.SOURCEANDSINK;
-                        each.PredefinedType = end.PredefinedType;
-                        each.SystemType = end.SystemType;
+                        each.PredefinedType = fitting.Ducted ? IfcDistributionPortTypeEnum.DUCT : IfcDistributionPortTypeEnum.PIPE;
+                        each.SystemType = SystemType(fitting.Carries);
                         each.ObjectPlacement = New<IfcLocalPlacement>(placement =>
                         {
-                            placement.PlacementRelTo = junction.ObjectPlacement;
-                            placement.RelativePlacement = New<IfcAxis2Placement3D>(axis => axis.Location = Point3D(0, 0, 0));
+                            placement.PlacementRelTo = product.ObjectPlacement;
+                            placement.RelativePlacement = New<IfcAxis2Placement3D>(axis =>
+                            {
+                                axis.Location = Point3D(at.X - fitting.At.X, at.Y - fitting.At.Y, at.Z - fitting.At.Z);
+                                axis.Axis = Direction(leg.Away.X, leg.Away.Y, leg.Away.Z);
+                                axis.RefDirection = Math.Abs(leg.Away.Z) > 0.9 ? Direction(1, 0, 0) : Direction(0, 0, 1);
+                            });
                         });
                     });
                     nested.Add(own);
-                    joined.Add(end);
-                    joined.Add(own);
-                    New<IfcRelConnectsPorts>(relation =>
+                    if (runPorts.TryGetValue((leg.Run.Id, leg.AtStart), out var end) && !joined.Contains(end))
                     {
-                        relation.RelatingPort = own;
-                        relation.RelatedPort = end;
-                    });
+                        joined.Add(end);
+                        joined.Add(own);
+                        New<IfcRelConnectsPorts>(relation =>
+                        {
+                            relation.RelatingPort = own;
+                            relation.RelatedPort = end;
+                        });
+                    }
                 }
 
                 New<IfcRelNests>(relation =>
                 {
-                    relation.GlobalId = PartId(owner, salt, 0xF9).ToIfc();
-                    relation.RelatingObject = junction;
+                    relation.GlobalId = PartId(fitting.Owner.Id, salt, 0xF9).ToIfc();
+                    relation.RelatingObject = product;
                     relation.RelatedObjects.AddRange(nested);
                 });
-                var system = (run as Pipe)?.SystemId ?? (run as Duct)?.SystemId;
-                if (system is { } id) (junctions.TryGetValue(id, out var list) ? list : junctions[id] = new List<IfcProduct>()).Add(junction);
+                if (fitting.SystemId is { } id) (junctions.TryGetValue(id, out var list) ? list : junctions[id] = new List<IfcProduct>()).Add(product);
+                if (LibraryClassification.FittingCode(_document.ElementTypes.FirstOrDefault(type => type.Id == fitting.Owner.TypeId)?.ClassificationCode) is { } code)
+                    coded.Add((code, product));
             }
 
+            Classify(coded);
+
+            // The rest joined where they meet: runs straight on from each other, and runs ending at a fitting's connector.
+            static double Apart(BIMDesigner.Core.Geometry.Point3D a, BIMDesigner.Core.Geometry.Point3D b) =>
+                Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow(a.Z - b.Z, 2));
+            var runEnds = placedPorts.Where(entry => segments.ContainsKey(entry.Owner)).ToList();
             foreach (var (at, port, owner) in runEnds)
                 foreach (var (otherAt, other, otherOwner) in placedPorts)
                 {
@@ -229,6 +240,7 @@ public static partial class IfcExport
                     .Select(member => _products.TryGetValue(member.Id, out var product) ? product : null).OfType<IfcProduct>()
                     .Concat(PipeNetworks.PipesOf(_document, system).Select(pipe => segments.GetValueOrDefault(pipe.Id)).OfType<IfcProduct>())
                     .Concat(DuctNetworks.DuctsOf(_document, system).Select(duct => segments.GetValueOrDefault(duct.Id)).OfType<IfcProduct>())
+                    .Concat(_document.All<CableTray>().Where(tray => tray.Circuits.Contains(system.Id)).Select(tray => carriers.GetValueOrDefault(tray.Id)).OfType<IfcProduct>())
                     .Concat(junctions.GetValueOrDefault(system.Id) ?? new List<IfcProduct>())
                     .Concat(valves.GetValueOrDefault(system.Id) ?? new List<IfcProduct>())
                     .ToList();
@@ -317,10 +329,10 @@ public static partial class IfcExport
                 });
         }
 
-        /// <summary>A pipe as an IfcPipeSegment on its storey: its round body, its size and material, and its length.</summary>
-        private IfcProduct? ExportPipe(Pipe pipe)
+        /// <summary>A pipe as an IfcPipeSegment on its storey: its round body - stopping at its fittings - its size and material, and its length.</summary>
+        private IfcProduct? ExportPipe(Pipe pipe, (double Start, double End) trim)
         {
-            if (PipeModel.Mesh(_document, pipe) is not { } mesh) return null;
+            if (PipeModel.Mesh(_document, pipe, trim) is not { } mesh) return null;
             var storey = StoreyOf(pipe);
             var elevation = _document.FindLevel(pipe.LevelId)?.Elevation ?? 0;
             var type = _document.FindType<PipeType>(pipe.TypeId);
@@ -349,10 +361,50 @@ public static partial class IfcExport
             return segment;
         }
 
-        /// <summary>A duct as an IfcDuctSegment on its storey: its body, its size and its length.</summary>
-        private IfcProduct? ExportDuct(Duct duct)
+        /// <summary>
+        /// A cable tray, ladder, basket or trunking as an IfcCableCarrierSegment of its kind on its storey (round 186): its body, its size and type mark in
+        /// Pset_CableCarrierSegmentTypeCommon, its base quantities with the rest.
+        /// </summary>
+        private IfcProduct? ExportCableTray(CableTray tray)
         {
-            if (DuctModel.Mesh(_document, duct) is not { } mesh) return null;
+            if (CableTrayModel.Mesh(_document, tray) is not { } mesh) return null;
+            var storey = StoreyOf(tray);
+            var elevation = _document.FindLevel(tray.LevelId)?.Elevation ?? 0;
+            var type = _document.FindType<CableTrayType>(tray.TypeId);
+            var size = tray.Size(_document);
+            var segment = New<Xbim.Ifc4.ElectricalDomain.IfcCableCarrierSegment>(each =>
+            {
+                each.GlobalId = tray.Id.ToIfc();
+                each.Name = $"{(type is null ? "Cable tray" : type.Name)} {size.Name}";
+                each.ObjectType = CableTrayType.Title(type?.Kind ?? CarrierKind.Perforated);
+                each.Tag = tray.Mark;
+                each.PredefinedType = (type?.Kind ?? CarrierKind.Perforated) switch
+                {
+                    CarrierKind.Ladder => IfcCableCarrierSegmentTypeEnum.CABLELADDERSEGMENT,
+                    CarrierKind.Trunking => IfcCableCarrierSegmentTypeEnum.CABLETRUNKINGSEGMENT,
+                    _ => IfcCableCarrierSegmentTypeEnum.CABLETRAYSEGMENT
+                };
+                each.ObjectPlacement = New<IfcLocalPlacement>(placement =>
+                {
+                    placement.PlacementRelTo = storey?.ObjectPlacement;
+                    placement.RelativePlacement = New<IfcAxis2Placement3D>(axis => axis.Location = Point3D(0, 0, 0));
+                });
+                each.Representation = TessellatedBody(new[] { mesh }, point => new BIMDesigner.Core.Geometry.Point3D(point.X, point.Y, point.Z - elevation));
+            });
+            Contain(tray, segment);
+            WriteSet(segment, "Pset_CableCarrierSegmentTypeCommon", new Dictionary<string, IfcValue?>
+            {
+                ["Reference"] = type is null || string.IsNullOrEmpty(type.TypeMark) ? null : new IfcIdentifier(type.TypeMark),
+                ["NominalWidth"] = new IfcPositiveLengthMeasure(size.Width),
+                ["NominalHeight"] = new IfcPositiveLengthMeasure(size.Height)
+            });
+            return segment;
+        }
+
+        /// <summary>A duct as an IfcDuctSegment on its storey: its body - stopping at its fittings - its size and its length.</summary>
+        private IfcProduct? ExportDuct(Duct duct, (double Start, double End) trim)
+        {
+            if (DuctModel.Mesh(_document, duct, trim) is not { } mesh) return null;
             var storey = StoreyOf(duct);
             var elevation = _document.FindLevel(duct.LevelId)?.Elevation ?? 0;
             var type = _document.FindType<DuctType>(duct.TypeId);
@@ -399,7 +451,7 @@ public static partial class IfcExport
                 var offset = duct.StartOffset + (duct.EndOffset - duct.StartOffset) * t;
                 (piece.Start, piece.End, piece.StartOffset, piece.EndOffset) = (at - direction * (thickness / 2), at + direction * (thickness / 2), offset, offset);
             }
-            if (DuctModel.Mesh(_document, piece) is not { } mesh) return;
+            if (DuctModel.Mesh(_document, piece, (0, 0)) is not { } mesh) return;
             var storey = StoreyOf(duct);
             var elevation = _document.FindLevel(duct.LevelId)?.Elevation ?? 0;
             var damper = New<Xbim.Ifc4.HvacDomain.IfcDamper>(each =>
@@ -415,6 +467,100 @@ public static partial class IfcExport
                 each.Representation = TessellatedBody(new[] { mesh }, point => new BIMDesigner.Core.Geometry.Point3D(point.X, point.Y, point.Z - elevation));
             });
             Contain(duct, damper);
+        }
+
+        /// <summary>
+        /// A fitting where pipes or ducts meet (round 187) as an IfcPipeFitting or IfcDuctFitting - a bend, a junction or a transition - placed at its centre on its
+        /// owner's storey: its body; a pipe bend's angle and radius (Pset_PipeFittingTypeBend), a pipe junction's kind, its branch's angle and a drain's sweep
+        /// (Pset_PipeFittingTypeJunction); a duct fitting's inside roughness (Pset_DuctFittingOccurrence); its base quantities.
+        /// </summary>
+        private IfcProduct? ExportFitting(ServiceFitting fitting)
+        {
+            if (ServiceFittings.Mesh(fitting) is not { } mesh) return null;
+            var storey = StoreyOf(fitting.Owner);
+            var elevation = _document.FindLevel(fitting.Owner.LevelId)?.Elevation ?? 0;
+            var at = fitting.At;
+            IfcFlowFitting product = fitting.Ducted
+                ? New<Xbim.Ifc4.HvacDomain.IfcDuctFitting>(each => each.PredefinedType = fitting.Kind switch
+                {
+                    FittingKind.Bend => IfcDuctFittingTypeEnum.BEND,
+                    FittingKind.Reducer or FittingKind.Transition => IfcDuctFittingTypeEnum.TRANSITION,
+                    _ => IfcDuctFittingTypeEnum.JUNCTION
+                })
+                : New<Xbim.Ifc4.HvacDomain.IfcPipeFitting>(each => each.PredefinedType = fitting.Kind switch
+                {
+                    FittingKind.Bend => IfcPipeFittingTypeEnum.BEND,
+                    FittingKind.Reducer or FittingKind.Transition => IfcPipeFittingTypeEnum.TRANSITION,
+                    _ => IfcPipeFittingTypeEnum.JUNCTION
+                });
+            product.GlobalId = fitting.Id.ToIfc();
+            product.Name = $"{fitting.Name} {fitting.SizeName}";
+            product.ObjectType = fitting.Carries.Title();
+            product.ObjectPlacement = New<IfcLocalPlacement>(placement =>
+            {
+                placement.PlacementRelTo = storey?.ObjectPlacement;
+                placement.RelativePlacement = New<IfcAxis2Placement3D>(axis => axis.Location = Point3D(at.X, at.Y, at.Z - elevation));
+            });
+            product.Representation = TessellatedBody(new[] { mesh }, point => new BIMDesigner.Core.Geometry.Point3D(point.X - at.X, point.Y - at.Y, point.Z - at.Z));
+            Contain(fitting.Owner, product);
+
+            if (!fitting.Ducted && fitting.Kind == FittingKind.Bend)
+                WriteSet(product, "Pset_PipeFittingTypeBend", new Dictionary<string, IfcValue?>
+                {
+                    ["BendAngle"] = new IfcPositivePlaneAngleMeasure(fitting.Angle * Math.PI / 180),
+                    ["BendRadius"] = fitting.Radius > 0 ? new IfcPositiveLengthMeasure(fitting.Radius) : null
+                });
+            else if (!fitting.Ducted && fitting.Kind is FittingKind.Tee or FittingKind.Cross or FittingKind.Junction)
+                WriteSet(product, "Pset_PipeFittingTypeJunction", new Dictionary<string, IfcValue?>
+                {
+                    ["JunctionType"] = new IfcLabel(fitting.Kind switch { FittingKind.Tee => "TEE", FittingKind.Cross => "CROSS", _ => "OTHER" }),
+                    ["JunctionLeftAngle"] = fitting.Angle > 0 ? new IfcPositivePlaneAngleMeasure(fitting.Angle * Math.PI / 180) : null,
+                    ["JunctionLeftRadius"] = fitting.Sweep > 0 ? new IfcPositiveLengthMeasure(fitting.Sweep) : null
+                });
+            else if (fitting.Ducted && _document.FindType<DuctType>(fitting.Owner.TypeId) is { } ductType)
+                WriteSet(product, "Pset_DuctFittingOccurrence", new Dictionary<string, IfcValue?>
+                {
+                    ["InteriorRoughnessCoefficient"] = new IfcPositiveLengthMeasure(DuctSizes.Roughness(ductType.Material))
+                });
+
+            WriteQuantities(product, BaseQuantities.Fitting(fitting));
+            return product;
+        }
+
+        /// <summary>Products classified by code (round 187: the fittings, after the rest were): each with the reference already made for its code, or one of its own.</summary>
+        private void Classify(IReadOnlyList<(string Code, IfcProduct Product)> coded)
+        {
+            if (coded.Count == 0) return;
+            var table = _document.Classification;
+            var relations = _model.Instances.OfType<IfcRelAssociatesClassification>().ToList();
+            Xbim.Ifc4.ExternalReferenceResource.IfcClassification? system = null;
+            foreach (var group in coded.GroupBy(entry => entry.Code.Trim(), StringComparer.OrdinalIgnoreCase))
+            {
+                var relation = relations.FirstOrDefault(each => each.RelatingClassification is Xbim.Ifc4.ExternalReferenceResource.IfcClassificationReference reference
+                    && string.Equals(reference.Identification?.ToString(), group.Key, StringComparison.OrdinalIgnoreCase));
+                if (relation is null)
+                {
+                    system ??= _model.Instances.OfType<Xbim.Ifc4.ExternalReferenceResource.IfcClassification>().FirstOrDefault()
+                        ?? New<Xbim.Ifc4.ExternalReferenceResource.IfcClassification>(c =>
+                        {
+                            c.Name = table.System;
+                            c.Source = table.System.StartsWith("Uniclass", StringComparison.OrdinalIgnoreCase) ? "NBS" : null;
+                            if (!string.IsNullOrWhiteSpace(table.Edition)) c.Edition = table.Edition;
+                        });
+                    var source = system;
+                    var made = New<Xbim.Ifc4.ExternalReferenceResource.IfcClassificationReference>(r =>
+                    {
+                        r.Identification = group.Key;
+                        r.Name = table.Find(group.Key)?.Title;
+                        r.ReferencedSource = source;
+                    });
+                    relation = New<IfcRelAssociatesClassification>(each => each.RelatingClassification = made);
+                    relations.Add(relation);
+                }
+
+                foreach (var (_, product) in group)
+                    if (!relation.RelatedObjects.Contains(product)) relation.RelatedObjects.Add(product);
+            }
         }
 
         /// <summary>A valve on a pipe as an IfcValve: its barrel on the pipe, what it does as IFC's predefined types name it.</summary>

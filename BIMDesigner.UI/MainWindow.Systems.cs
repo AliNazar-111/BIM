@@ -237,6 +237,34 @@ public partial class MainWindow
         ShowDuctOptions();
     }
 
+    private const string TraySizeUsual = "300 wide, or nearest";
+
+    private void ShowCableTrayOptions()
+    {
+        _loadingOptions = true;
+        var types = _document.TypesOf<CableTrayType>().Where(each => ProjectTemplates.Fits(_document, each)).ToList();
+        CableTrayTypePicker.ItemsSource = types;
+        var type = types.FirstOrDefault(each => each.Id == Plan.ActiveCableTrayTypeId) ?? types.FirstOrDefault();
+        CableTrayTypePicker.SelectedItem = type;
+        Plan.ActiveCableTrayTypeId = type?.Id ?? Guid.Empty;
+        CableTraySizePicker.ItemsSource = new[] { TraySizeUsual }.Concat(type is null ? Array.Empty<string>() : CableTraySizes.Of(type).Select(size => size.Name)).ToList();
+        CableTraySizePicker.SelectedItem = Plan.NewCableTrayWidth > 0 && type is not null ? CableTraySizes.Nearest(type, Plan.NewCableTrayWidth, Plan.NewCableTrayHeight).Name : TraySizeUsual;
+        CableTrayOffsetBox.Text = Core.Units.FormatLength(Plan.NewCableTrayOffset);
+        _loadingOptions = false;
+    }
+
+    private void OnCableTrayOptionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingOptions || Plan is null) return;
+        if (CableTrayTypePicker.SelectedItem is CableTrayType type) Plan.ActiveCableTrayTypeId = type.Id;
+        var current = _document.FindType<CableTrayType>(Plan.ActiveCableTrayTypeId);
+        var size = current is null ? null : CableTraySizes.Of(current).FirstOrDefault(each => each.Name == CableTraySizePicker.SelectedItem as string);
+        (Plan.NewCableTrayWidth, Plan.NewCableTrayHeight) = size is null ? (0, 0) : (size.Width, size.Height);
+        if (ParameterFormatter.TryParse(ParameterDataType.Length, CableTrayOffsetBox.Text, out var value) && value is double offset && Math.Abs(offset) <= 20000)
+            Plan.NewCableTrayOffset = offset;
+        ShowCableTrayOptions();
+    }
+
     /// <summary>Size Ducts: every duct - of the systems selected, or all of them - sized to the system's static pressure limit, as one step.</summary>
     private void OnSizeDucts(object sender, RoutedEventArgs e)
     {

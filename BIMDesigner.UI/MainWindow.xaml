@@ -752,6 +752,9 @@
                                     <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.SizeCircuits}"
                                             Content="Size Circuits" Click="OnSizeCircuits"
                                             ToolTip="Give the circuits selected, or every circuit, the breaker their use usually has and the smallest cable that carries it as installed, keeping the voltage drop and earth loop within the rules"/>
+                                    <RadioButton x:Name="CableTrayTool" Style="{StaticResource RibbonSmallTool}" Tag="{StaticResource Icon.CableTray}"
+                                                 Content="Cable Tray" Checked="OnToolChanged"
+                                                 ToolTip="Cable Tray: click where a cable tray, ladder, basket or trunking starts - or another tray's end - then each point it runs to, its underside at the height on the option bar. In Properties the circuits it carries and whether a divider runs along it: a fire alarm's cables kept from power circuits' (BS 5839-1, BS 7671 528.1; NEC 760.136)"/>
                                     <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.LightData}"
                                             Content="Light Data" Click="OnPhotometricFile"
                                             ToolTip="Select a light, then load its maker's photometric file - IES LM-63 or EULUMDAT - into its type: its lumens and watts, and its light in each direction for the room's light point by point"/>
@@ -1317,6 +1320,8 @@
                                     <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.Clash}"
                                             Content="Run All Tests" Click="OnRunClashTests"
                                             ToolTip="Run every clash test now: what is found again keeps its status, what is gone is resolved"/>
+                                    <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.Schedule}" Content="Readiness" Click="OnReadiness"
+                                            ToolTip="Model Readiness: how ready the model's data is to be handed on - priced, sent as IFC or COBie, built from - in five domains: where it is on the earth, the structure's joints and bars, the enclosure's fire ratings, the services' systems, and its classification, materials, rooms and marks. Pick a check to go to what it found missing"/>
                                 </StackPanel>
                             </StackPanel>
                         </HeaderedContentControl>
@@ -2219,6 +2224,19 @@
                     <TextBlock Text="Carries" VerticalAlignment="Center" Margin="12,0,6,0"/>
                     <ComboBox x:Name="DuctKindPicker" Style="{StaticResource OptionCombo}" MinWidth="110" SelectionChanged="OnDuctOptionChanged"
                               ToolTip="What a run started away from any spigot or duct carries; one started at a spigot or a duct carries what it does"/>
+                </StackPanel>
+
+                <StackPanel x:Name="CableTrayOptions" Orientation="Horizontal" Visibility="Collapsed">
+                    <TextBlock Text="Cable tray" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="CableTrayTypePicker" Style="{StaticResource OptionCombo}" MinWidth="200"
+                              DisplayMemberPath="Name" SelectionChanged="OnCableTrayOptionChanged"
+                              ToolTip="What carries the cables: a perforated tray, a ladder, a wire basket or trunking, in galvanised steel, aluminium or PVC"/>
+                    <TextBlock Text="Size" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                    <ComboBox x:Name="CableTraySizePicker" Style="{StaticResource OptionCombo}" MinWidth="110" SelectionChanged="OnCableTrayOptionChanged"
+                              ToolTip="Its width and depth, as its type comes"/>
+                    <TextBlock Text="Offset" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                    <TextBox x:Name="CableTrayOffsetBox" MinWidth="60" VerticalAlignment="Center" LostFocus="OnCableTrayOptionChanged"
+                             ToolTip="How high above this level its underside runs"/>
                 </StackPanel>
 
                 <StackPanel x:Name="BeamOptions" Orientation="Horizontal" Visibility="Collapsed">

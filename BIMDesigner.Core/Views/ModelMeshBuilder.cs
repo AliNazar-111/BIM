@@ -139,10 +139,13 @@ public static class ModelMeshBuilder
         // Joist layouts: their joists and trimmers.
         Each(document.All<BeamSystem>(), system => meshes.AddRange(BeamSystems.Meshes(document, system)));
 
-        // The services' pipes, each in its system's colour.
+        // The services' pipes, each in its system's colour, stopping where the fittings joining them take them (round 187).
+        IReadOnlyList<Mep.ServiceFitting>? fittings = null;
+        IReadOnlyDictionary<Guid, (double Start, double End)>? trims = null;
+        (double Start, double End) TrimOf(Element run) => (trims ??= Mep.ServiceFittings.Trims(fittings ??= Mep.ServiceFittings.Of(document))).GetValueOrDefault(run.Id);
         Each(document.All<Mep.Pipe>(), pipe =>
         {
-            if (Mep.PipeModel.Mesh(document, pipe) is { } pipeMesh) meshes.Add(pipeMesh);
+            if (Mep.PipeModel.Mesh(document, pipe, TrimOf(pipe)) is { } pipeMesh) meshes.Add(pipeMesh);
         });
         Each(document.All<Mep.PipeValve>(), valve =>
         {
@@ -150,7 +153,18 @@ public static class ModelMeshBuilder
         });
         Each(document.All<Mep.Duct>(), duct =>
         {
-            if (Mep.DuctModel.Mesh(document, duct) is { } ductMesh) meshes.Add(ductMesh);
+            if (Mep.DuctModel.Mesh(document, duct, TrimOf(duct)) is { } ductMesh) meshes.Add(ductMesh);
+        });
+
+        // The fittings - bends, tees, reducers - where the run each is reckoned with is shown.
+        if (fittings is not null)
+            Each(fittings.Where(fitting => shows(fitting.Owner)), fitting =>
+            {
+                if (Mep.ServiceFittings.Mesh(fitting) is { } fittingMesh) meshes.Add(fittingMesh);
+            });
+        Each(document.All<Mep.CableTray>(), tray =>
+        {
+            if (Mep.CableTrayModel.Mesh(document, tray) is { } trayMesh) meshes.Add(trayMesh);
         });
 
         // Masses, see-through: the shape of the building before it is one.

@@ -840,8 +840,9 @@ public sealed class BimDocument
         foreach (var finish in FinishMaterials()) document.AddMaterial(finish);
 
         // A garden's or a cut's: concrete cast with its base, checked for standing on the Foundations tab and in Warnings.
+        // Its rating by BS EN 1992-1-2 Table 5.4: 250 thick, its bars taken 35 in - 25 cover and a 20 bar - loaded to 0.7 and exposed on one side, 120 minutes (round 183).
         var retaining = new WallType("Retaining - Concrete 250mm", CompoundStructure.Single(concrete.Id, 250))
-        {
+        { FireRating = FireRatings.Minutes(FireRatings.ConcreteWall(250, 35, heavilyLoaded: true, bothSides: false)),
             Function = WallFunction.Retaining,
             TypeMark = "RW1",
             AssemblyCode = "B2010",
@@ -937,7 +938,7 @@ public sealed class BimDocument
         // A twin slider: one leaf fixed, the other running across it. Used exactly where
         // there is no spare wall for a panel to park on.
         var twinSlider = new DoorType("Sliding Twin - 1800 x 2100", 1800, 2100)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "D3",
             AssemblyCode = "C1020",
             Operation = DoorOperation.Sliding,
@@ -950,7 +951,7 @@ public sealed class BimDocument
         };
 
         var singleSlider = new DoorType("Sliding - 900 x 2100", 900, 2100)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "D4",
             AssemblyCode = "C1020",
             Operation = DoorOperation.Sliding,
@@ -966,7 +967,7 @@ public sealed class BimDocument
         // a single glazed door with glazing bars, a louvred bi-fold closet door, and a panelled
         // front door under an arched sunburst light.
         var frenchDoor = new DoorType("French Double - 1500 x 2100", 1500, 2100)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "D5",
             AssemblyCode = "C1020",
             Operation = DoorOperation.DoubleSwing,
@@ -980,7 +981,7 @@ public sealed class BimDocument
         };
 
         var glazedDoor = new DoorType("Single Glazed - 800 x 2100", 800, 2100)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "D6",
             AssemblyCode = "C1020",
             Operation = DoorOperation.Swing,
@@ -992,7 +993,7 @@ public sealed class BimDocument
         };
 
         var bifold = new DoorType("Bi-fold Louvred - 1600 x 2100", 1600, 2100)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "D7",
             AssemblyCode = "C1020",
             Operation = DoorOperation.Folding,
@@ -1022,7 +1023,7 @@ public sealed class BimDocument
         // library has them. One clear pane in a slim anodised frame, no architrave - the
         // mullions round the panel are the frame - and full storey height.
         var curtainSingle = new DoorType("Curtain Wall Sgl Glass - 1000 x 2200", 1000, 2200)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "CD1",
             AssemblyCode = "C1020",
             Operation = DoorOperation.Swing,
@@ -1037,7 +1038,7 @@ public sealed class BimDocument
         };
 
         var curtainDouble = new DoorType("Curtain Wall Dbl Glass - 1800 x 2200", 1800, 2200)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "CD2",
             AssemblyCode = "C1020",
             Operation = DoorOperation.DoubleSwing,
@@ -1054,7 +1055,7 @@ public sealed class BimDocument
 
         // The sliding entrance of a shop or a lobby: two leaves running apart on one track.
         var curtainSlider = new DoorType("Curtain Wall Sliding Glass - 1800 x 2200", 1800, 2200)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "CD3",
             AssemblyCode = "C1020",
             Operation = DoorOperation.Sliding,
@@ -1075,7 +1076,7 @@ public sealed class BimDocument
         // (M4(3) 3.24); a sectional garage door; and the US's 36 x 80 in exterior door, 32 in clear
         // by 78 in, its egress door (IRC R311.2).
         var frontDoor = new DoorType("Front Door - 1000 x 2100", 1000, 2100)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "D9", AssemblyCode = "C1020", Operation = DoorOperation.Swing, LeafDesign = DoorLeafDesign.HalfGlazed,
             PanelMaterial = "Composite", FrameMaterial = "Composite", Function = DoorFunction.Exterior, HeatTransferCoefficient = 1.4,
             Cost = 1100m, Description = "850 clear and more, for Approved Document M's principal entrance"
@@ -1103,14 +1104,14 @@ public sealed class BimDocument
         // bars to BS EN 1125, for a crowd or the public; an automatic sliding entrance, its leaves parting and failing safe open; an FD30S with a
         // vision panel, to divide a corridor. A lift's landing doors are power-operated too.
         var panicDoor = new DoorType("Fire Exit Double - Panic Bars 1800 x 2100", 1800, 2100)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "D19", AssemblyCode = "C1020", Operation = DoorOperation.DoubleSwing, LeafCount = 2, LeafDesign = DoorLeafDesign.Flush,
             PanelMaterial = "Steel", FrameMaterial = "Steel", Function = DoorFunction.Exterior, HeatTransferCoefficient = 1.6, SelfClosing = true,
             Fastening = DoorFastening.PanicBar, HardwareSet = "Push bars to BS EN 1125, overhead closers", Cost = 1900m,
             Description = "A pair of fire exit doors with panic bars to BS EN 1125: Approved Document B Volume 2 5.9"
         };
         var autoEntrance = new DoorType("Automatic Sliding Entrance - 2000 x 2200", 2000, 2200)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "D20", AssemblyCode = "C1020", Operation = DoorOperation.Sliding, LeafCount = 2, LeafDesign = DoorLeafDesign.FullGlass,
             PanelMaterial = "Glass, Toughened", FrameMaterial = "Aluminium", Function = DoorFunction.Exterior, HeatTransferCoefficient = 1.6,
             Automatic = true, Fastening = DoorFastening.None, Cost = 7800m,
@@ -1134,12 +1135,12 @@ public sealed class BimDocument
             Description = "A fire door E 60 Sa, into a firefighting lobby from the accommodation: Approved Document B Volume 2 Diagram 17.1"
         };
         var garageDoor = new DoorType("Garage Door - Sectional 2400 x 2100", 2400, 2100)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "D12", AssemblyCode = "C1020", Operation = DoorOperation.Overhead, LeafDesign = DoorLeafDesign.Flush,
             PanelMaterial = "Steel, Insulated", FrameMaterial = "Steel", Function = DoorFunction.Exterior, Thickness = 60, Cost = 1600m
         };
         var usExterior = new DoorType("Exterior Door - 36 x 80 in", 965, 2083)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "D13", AssemblyCode = "C1020", Operation = DoorOperation.Swing, LeafDesign = DoorLeafDesign.HalfGlazed,
             PanelMaterial = "Fiberglass", FrameMaterial = "Timber", Function = DoorFunction.Exterior, HeatTransferCoefficient = 1.7,
             Cost = 900m, Description = "32 in clear by 78 in: the IRC's egress door"
@@ -1147,12 +1148,12 @@ public sealed class BimDocument
 
         // The US's inside doors, in its stock sizes: a 30 in for a bathroom or closet, a 32 in for a bedroom.
         var usInterior30 = new DoorType("Interior Door - 30 x 80 in", 762, 2032)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "D14", AssemblyCode = "C1020", Operation = DoorOperation.Swing, LeafCount = 1, LeafDesign = DoorLeafDesign.Panelled,
             PanelMaterial = "Timber, Painted", FrameMaterial = "Timber", Cost = 240m
         };
         var usInterior32 = new DoorType("Interior Door - 32 x 80 in", 813, 2032)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "D15", AssemblyCode = "C1020", Operation = DoorOperation.Swing, LeafCount = 1, LeafDesign = DoorLeafDesign.Panelled,
             PanelMaterial = "Timber, Painted", FrameMaterial = "Timber", Cost = 260m
         };
@@ -1170,7 +1171,7 @@ public sealed class BimDocument
             door.SafetyGlazing = Doors.Glazed(door);
 
         var casement = new WindowType("Casement - 1200 x 1200", 1200, 1200)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W1",
             AssemblyCode = "B2020",
             Operation = WindowOperation.Casement,
@@ -1182,7 +1183,7 @@ public sealed class BimDocument
         };
 
         var picture = new WindowType("Fixed - 2400 x 1500", 2400, 1500)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W2",
             AssemblyCode = "B2020",
             Operation = WindowOperation.Fixed,
@@ -1197,7 +1198,7 @@ public sealed class BimDocument
         // The rest of the window library: one of each way a window opens, and the divided
         // lights that tell a Georgian sash from a sheet of glass.
         var casementDouble = new WindowType("Casement Double - 1800 x 1350", 1800, 1350)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W3",
             AssemblyCode = "B2020",
             Operation = WindowOperation.Casement,
@@ -1208,7 +1209,7 @@ public sealed class BimDocument
         };
 
         var georgian = new WindowType("Casement Georgian - 900 x 1500", 900, 1500)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W4",
             AssemblyCode = "B2020",
             Operation = WindowOperation.Casement,
@@ -1221,7 +1222,7 @@ public sealed class BimDocument
         };
 
         var awning = new WindowType("Awning - 1200 x 600", 1200, 600)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W5",
             AssemblyCode = "B2020",
             Operation = WindowOperation.Awning,
@@ -1232,7 +1233,7 @@ public sealed class BimDocument
         };
 
         var hopper = new WindowType("Hopper - 900 x 600", 900, 600)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W6",
             AssemblyCode = "B2020",
             Operation = WindowOperation.Hopper,
@@ -1243,7 +1244,7 @@ public sealed class BimDocument
         };
 
         var slidingWindow = new WindowType("Sliding - 1800 x 1200", 1800, 1200)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W7",
             AssemblyCode = "B2020",
             Operation = WindowOperation.Sliding,
@@ -1254,7 +1255,7 @@ public sealed class BimDocument
         };
 
         var tiltAndTurn = new WindowType("Tilt and Turn - 1000 x 1400", 1000, 1400)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W8",
             AssemblyCode = "B2020",
             Operation = WindowOperation.TiltAndTurn,
@@ -1265,7 +1266,7 @@ public sealed class BimDocument
         };
 
         var doubleHung = new WindowType("Double Hung - 900 x 1500", 900, 1500)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W9",
             AssemblyCode = "B2020",
             Operation = WindowOperation.DoubleHung,
@@ -1278,7 +1279,7 @@ public sealed class BimDocument
         };
 
         var louvred = new WindowType("Louvred - 600 x 1200", 600, 1200)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W10",
             AssemblyCode = "B2020",
             Operation = WindowOperation.Louvred,
@@ -1291,7 +1292,7 @@ public sealed class BimDocument
         };
 
         var bay = new WindowType("Bay - 2400 x 1500", 2400, 1500)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W11",
             AssemblyCode = "B2020",
             Operation = WindowOperation.Bay,
@@ -1304,7 +1305,7 @@ public sealed class BimDocument
         };
 
         var rooflight = new WindowType("Fixed Light - 600 x 600", 600, 600)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W12",
             AssemblyCode = "B2020",
             Operation = WindowOperation.Fixed,
@@ -1318,7 +1319,7 @@ public sealed class BimDocument
         // outer lights side-hung, a pair with top-hung fanlights over, a fixed light with a fanlight
         // to open for air, and two double-hung windows mulled side by side as the US has them.
         var threeLight = new WindowType("Casement 3-Light - 1770 x 1200", 1770, 1200)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W13",
             AssemblyCode = "B2020",
             Operation = WindowOperation.Casement,
@@ -1330,7 +1331,7 @@ public sealed class BimDocument
             Cost = 690m
         };
         var fanlights = new WindowType("Casement 2-Light, Top-Hung Fanlights - 1200 x 1350", 1200, 1350)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W14",
             AssemblyCode = "B2020",
             Operation = WindowOperation.Casement,
@@ -1344,7 +1345,7 @@ public sealed class BimDocument
             Cost = 640m
         };
         var fixedFanlight = new WindowType("Fixed with Top-Hung Fanlight - 900 x 1500", 900, 1500)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W15",
             AssemblyCode = "B2020",
             Operation = WindowOperation.Fixed,
@@ -1357,25 +1358,25 @@ public sealed class BimDocument
         };
         // The US's stock windows in inches: a vinyl double hung, and a casement for a kitchen or a bathroom.
         var usDoubleHung = new WindowType("Double Hung - 36 x 60 in", 914, 1524)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W17", AssemblyCode = "B2020", Operation = WindowOperation.DoubleHung, GlazingRows = 2, GlazingColumns = 1,
             GlazingType = "Double glazed, low-E", FrameMaterial = "Vinyl", HeatTransferCoefficient = 1.6, Cost = 520m
         };
         // An egress casement (round 143): 30 x 48 in, its sash clear 25 x 43 in, 7.4 sq ft - an emergency escape and rescue opening by IRC
         // R310.2.1, for a bedroom or a basement.
         var usEgressCasement = new WindowType("Casement - 30 x 48 in, Egress", 762, 1219)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W20", AssemblyCode = "B2020", Operation = WindowOperation.Casement,
             GlazingType = "Double glazed, low-E", FrameMaterial = "Vinyl", HeatTransferCoefficient = 1.6, Cost = 520m
         };
         var usCasement = new WindowType("Casement - 24 x 48 in", 610, 1219)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W18", AssemblyCode = "B2020", Operation = WindowOperation.Casement,
             GlazingType = "Double glazed, low-E", FrameMaterial = "Vinyl", HeatTransferCoefficient = 1.6, Cost = 430m
         };
 
         var twinDoubleHung = new WindowType("Double Hung Twin - 60 x 60 in", 1524, 1524)
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "W16",
             AssemblyCode = "B2020",
             Operation = WindowOperation.DoubleHung,
@@ -1583,7 +1584,7 @@ public sealed class BimDocument
         document.AddMaterial(glazingUnit);
         var slopedGlazing = new RoofType("Sloped Glazing - Aluminium Bars, Double Glazed 28mm", new CompoundStructure(
             new MaterialLayer(LayerFunction.Finish1, glazingUnit.Id, 28)))
-        {
+        { FireRating = FireRatings.NotRated,
             SlopedGlazing = true, UpBarSpacing = 1000, CrossBarSpacing = 2000, GlazingBarWidth = 60, GlazingBarDepth = 150,
             GlazingBarMaterialId = aluminium.Id, SolarHeatGainCoefficient = 0.45,
             TypeMark = "R6", AssemblyCode = "B3020", Function = SlabFunction.Architectural, HeatTransferCoefficient = 1.8,
@@ -1853,7 +1854,7 @@ public sealed class BimDocument
         };
 
         var storefront = new CurtainWallType("Curtain Wall - Storefront 1500")
-        {
+        { FireRating = FireRatings.NotRated,
             AutomaticallyEmbed = true,
             TypeMark = "CW1",
             AssemblyCode = "B2020",
@@ -1863,7 +1864,7 @@ public sealed class BimDocument
             Cost = 420m
         };
         var plainGlass = new CurtainWallType("Curtain Wall - Glazed")
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "CW2",
             AssemblyCode = "B2020",
             VerticalLayout = CurtainGridLayout.None,
@@ -1900,7 +1901,7 @@ public sealed class BimDocument
 
         // A stick system: capped mullions and transoms between panels, plain boxes round its edges.
         var stickSystem = new CurtainWallType("Curtain Wall - Stick System 1500, Capped")
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "CW3",
             AssemblyCode = "B2020",
             HorizontalSpacing = 1350,
@@ -3179,6 +3180,8 @@ public sealed class BimDocument
                 { TypeMark = "G1", Cost = 0m }
         };
 
+        // What each is made of, as such things commonly are, for the specifier to change (round 184).
+        foreach (var component in components) component.MadeOf = ComponentMaterials.Typical(component.Form, component.Access)?.Name ?? string.Empty;
         foreach (var component in components) document.AddType(component);
         foreach (var chimney in ChimneyType.Library()) document.AddType(chimney);
         foreach (var stair in StairType.Library()) document.AddType(stair);
@@ -3187,6 +3190,7 @@ public sealed class BimDocument
         foreach (var beam in BeamType.Library()) document.AddType(beam);
         foreach (var pipe in Mep.PipeType.Library()) document.AddType(pipe);
         foreach (var duct in Mep.DuctType.Library()) document.AddType(duct);
+        foreach (var tray in Mep.CableTrayType.Library()) document.AddType(tray);
 
         // Log walls, as Archicad builds them: round logs, D-logs flat inside, squared logs.
         // A stud partition with mineral wool in it, for round a bedroom or a bathroom - Rw 43, past
@@ -3236,7 +3240,7 @@ public sealed class BimDocument
         // A soffit of any shape - a porch's, a carport's - sketched as a ceiling of soffit board.
         var soffitCeiling = new CeilingType("Ceiling - Soffit Board, uPVC 10mm", new CompoundStructure(
             new MaterialLayer(LayerFunction.Finish1, pvcWhite.Id, 10)))
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "C3", AssemblyCode = "B2010", Function = SlabFunction.Architectural, Cost = 28m,
             CoarseScaleFillColour = ColourRgb.FromHex("F2F2EE")
         };
@@ -3284,7 +3288,7 @@ public sealed class BimDocument
         };
         var acousticCeiling = new CeilingType("Ceiling - Acoustic Mineral Fibre Tile 15mm", new CompoundStructure(
             new MaterialLayer(LayerFunction.Finish2, ceilingTile.Id, 15)))
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "C4", AssemblyCode = "C3030", Function = SlabFunction.Architectural, Cost = 38m, Description = "Class C absorber by BS EN ISO 11654, for the common parts of a block of flats",
             CoarseScaleFillColour = ColourRgb.FromHex("F0EEE8")
         };
@@ -3432,14 +3436,14 @@ public sealed class BimDocument
             new MaterialLayer(LayerFunction.Finish1, shingles.Id, 6),
             new MaterialLayer(LayerFunction.Substrate, plywood.Id, 15),
             new MaterialLayer(LayerFunction.Structure, softwood.Id, 184)))
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "UR1", AssemblyCode = "B1020", Function = SlabFunction.Structural, Cost = 95m, CoarseScaleFillColour = ColourRgb.FromHex("5A5A60")
         };
         var metalRoof = new RoofType("Roof - Standing Seam Steel on Plywood, 2x8 Rafters", new CompoundStructure(
             new MaterialLayer(LayerFunction.Finish1, standingSeam.Id, 0.6),
             new MaterialLayer(LayerFunction.Substrate, plywood.Id, 15),
             new MaterialLayer(LayerFunction.Structure, softwood.Id, 184)))
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "UR3", AssemblyCode = "B1020", Function = SlabFunction.Structural, Cost = 150m, CoarseScaleFillColour = ColourRgb.FromHex("2E3134"),
             Description = "IRC R905.10: standing-seam steel panels on solid sheathing, pitched 1/4 in 12 at the least (R905.10.2)"
         };
@@ -3447,7 +3451,7 @@ public sealed class BimDocument
             new MaterialLayer(LayerFunction.Finish1, shingles.Id, 6),
             new MaterialLayer(LayerFunction.Substrate, frtPlywood.Id, 15),
             new MaterialLayer(LayerFunction.Structure, softwood.Id, 184)))
-        {
+        { FireRating = FireRatings.NotRated,
             TypeMark = "UR2", AssemblyCode = "B1020", Function = SlabFunction.Structural, Cost = 110m, CoarseScaleFillColour = ColourRgb.FromHex("5A5A60"),
             Description = "IRC R302.2.4: a Class A covering on a fire-retardant-treated deck, as asked 4 ft either side of a townhouse's common wall without a parapet"
         };
@@ -3478,7 +3482,7 @@ public sealed class BimDocument
                 new MaterialLayer(LayerFunction.Structure, mineralWool.Id, 140),
                 new MaterialLayer(LayerFunction.Finish2, plasterboard.Id, 12.7)))
             {
-                Function = WallFunction.Exterior, TypeMark = mark, AssemblyCode = "B2010", AcousticRating = 40, Cost = cost, HeatTransferCoefficient = 0.25,
+                Function = WallFunction.Exterior, TypeMark = mark, AssemblyCode = "B2010", AcousticRating = 40, Cost = cost, HeatTransferCoefficient = 0.25, FireRating = FireRatings.NotRated,
                 CoarseScaleFillColour = ColourRgb.FromHex(colour), WrapAtEnds = WallWrapping.Exterior, Description = description
             };
         var battenWall = UsFrame("Wood Frame 2x6 - Board and Batten", boardAndBatten, 25, "EW4", 135m, "E9E6DC",
@@ -3581,11 +3585,11 @@ public sealed class BimDocument
             { Shape = SlabEdgeShape.Upstand, Width = 150, Depth = 150, MaterialId = concrete.Id, TypeMark = "SE3", Cost = 40m };
 
         var logRound = new WallType("Log Wall - Round 220", new CompoundStructure(new MaterialLayer(LayerFunction.Structure, softwood.Id, 220)))
-            { Function = WallFunction.Exterior, Log = new LogWall(LogShape.Round, 190, 300), WrapAtEnds = WallWrapping.None, TypeMark = "L1", Cost = 210m };
+            { FireRating = FireRatings.NotRated, Function = WallFunction.Exterior, Log = new LogWall(LogShape.Round, 190, 300), WrapAtEnds = WallWrapping.None, TypeMark = "L1", Cost = 210m };
         var logD = new WallType("Log Wall - D-Log 200", new CompoundStructure(new MaterialLayer(LayerFunction.Structure, softwood.Id, 200)))
-            { Function = WallFunction.Exterior, Log = new LogWall(LogShape.DLog, 180, 250), WrapAtEnds = WallWrapping.None, TypeMark = "L2", Cost = 180m };
+            { FireRating = FireRatings.NotRated, Function = WallFunction.Exterior, Log = new LogWall(LogShape.DLog, 180, 250), WrapAtEnds = WallWrapping.None, TypeMark = "L2", Cost = 180m };
         var logSquare = new WallType("Log Wall - Square 180", new CompoundStructure(new MaterialLayer(LayerFunction.Structure, softwood.Id, 180)))
-            { Function = WallFunction.Exterior, Log = new LogWall(LogShape.Square, 180, 200), WrapAtEnds = WallWrapping.None, TypeMark = "L3", Cost = 160m };
+            { FireRating = FireRatings.NotRated, Function = WallFunction.Exterior, Log = new LogWall(LogShape.Square, 180, 200), WrapAtEnds = WallWrapping.None, TypeMark = "L3", Cost = 160m };
 
         foreach (var type in new ElementType[]
                  {

@@ -645,6 +645,11 @@
         <GeometryDrawing Brush="{StaticResource Ink.Paper}" Pen="{StaticResource Stroke.Blue}" Geometry="M3,19 L19,19 L19,7 L29,7 L29,13 L25,13 L25,25 L3,25 Z"/>
     </DrawingGroup></DrawingImage.Drawing></DrawingImage>
 
+    <DrawingImage x:Key="Icon.CableTray"><DrawingImage.Drawing><DrawingGroup>
+        <GeometryDrawing Brush="Transparent" Geometry="{StaticResource Frame}"/>
+        <GeometryDrawing Pen="{StaticResource Stroke}" Geometry="M4,10 L28,10 M4,22 L28,22 M8,10 L8,22 M14,10 L14,22 M20,10 L20,22 M26,10 L26,22"/>
+    </DrawingGroup></DrawingImage.Drawing></DrawingImage>
+
     <DrawingImage x:Key="Icon.SizeDucts"><DrawingImage.Drawing><DrawingGroup>
         <GeometryDrawing Brush="Transparent" Geometry="{StaticResource Frame}"/>
         <GeometryDrawing Brush="{StaticResource Ink.Paper}" Pen="{StaticResource Stroke.Blue}" Geometry="M3,7 L21,7 L21,13 L3,13 Z M3,18 L15,18 L15,22 L3,22 Z"/>

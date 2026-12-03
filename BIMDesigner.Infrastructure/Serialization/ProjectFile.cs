@@ -316,7 +316,7 @@ public static partial class ProjectFile
         foreach (var type in document.TypesOf<StairType>())
             dto.StairTypes.Add(new StairTypeDto
             {
-                Id = type.Id, Name = type.Name, TypeMark = type.TypeMark, Construction = type.Construction.ToString(),
+                Id = type.Id, Name = type.Name, TypeMark = type.TypeMark, FireRating = type.FireRating.Length == 0 ? null : type.FireRating, Construction = type.Construction.ToString(),
                 MaxRiser = type.MaxRiser, Going = type.Going, Nosing = type.Nosing, TreadThickness = type.TreadThickness,
                 OpenRisers = type.OpenRisers, RiserBars = type.RiserBars, Support = type.Support.ToString(), Balustrade = type.Balustrade.ToString(),
                 HandrailProfile = type.HandrailProfile.ToString(), HandrailWidth = type.HandrailWidth, HandrailDepth = type.HandrailDepth,
@@ -343,7 +343,7 @@ public static partial class ProjectFile
         foreach (var type in document.TypesOf<RampType>())
             dto.RampTypes.Add(new RampTypeDto
             {
-                Id = type.Id, Name = type.Name, TypeMark = type.TypeMark, Construction = type.Construction.ToString(), Thickness = type.Thickness,
+                Id = type.Id, Name = type.Name, TypeMark = type.TypeMark, FireRating = type.FireRating.Length == 0 ? null : type.FireRating, Construction = type.Construction.ToString(), Thickness = type.Thickness,
                 KerbHeight = type.KerbHeight, KerbWidth = type.KerbWidth, HandrailHeight = type.HandrailHeight, HandrailDiameter = type.HandrailDiameter,
                 HandrailExtension = type.HandrailExtension, LowerRail = type.LowerRail, Guarding = type.Guarding.ToString(), PostSpacing = type.PostSpacing,
                 LongestFlight = type.LongestFlight,
@@ -448,6 +448,20 @@ public static partial class ProjectFile
             (dto.DuctTypes ??= new List<DuctTypeDto>()).Add(new DuctTypeDto
             {
                 Id = type.Id, Name = type.Name, TypeMark = type.TypeMark, Material = type.Material.ToString(), Shape = type.Shape.ToString(), Inches = type.Inches, Cost = type.Cost, Description = type.Description
+            });
+
+        foreach (var type in document.TypesOf<CableTrayType>())
+            (dto.CableTrayTypes ??= new List<CableTrayTypeDto>()).Add(new CableTrayTypeDto
+            {
+                Id = type.Id, Name = type.Name, Kind = type.Kind.ToString(), Material = type.Material.ToString(), Inches = type.Inches, SheetThickness = type.SheetThickness
+            });
+
+        foreach (var tray in document.All<CableTray>())
+            (dto.CableTrays ??= new List<CableTrayDto>()).Add(new CableTrayDto
+            {
+                Id = tray.Id, TypeId = tray.TypeId, LevelId = tray.LevelId, StartX = tray.Start.X, StartY = tray.Start.Y, EndX = tray.End.X, EndY = tray.End.Y,
+                StartOffset = tray.StartOffset, EndOffset = tray.EndOffset, Width = tray.Width, Height = tray.Height,
+                Circuits = tray.Circuits.Count == 0 ? null : tray.Circuits.ToList(), Divided = tray.Divided ? true : null, Mark = tray.Mark, Comments = tray.Comments
             });
 
         foreach (var duct in document.All<Duct>())
@@ -707,6 +721,7 @@ public static partial class ProjectFile
             {
                 Id = curtain.Id,
                 Name = curtain.Name,
+                FireRating = curtain.FireRating.Length == 0 ? null : curtain.FireRating,
                 TypeMark = curtain.TypeMark,
                 AssemblyCode = curtain.AssemblyCode,
                 Description = curtain.Description,
@@ -1381,6 +1396,7 @@ public static partial class ProjectFile
             {
                 Id = type.Id,
                 Name = type.Name,
+                MadeOf = type.MadeOf.Length == 0 ? null : type.MadeOf,
                 Category = type.Kind.ToString(),
                 Form = type.Form.ToString(),
                 Placement = type.Placement.ToString(),
@@ -2168,7 +2184,7 @@ public static partial class ProjectFile
         foreach (var type in dto.StairTypes)
             document.AddType(new StairType(type.Name)
             {
-                Id = type.Id, TypeMark = type.TypeMark, Construction = ParseEnum(type.Construction, StairConstruction.Timber),
+                Id = type.Id, TypeMark = type.TypeMark, FireRating = type.FireRating ?? string.Empty, Construction = ParseEnum(type.Construction, StairConstruction.Timber),
                 MaxRiser = double.IsFinite(type.MaxRiser) && type.MaxRiser >= 100 ? type.MaxRiser : 200,
                 Going = double.IsFinite(type.Going) && type.Going >= 150 ? type.Going : 225,
                 Nosing = double.IsFinite(type.Nosing) && type.Nosing >= 0 ? type.Nosing : 20,
@@ -2196,13 +2212,22 @@ public static partial class ProjectFile
         foreach (var type in dto.RampTypes)
             document.AddType(new RampType(type.Name)
             {
-                Id = type.Id, TypeMark = type.TypeMark, Construction = ParseEnum(type.Construction, RampConstruction.Solid),
+                Id = type.Id, TypeMark = type.TypeMark, FireRating = type.FireRating ?? string.Empty, Construction = ParseEnum(type.Construction, RampConstruction.Solid),
                 Thickness = Within(type.Thickness, 50, 1000, 150), KerbHeight = Within(type.KerbHeight, 0, 300, 100), KerbWidth = Within(type.KerbWidth, 50, 500, 100),
                 HandrailHeight = Within(type.HandrailHeight, 600, 1200, 900), HandrailDiameter = Within(type.HandrailDiameter, 20, 80, 42),
                 HandrailExtension = Within(type.HandrailExtension, 0, 1000, 300), LowerRail = type.LowerRail, Guarding = ParseEnum(type.Guarding, RampGuarding.Balusters),
                 PostSpacing = Within(type.PostSpacing, 300, 3000, 1500), LongestFlight = Within(type.LongestFlight, 500, 50000, 0),
                 Colour = ParseColour(type.Colour, new ColourRgb(0xB5, 0xB3, 0xAE)),
                 MaterialId = type.MaterialId, RailMaterialId = type.RailMaterialId, Cost = type.Cost, Description = type.Description ?? string.Empty
+            });
+
+        // A project saved before it had cable trays is given the usual ones (round 186).
+        if (dto.CableTrayTypes is null or { Count: 0 })
+            foreach (var type in CableTrayType.Library()) document.AddType(type);
+        foreach (var type in dto.CableTrayTypes ?? new List<CableTrayTypeDto>())
+            document.AddType(new CableTrayType(type.Name, ParseEnum(type.Kind, CarrierKind.Perforated), ParseEnum(type.Material, CarrierMaterial.GalvanisedSteel))
+            {
+                Id = type.Id, Inches = type.Inches, SheetThickness = type.SheetThickness is > 0 and <= 10 ? type.SheetThickness : 1.25
             });
 
         // A project saved before it had ducts is given the usual duct types.
@@ -2357,6 +2382,7 @@ public static partial class ProjectFile
             var curtain = new CurtainWallType(dtoCurtain.Name)
             {
                 Id = dtoCurtain.Id,
+                FireRating = dtoCurtain.FireRating ?? string.Empty,
                 TypeMark = dtoCurtain.TypeMark,
                 AssemblyCode = dtoCurtain.AssemblyCode,
                 Description = dtoCurtain.Description,
@@ -3463,6 +3489,7 @@ public static partial class ProjectFile
                 Size(type.Width, 600), Size(type.Depth, 600), Size(type.Height, 600))
             {
                 Id = type.Id,
+                MadeOf = type.MadeOf?.Trim() ?? string.Empty,
                 Placement = ParseEnum(type.Placement, ComponentPlacement.Freestanding),
                 DefaultElevation = Math.Max(0, type.DefaultElevation),
                 AgainstWall = type.AgainstWall ?? ComponentType.BacksOntoWallByDefault(ParseEnum(type.Form, ComponentForm.Box)),
@@ -3631,6 +3658,22 @@ public static partial class ProjectFile
                     Id = saved.Id, PipeId = host.Id, LevelId = host.LevelId, Along = Math.Clamp(saved.Along, 0, host.Length), Kind = ParseEnum(saved.Kind, ValveKind.Servicing),
                     Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty
                 });
+
+        // The cable trays, carrying the circuits that are still there; one with no length is nothing (round 186).
+        foreach (var saved in (dto.CableTrays ?? new List<CableTrayDto>()).Where(saved => document.FindLevel(saved.LevelId) is not null
+                     && new[] { saved.StartX, saved.StartY, saved.EndX, saved.EndY, saved.StartOffset, saved.EndOffset, saved.Width, saved.Height }.All(double.IsFinite)))
+        {
+            var tray = new CableTray
+            {
+                Id = saved.Id, LevelId = saved.LevelId, Start = new Point2D(saved.StartX, saved.StartY), End = new Point2D(saved.EndX, saved.EndY),
+                StartOffset = saved.StartOffset, EndOffset = saved.EndOffset, Width = saved.Width > 0 ? saved.Width : 300, Height = saved.Height > 0 ? saved.Height : 50,
+                Divided = saved.Divided == true, Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty,
+                TypeId = document.FindType<CableTrayType>(saved.TypeId)?.Id ?? document.TypesOf<CableTrayType>().FirstOrDefault()?.Id ?? Guid.Empty
+            };
+            if (tray.Length < 1) continue;
+            tray.Circuits.AddRange((saved.Circuits ?? new List<Guid>()).Distinct().Where(id => document.Find<MepSystem>(id) is { } carried && CableTrays.IsElectrical(carried.Kind)));
+            document.Add(tray);
+        }
 
         // The ducts, on their systems; one with no length is nothing.
         foreach (var saved in (dto.Ducts ?? new List<DuctDto>()).Where(saved => document.FindLevel(saved.LevelId) is not null

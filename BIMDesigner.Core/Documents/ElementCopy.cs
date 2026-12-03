@@ -97,6 +97,13 @@ public static class ElementCopy
     /// an element makes someone decide whether a copy should carry it. A clone that silently
     /// drops a field is the kind of bug that is only found months later.
     /// </summary>
+    /// <summary>A cable tray's copy carrying the circuits it does: the same circuits, until a copy of them is made with it.</summary>
+    private static Mep.CableTray Carried(Mep.CableTray copy, Mep.CableTray tray)
+    {
+        copy.Circuits.AddRange(tray.Circuits);
+        return copy;
+    }
+
     public static Element? Clone(Element element) => element switch
     {
         Wall wall => CarryJoins(wall, CarryCommon(new Wall
@@ -391,6 +398,10 @@ public static class ElementCopy
             Start = pipe.Start, End = pipe.End, StartOffset = pipe.StartOffset, EndOffset = pipe.EndOffset, Diameter = pipe.Diameter, Kind = pipe.Kind, SystemId = pipe.SystemId,
             Return = pipe.Return, Insulation = pipe.Insulation, Seal = pipe.Seal, Protection = pipe.Protection, Vent = pipe.Vent
         }, pipe),
+        Mep.CableTray tray => CarryCommon(Carried(new Mep.CableTray
+        {
+            Start = tray.Start, End = tray.End, StartOffset = tray.StartOffset, EndOffset = tray.EndOffset, Width = tray.Width, Height = tray.Height, Divided = tray.Divided
+        }, tray), tray),
         Mep.Duct duct => CarryCommon(new Mep.Duct
         {
             Start = duct.Start, End = duct.End, StartOffset = duct.StartOffset, EndOffset = duct.EndOffset, Width = duct.Width, Height = duct.Height,
@@ -708,6 +719,14 @@ public static class ElementCopy
         // A pipe copied with its system is on the copy of it; copied without it, on none until it is joined to one.
         if (copy is Mep.Pipe run) run.SystemId = run.SystemId is { } on && replacements.TryGetValue(on, out var copiedSystem) ? copiedSystem : null;
         if (copy is Mep.Duct airway) airway.SystemId = airway.SystemId is { } through && replacements.TryGetValue(through, out var copiedAirSystem) ? copiedAirSystem : null;
+
+        // A cable tray copied with its circuits carries the copies; copied without them, none until it is given some.
+        if (copy is Mep.CableTray carrier)
+        {
+            var carried = carrier.Circuits.Select(circuit => replacements.TryGetValue(circuit, out var copiedCircuit) ? copiedCircuit : Guid.Empty).Where(id => id != Guid.Empty).ToList();
+            carrier.Circuits.Clear();
+            carrier.Circuits.AddRange(carried);
+        }
 
         // A valve copied with its pipe is on the copy.
         if (copy is Mep.PipeValve valve && replacements.TryGetValue(valve.PipeId, out var copiedPipe)) valve.PipeId = copiedPipe;

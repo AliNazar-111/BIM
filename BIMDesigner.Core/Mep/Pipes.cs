@@ -422,6 +422,7 @@ public sealed class Pipe : Element
                 Enum.GetValues<DrainProtection>().Select(protection => protection.Title()).ToArray());
         yield return ParameterValue.ReadOnly(PipeParameters.Carries, () => PipeNetworks.Describe(document, this));
         yield return ParameterValue.ReadOnly(PipeParameters.Supports, () => Mep.Supports.Describe(document, this));
+        yield return ParameterValue.ReadOnly(FittingParameters.Fittings, () => ServiceFittings.Describe(document, this));
 
         foreach (var parameter in GetCommonParameters(document)) yield return parameter;
     }
@@ -431,14 +432,14 @@ public sealed class Pipe : Element
         type is null ? $"{Diameter:0.#}" : PipeSizes.Nearest(type.Material, Diameter).Name;
 }
 
-/// <summary>A pipe in 3D: a round bar along it, as thick as it is, in its system's colour.</summary>
+/// <summary>A pipe in 3D: a round bar along it, as thick as it is, in its system's colour - stopping where the fittings at its ends take it (round 187).</summary>
 public static class PipeModel
 {
-    public static Mesh3D? Mesh(BimDocument document, Pipe pipe)
+    public static Mesh3D? Mesh(BimDocument document, Pipe pipe, (double Start, double End)? trim = null)
     {
         if (pipe.Length < 1) return null;
         var type = document.FindType<PipeType>(pipe.TypeId);
-        var (start, end) = pipe.Ends(document);
+        var (start, end) = ServiceFittings.Trimmed(pipe.Ends(document), trim ?? ServiceFittings.TrimOf(document, pipe));
         var mesh = new Mesh3D(pipe.Id, pipe.LevelId, MeshKind.Pipe, pipe.Kind.Colour(),
             $"{(type is null ? "Pipe" : PipeType.Title(type.Material))} {pipe.SizeName(type)}");
         mesh.AddTube(new[] { start, end }, Math.Max(pipe.Diameter, 6) / 2, 10);

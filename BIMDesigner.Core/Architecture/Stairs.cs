@@ -225,9 +225,12 @@ public sealed class StairType : ElementType
 
     public Guid MaterialId { get; set; }
 
+    /// <summary>Its fire rating as said: a period, or "Not rated" - its flight not being an element of structure (round 183).</summary>
+    public string FireRating { get; set; } = string.Empty;
+
     public StairType Duplicate(string name) => WithCommonOf(new StairType(name)
     {
-        Construction = Construction, MaxRiser = MaxRiser, Going = Going, Nosing = Nosing, TreadThickness = TreadThickness,
+        FireRating = FireRating, Construction = Construction, MaxRiser = MaxRiser, Going = Going, Nosing = Nosing, TreadThickness = TreadThickness,
         OpenRisers = OpenRisers, RiserBars = RiserBars, Support = Support, Balustrade = Balustrade,
         HandrailHeight = HandrailHeight, BalusterSpacing = BalusterSpacing, Colour = Colour, MaterialId = MaterialId,
         HandrailProfile = HandrailProfile, HandrailWidth = HandrailWidth, HandrailDepth = HandrailDepth, WallClearance = WallClearance,
@@ -296,6 +299,7 @@ public sealed class StairType : ElementType
         }
 
         foreach (var parameter in GetCommonTypeParameters()) yield return parameter;
+        yield return ParameterValue.Bind(StairTypeParameters.FireRating, () => FireRating, v => FireRating = v.Trim());
     }
 
     private static ParameterValue Size(ParameterDefinition definition, Func<double> get, Action<double> set, double least, double most) =>
@@ -331,25 +335,25 @@ public sealed class StairType : ElementType
     /// </summary>
     public static IReadOnlyList<StairType> Library() => new[]
     {
-        new StairType("Stair - Timber, Closed Risers") { TypeMark = "ST1", Cost = 1800m },
-        new StairType("Stair - Timber, Open Risers") { OpenRisers = true, RiserBars = true, TypeMark = "ST2", Cost = 2100m },
+        new StairType("Stair - Timber, Closed Risers") { FireRating = FireRatings.NotRated, TypeMark = "ST1", Cost = 1800m },
+        new StairType("Stair - Timber, Open Risers") { FireRating = FireRatings.NotRated, OpenRisers = true, RiserBars = true, TypeMark = "ST2", Cost = 2100m },
         new StairType("Stair - Concrete")
-        {
+        { FireRating = FireRatings.NotRated,
             Construction = StairConstruction.Concrete, MaxRiser = 175, Going = 250, Nosing = 0, Colour = new ColourRgb(0xB5, 0xB3, 0xAE),
             TypeMark = "ST3", Cost = 3200m
         },
-        new StairType("Stair - Timber, Cut String") { Support = StairSupport.CutStrings, TypeMark = "ST4", Cost = 2300m },
+        new StairType("Stair - Timber, Cut String") { FireRating = FireRatings.NotRated, Support = StairSupport.CutStrings, TypeMark = "ST4", Cost = 2300m },
         new StairType("Stair - Oak Treads on a Steel Spine")
-        {
+        { FireRating = FireRatings.NotRated,
             Support = StairSupport.MonoStringer, OpenRisers = true, RiserBars = true, TreadThickness = 60, Balustrade = StairBalustrade.Glass,
             TypeMark = "ST5", Cost = 6500m
         },
         new StairType("Stair - Oak Treads on Steel Stringers")
-        {
+        { FireRating = FireRatings.NotRated,
             Support = StairSupport.SteelStringers, OpenRisers = true, RiserBars = true, TreadThickness = 40, TypeMark = "ST6", Cost = 4200m
         },
         new StairType("Stair - Floating Oak Treads")
-        {
+        { FireRating = FireRatings.NotRated,
             Support = StairSupport.Cantilevered, OpenRisers = true, RiserBars = true, TreadThickness = 80, Balustrade = StairBalustrade.Glass,
             TypeMark = "ST7", Cost = 7500m
         },
@@ -357,13 +361,13 @@ public sealed class StairType : ElementType
         // A US house's (round 143): risers 7 3/4 in at most and treads 10 in (IRC R311.7.5.1, R311.7.5.2), a 1 in nosing (R311.7.5.3), its
         // handrail 34 in up (R311.7.8.1), balusters no 4 in sphere passes (R312.1.3).
         new StairType("Stair - Wood, 7 3/4 in Rise, 10 in Tread")
-        {
+        { FireRating = FireRatings.NotRated,
             MaxRiser = 196, Going = 254, Nosing = 25, HandrailHeight = 864, BalusterSpacing = 100, TypeMark = "ST8", Cost = 1900m
         },
 
         // A US apartment building's common stair (round 144): concrete-filled pan, risers 7 in at most and treads 11 in (IBC 1011.5.2).
         new StairType("Stair - Concrete Pan, 7 in Rise, 11 in Tread")
-        {
+        { FireRating = FireRatings.NotRated,
             Construction = StairConstruction.Concrete, MaxRiser = 178, Going = 279, Nosing = 25, HandrailHeight = 864, BalusterSpacing = 100,
             Colour = new ColourRgb(0xB5, 0xB3, 0xAE), TypeMark = "ST9", Cost = 4800m
         }
@@ -372,6 +376,7 @@ public sealed class StairType : ElementType
 
 public static class StairTypeParameters
 {
+    public static readonly ParameterDefinition FireRating = new("Fire Rating", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.IdentityData);
     public static readonly ParameterDefinition Construction = new("Construction", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition MaxRiser = new("Maximum Riser Height", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);
     public static readonly ParameterDefinition Going = new("Going", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);

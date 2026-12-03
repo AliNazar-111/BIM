@@ -39,6 +39,9 @@ public enum MeshKind
     /// <summary>A steel joint's plate and bolts, as its beam's or column's own (round 182); not a solid of its own to clash.</summary>
     Joint,
 
+    /// <summary>A cable tray, ladder, basket or trunking (round 186).</summary>
+    CableTray,
+
     /// <summary>The ground.</summary>
     Terrain,
 

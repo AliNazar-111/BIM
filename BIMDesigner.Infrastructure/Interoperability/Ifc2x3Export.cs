@@ -712,7 +712,30 @@ public static class Ifc2x3Export
             {
                 Contain(element, placed);
                 Properties(placed, element, null, new Dictionary<string, IfcValue?>());
+                if (element is Component fitted && _document.FindType<ComponentType>(fitted.TypeId) is { } fittedType) MadeOf(placed, fittedType);
             }
+        }
+
+        private readonly Dictionary<string, IfcRelAssociatesMaterial> _madeOf = new();
+
+        /// <summary>A fitting, piece of furniture or equipment associated with what it is made of (round 184): its type's Material, else its Made Of by name.</summary>
+        private void MadeOf(IfcProduct product, ComponentType type)
+        {
+            var own = type.MaterialId != Guid.Empty ? _materials.GetValueOrDefault(type.MaterialId) : null;
+            var key = own is not null ? type.MaterialId.ToString() : type.MadeOf.Trim();
+            if (key.Length == 0) return;
+            if (_madeOf.TryGetValue(key, out var association))
+            {
+                association.RelatedObjects.Add(product);
+                return;
+            }
+
+            var material = own ?? New<IfcMaterial>(m => m.Name = type.MadeOf.Trim());
+            _madeOf[key] = New<IfcRelAssociatesMaterial>(relation =>
+            {
+                relation.RelatingMaterial = material;
+                relation.RelatedObjects.Add(product);
+            });
         }
 
         /// <summary>A mesh as a faceted solid: a closed shell of its triangles, each a face of three corners.</summary>
@@ -797,7 +820,8 @@ public static class Ifc2x3Export
                 ParameterDataType.Length => new IfcLengthMeasure(number),
                 ParameterDataType.Area => new IfcAreaMeasure(number),
                 ParameterDataType.Volume => new IfcVolumeMeasure(number),
-                ParameterDataType.Angle => new IfcPlaneAngleMeasure(number),
+                // Degrees as the model keeps them, in the file's radians (round 187: written as degrees until then).
+                ParameterDataType.Angle => new IfcPlaneAngleMeasure(number * Math.PI / 180),
                 _ => new IfcReal(number)
             },
             var other => new IfcText(other.ToString() ?? string.Empty)

@@ -108,6 +108,12 @@ public sealed class ScheduleResult
 /// </summary>
 public static class Schedule
 {
+    /// <summary>The elements of a category a schedule lists: the project's own - and, for pipe and duct fittings, those its runs' meeting makes (round 187).</summary>
+    public static IEnumerable<Element> ElementsOf(BimDocument document, BuiltInCategory category) =>
+        category is BuiltInCategory.PipeFittings or BuiltInCategory.DuctFittings
+            ? Mep.ServiceFittings.Of(document).Where(fitting => fitting.Category == category)
+            : document.Elements.Where(element => element.Category == category);
+
     public static ScheduleResult Run(BimDocument document, ScheduleDefinition definition)
     {
         // Each room traced once for the whole schedule, however many rows ask which room they are in.
@@ -122,8 +128,7 @@ public static class Schedule
         var rows = definition.IsKeySchedule
             ? definition.Keys.Select(key => new ScheduleRow { Element = key, Cells = Counted(ParametersOf(document, key), document.Elements.Count(element => KeySchedules.KeyOf(element, definition) == key), 0) })
                 .Where(row => read.All(filter => Passes(row, filter))).ToList()
-            : document.Elements
-            .Where(element => element.Category == definition.Category)
+            : ElementsOf(document, definition.Category)
             .Select(element =>
             {
                 // What it costs: its quantity at its type's rate - each, by the metre, by the square metre.
@@ -141,8 +146,7 @@ public static class Schedule
             foreach (var (link, linked) in Coordination.ModelLinks.Loaded(document))
             {
                 using var linkedCache = ModelCache.Begin(linked);
-                rows.AddRange(linked.Elements
-                    .Where(element => element.Category == definition.Category)
+                rows.AddRange(ElementsOf(linked, definition.Category)
                     .Select(element =>
                     {
                         var cells = Counted(ParametersOf(linked, element), 1, Coordination.CostPlanning.CostOf(linked, element))
@@ -285,7 +289,7 @@ public static class Schedule
     {
         var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var types = new HashSet<Guid>();
-        foreach (var element in document.Elements.Where(element => element.Category == category))
+        foreach (var element in ElementsOf(document, category))
         {
             // One of each type is enough to know what its elements report.
             if (element.TypeId != Guid.Empty && !types.Add(element.TypeId)) continue;
@@ -296,7 +300,7 @@ public static class Schedule
         foreach (var (_, linked) in Coordination.ModelLinks.Loaded(document))
         {
             var linkedTypes = new HashSet<Guid>();
-            foreach (var element in linked.Elements.Where(element => element.Category == category))
+            foreach (var element in ElementsOf(linked, category))
             {
                 if (element.TypeId != Guid.Empty && !linkedTypes.Add(element.TypeId)) continue;
                 foreach (var name in ParametersOf(linked, element).Keys) names.Add(name);
