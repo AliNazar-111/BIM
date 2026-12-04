@@ -378,8 +378,11 @@ public class IfcExportTests
         Assert.Equal(type.Width, (double)exported.OverallWidth!.Value, Tolerance);
         Assert.Equal(type.Height, (double)exported.OverallHeight!.Value, Tolerance);
 
+        // Its sill with its own parameters: Pset_WindowCommon has no SillHeight (2026-12-04 audit - written there, it was a name the standard set does not have).
         var common = PropertySet(model, exported, "Pset_WindowCommon");
-        var sill = common.HasProperties.OfType<IfcPropertySingleValue>().Single(p => p.Name == "SillHeight");
+        Assert.DoesNotContain(common.HasProperties.OfType<IfcPropertySingleValue>(), p => p.Name == "SillHeight");
+        var own = PropertySet(model, exported, "BIMDesigner_Parameters");
+        var sill = own.HasProperties.OfType<IfcPropertySingleValue>().Single(p => p.Name == "Sill Height");
 
         Assert.Equal(900, Convert.ToDouble(sill.NominalValue!.Value), Tolerance);
     }

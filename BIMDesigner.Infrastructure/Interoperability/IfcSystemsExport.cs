@@ -153,7 +153,6 @@ public static partial class IfcExport
             // Each fitting a pipe or duct fitting with a port at each of its ends, each joined to the port of the run that ends there.
             var joined = new HashSet<IfcDistributionPort>(ReferenceEqualityComparer.Instance);
             var junctions = new Dictionary<Guid, List<IfcProduct>>();
-            var coded = new List<(string Code, IfcProduct Product)>();
             foreach (var fitting in fittings)
             {
                 if (ExportFitting(fitting) is not { } product) continue;
@@ -203,10 +202,8 @@ public static partial class IfcExport
                 });
                 if (fitting.SystemId is { } id) (junctions.TryGetValue(id, out var list) ? list : junctions[id] = new List<IfcProduct>()).Add(product);
                 if (LibraryClassification.FittingCode(_document.ElementTypes.FirstOrDefault(type => type.Id == fitting.Owner.TypeId)?.ClassificationCode) is { } code)
-                    coded.Add((code, product));
+                    _fittingCodes.Add((code, fitting.Id));
             }
-
-            Classify(coded);
 
             // The rest joined where they meet: runs straight on from each other, and runs ending at a fitting's connector.
             static double Apart(BIMDesigner.Core.Geometry.Point3D a, BIMDesigner.Core.Geometry.Point3D b) =>
@@ -351,6 +348,7 @@ public static partial class IfcExport
                 each.Representation = TessellatedBody(new[] { mesh }, point => new BIMDesigner.Core.Geometry.Point3D(point.X, point.Y, point.Z - elevation));
             });
             Contain(pipe, segment);
+            if (type is not null) MadeOfNamed(segment, PipeType.Title(type.Material));
             WriteSet(segment, "Pset_PipeSegmentTypeCommon", new Dictionary<string, IfcValue?>
             {
                 ["Reference"] = type is null || string.IsNullOrEmpty(type.TypeMark) ? null : new IfcIdentifier(type.TypeMark),
@@ -392,6 +390,7 @@ public static partial class IfcExport
                 each.Representation = TessellatedBody(new[] { mesh }, point => new BIMDesigner.Core.Geometry.Point3D(point.X, point.Y, point.Z - elevation));
             });
             Contain(tray, segment);
+            if (type is not null) MadeOfNamed(segment, CableTrayType.Title(type.Material));
             WriteSet(segment, "Pset_CableCarrierSegmentTypeCommon", new Dictionary<string, IfcValue?>
             {
                 ["Reference"] = type is null || string.IsNullOrEmpty(type.TypeMark) ? null : new IfcIdentifier(type.TypeMark),
@@ -424,6 +423,7 @@ public static partial class IfcExport
                 each.Representation = TessellatedBody(new[] { mesh }, point => new BIMDesigner.Core.Geometry.Point3D(point.X, point.Y, point.Z - elevation));
             });
             Contain(duct, segment);
+            if (type is not null) MadeOfNamed(segment, DuctMaterialName(type.Material));
             WriteSet(segment, "Pset_DuctSegmentTypeCommon", new Dictionary<string, IfcValue?>
             {
                 ["Reference"] = type is null || string.IsNullOrEmpty(type.TypeMark) ? null : new IfcIdentifier(type.TypeMark),
@@ -469,6 +469,9 @@ public static partial class IfcExport
             Contain(duct, damper);
         }
 
+        /// <summary>The fittings' classification codes, by their ids, for <see cref="ExportClassifications"/> to write with the rest.</summary>
+        private readonly List<(string Code, Guid Id)> _fittingCodes = new();
+
         /// <summary>
         /// A fitting where pipes or ducts meet (round 187) as an IfcPipeFitting or IfcDuctFitting - a bend, a junction or a transition - placed at its centre on its
         /// owner's storey: its body; a pipe bend's angle and radius (Pset_PipeFittingTypeBend), a pipe junction's kind, its branch's angle and a drain's sweep
@@ -504,6 +507,10 @@ public static partial class IfcExport
             product.Representation = TessellatedBody(new[] { mesh }, point => new BIMDesigner.Core.Geometry.Point3D(point.X - at.X, point.Y - at.Y, point.Z - at.Z));
             Contain(fitting.Owner, product);
 
+            // Made as its runs are.
+            if (_document.FindType<PipeType>(fitting.Owner.TypeId) is { } pipeType) MadeOfNamed(product, PipeType.Title(pipeType.Material));
+            else if (_document.FindType<DuctType>(fitting.Owner.TypeId) is { } ductType) MadeOfNamed(product, DuctMaterialName(ductType.Material));
+
             if (!fitting.Ducted && fitting.Kind == FittingKind.Bend)
                 WriteSet(product, "Pset_PipeFittingTypeBend", new Dictionary<string, IfcValue?>
                 {
@@ -527,41 +534,13 @@ public static partial class IfcExport
             return product;
         }
 
-        /// <summary>Products classified by code (round 187: the fittings, after the rest were): each with the reference already made for its code, or one of its own.</summary>
-        private void Classify(IReadOnlyList<(string Code, IfcProduct Product)> coded)
+        /// <summary>What a duct is made of, as a material is named: galvanised steel, rigid PVC, or flexible duct's aluminium laminate.</summary>
+        private static string DuctMaterialName(DuctMaterial material) => material switch
         {
-            if (coded.Count == 0) return;
-            var table = _document.Classification;
-            var relations = _model.Instances.OfType<IfcRelAssociatesClassification>().ToList();
-            Xbim.Ifc4.ExternalReferenceResource.IfcClassification? system = null;
-            foreach (var group in coded.GroupBy(entry => entry.Code.Trim(), StringComparer.OrdinalIgnoreCase))
-            {
-                var relation = relations.FirstOrDefault(each => each.RelatingClassification is Xbim.Ifc4.ExternalReferenceResource.IfcClassificationReference reference
-                    && string.Equals(reference.Identification?.ToString(), group.Key, StringComparison.OrdinalIgnoreCase));
-                if (relation is null)
-                {
-                    system ??= _model.Instances.OfType<Xbim.Ifc4.ExternalReferenceResource.IfcClassification>().FirstOrDefault()
-                        ?? New<Xbim.Ifc4.ExternalReferenceResource.IfcClassification>(c =>
-                        {
-                            c.Name = table.System;
-                            c.Source = table.System.StartsWith("Uniclass", StringComparison.OrdinalIgnoreCase) ? "NBS" : null;
-                            if (!string.IsNullOrWhiteSpace(table.Edition)) c.Edition = table.Edition;
-                        });
-                    var source = system;
-                    var made = New<Xbim.Ifc4.ExternalReferenceResource.IfcClassificationReference>(r =>
-                    {
-                        r.Identification = group.Key;
-                        r.Name = table.Find(group.Key)?.Title;
-                        r.ReferencedSource = source;
-                    });
-                    relation = New<IfcRelAssociatesClassification>(each => each.RelatingClassification = made);
-                    relations.Add(relation);
-                }
-
-                foreach (var (_, product) in group)
-                    if (!relation.RelatedObjects.Contains(product)) relation.RelatedObjects.Add(product);
-            }
-        }
+            DuctMaterial.Pvc => "PVC",
+            DuctMaterial.Flexible => "Aluminium Laminate",
+            _ => "Galvanised Steel"
+        };
 
         /// <summary>A valve on a pipe as an IfcValve: its barrel on the pipe, what it does as IFC's predefined types name it.</summary>
         private IfcProduct? ExportValve(PipeValve valve, Pipe pipe)

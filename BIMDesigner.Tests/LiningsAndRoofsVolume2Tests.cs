@@ -243,7 +243,10 @@ public class LiningsAndRoofsVolume2Tests
             // Round 171: a bank is an office; a supermarket, a shopping centre and a cafe shops; a cinema, a gym and a place of worship assembly.
             ["Bank"] = PurposeGroup.Office, ["Supermarket"] = PurposeGroup.ShopAndCommercial, ["Shopping centre"] = PurposeGroup.ShopAndCommercial,
             ["Cafe"] = PurposeGroup.ShopAndCommercial, ["Cinema"] = PurposeGroup.AssemblyAndRecreation, ["Gym"] = PurposeGroup.AssemblyAndRecreation,
-            ["Place of worship"] = PurposeGroup.AssemblyAndRecreation
+            ["Place of worship"] = PurposeGroup.AssemblyAndRecreation,
+            // Round 194: schools by their ages, and a nursery, educational buildings - assembly and recreation, group 5; a student hall residential (other).
+            ["Nursery"] = PurposeGroup.AssemblyAndRecreation, ["Primary school"] = PurposeGroup.AssemblyAndRecreation, ["Secondary school"] = PurposeGroup.AssemblyAndRecreation,
+            ["All-through school"] = PurposeGroup.AssemblyAndRecreation, ["Student accommodation"] = PurposeGroup.ResidentialOther
         };
         Assert.Equal(expected.Keys.Order(), BIMDesigner.UI.StartUp.NewProjectSteps.BuildingTypes.Order());
 

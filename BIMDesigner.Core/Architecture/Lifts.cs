@@ -22,6 +22,11 @@ namespace BIMDesigner.Core.Architecture;
 /// A block of flats' lifts by Approved Document M Volume 1 (round 163): a car 900 wide and 1250 deep under M4(1) (1.11d), 1100 by 1400 - a type
 /// 2 lift's - under M4(2) and M4(3) (2.16b, c, 3.16b, c); doors 800 clear (1.11c, 2.16d, 3.16d); a clear landing 1500 by 1500 in front of the
 /// lift door at every floor (1.11a, 2.16a, 3.16a).
+///
+/// In a US project, by the 2010 ADA Standards (2026-12-04 audit): an elevator's car as large as a row of Table 407.4.1 - 80 by 51 in with its
+/// door centered, 68 by 51 off center, 54 by 80, or 60 by 60 - side to side by back wall to front return - and its doors as wide as that row
+/// asks, 42 or 36 in, less a tolerance of 5/8 in on 36 (407.4.1, 407.3.6); a platform lift's platform clear of 30 by 48 in (410.3, 305.3), its
+/// doors 32 in clear at least - an end door's, a side door asking 42 (410.6).
 /// </summary>
 public static class Lifts
 {
@@ -91,10 +96,53 @@ public static class Lifts
             $"its building has rooms on {storeys.Count} storeys and no passenger lift - Approved Document M Volume 2 (3.24a) asks a new building other than a dwelling for a passenger lift serving every storey, a lifting platform only where one cannot be accommodated (3.24b), and stairs as well (3.19): place a lift's car in its shaft and a landing door by it on each storey.");
     }
 
+    /// <summary>ADA Table 407.4.1's elevator cars, mm: where the door is, its clear width, the car side to side and back wall to front return.</summary>
+    public static readonly IReadOnlyList<(string Door, double Clear, double Wide, double Deep)> AdaCars = new[]
+    {
+        ("centered", 1065.0, 2030.0, 1295.0), ("off center", 915.0, 1725.0, 1295.0), ("anywhere", 915.0, 1370.0, 2030.0), ("anywhere", 915.0, 1525.0, 1525.0)
+    };
+
+    /// <summary>A US elevator or platform lift by the 2010 ADA Standards: its car against Table 407.4.1, its doors as wide as the rows it meets ask.</summary>
+    private static IReadOnlyList<PlacementProblem> Ada(BimDocument document, Placed lift, ClearanceStandard standard)
+    {
+        if (standard != document.ProjectInformation.ClearanceStandard) return Array.Empty<PlacementProblem>();
+        var problems = new List<PlacementProblem>();
+        void Add(string said, string rule) => problems.Add(new PlacementProblem(lift.Piece, said, rule, lift.Car));
+        static string In(double mm) => $"{mm / 25.4:0} in";
+        var (wide, deep) = (lift.Type.Width, lift.Type.Depth);
+        double asked;
+        if (lift.Platform)
+        {
+            if (Math.Min(wide, deep) < 760 - 0.5 || Math.Max(wide, deep) < 1220 - 0.5)
+                Add($"its platform is {In(wide)} by {In(deep)}.", "The 2010 ADA Standards (410.3, 305.3) ask a platform lift's platform clear of 30 by 48 in at least for a wheelchair.");
+            asked = 815;
+        }
+        else
+        {
+            var met = AdaCars.Where(row => wide >= row.Wide - 0.5 && deep >= row.Deep - 0.5).ToList();
+            if (met.Count == 0)
+            {
+                Add($"its car is {In(wide)} side to side and {In(deep)} from its back wall to its front return.",
+                    "The 2010 ADA Standards (407.4.1, Table 407.4.1) ask an elevator car of 80 by 51 in with its door centered, 68 by 51 in with it off center, 54 by 80 in or 60 by 60 in at least.");
+                return problems;
+            }
+
+            asked = met.Min(row => row.Clear);
+        }
+
+        foreach (var (door, level) in lift.Landings)
+            if (document.FindType<DoorType>(door.TypeId) is { } doorType && Doors.ClearWidth(doorType) is var clear && clear < asked - (asked < 1000 ? 16 : 0) - 0.5)
+                Add($"its door on the {level.Name} gives {In(clear)} clear.", lift.Platform
+                    ? "The 2010 ADA Standards (410.6) ask a platform lift's end doors 32 in clear at least, its side doors 42 in."
+                    : $"The 2010 ADA Standards (407.3.6, Table 407.4.1) ask an elevator's doors {In(asked)} clear for a car this size{(asked < 1000 ? ", less 5/8 in" : ", its door centered")}.");
+        return problems;
+    }
+
     /// <summary>What a lift falls short of: serving every storey, its car, its landing doors, and the space in front of each.</summary>
     public static IReadOnlyList<PlacementProblem> Problems(BimDocument document, Component piece, ClearanceStandard standard)
     {
         if (Of(document).FirstOrDefault(lift => lift.Piece == piece) is not { } lift) return Array.Empty<PlacementProblem>();
+        if (standard.IsUs()) return Ada(document, lift, standard);
         if (!Circulation.Applies(document)) return Entrances.Block(document) ? Homes(document, lift, standard) : Array.Empty<PlacementProblem>();
         var problems = new List<PlacementProblem>();
         void Add(string said, string rule, IReadOnlyList<Point2D>? outline = null) => problems.Add(new PlacementProblem(piece, said, rule, outline ?? lift.Car));

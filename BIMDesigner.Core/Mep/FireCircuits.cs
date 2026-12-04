@@ -40,7 +40,9 @@ public static class FireCircuits
 
             // A protected circuit: fire-resisting cable (5.30a), and nothing else on it (5.30c).
             var safety = members.Where(entry => LifeSafety(entry.Type)).ToList();
-            if (safety.Count > 0 || circuit.Kind == SystemKind.FireAlarm && HorizontalEscape.Applies(document))
+            // A flat's own smoke alarms linked is a home's interlink, not the building's fire alarm system (2026-12-04 audit).
+            var homeAlarms = members.All(entry => entry.Type.Form is ComponentForm.SmokeAlarm or ComponentForm.HeatAlarm && Domestic.Rules(document, entry.Piece));
+            if (safety.Count > 0 || circuit.Kind == SystemKind.FireAlarm && HorizontalEscape.Applies(document) && !homeAlarms)
             {
                 var names = (safety.Count > 0 ? safety : members).Select(entry => entry.Type.Name).Distinct().ToList();
                 var said = string.Join(", ", names.Take(3)) + (names.Count > 3 ? $" and {names.Count - 3} more" : string.Empty);

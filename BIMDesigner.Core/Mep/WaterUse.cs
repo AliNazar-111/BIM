@@ -43,9 +43,10 @@ public static class WaterUse
     private static double Proportionate(IReadOnlyList<double> values) =>
         Math.Max(values.Average(), values.Max() * 0.7);
 
-    public static WaterUseResult Assess(BimDocument document)
+    /// <summary>The water use of the whole model's fittings, as one dwelling's - or of the fittings given, one dwelling's of several.</summary>
+    public static WaterUseResult Assess(BimDocument document, IReadOnlyList<Component>? pieces = null)
     {
-        var fittings = document.All<Component>().Select(component => document.FindType<ComponentType>(component.TypeId)).OfType<ComponentType>().ToList();
+        var fittings = (pieces ?? document.All<Component>().ToList()).Select(component => document.FindType<ComponentType>(component.TypeId)).OfType<ComponentType>().ToList();
         List<ComponentType> Of(params ComponentForm[] forms) => fittings.Where(type => forms.Contains(type.Form)).ToList();
         var lines = new List<WaterUseLine>();
 
@@ -116,18 +117,44 @@ public static class WaterUse
         });
     }
 
-    /// <summary>What is wanting in the dwelling's water use: over its target. Nothing where it has no sanitary fittings, or is built to the US's codes.</summary>
+    /// <summary>Whether a fitting is one the calculator counts a dwelling by: a basin, bath, shower, WC or sink.</summary>
+    private static bool Sanitary(BimDocument document, Component component) => document.FindType<ComponentType>(component.TypeId)?.Form is
+        ComponentForm.Basin or ComponentForm.Bath or ComponentForm.Shower or ComponentForm.Toilet or ComponentForm.WallHungToilet or ComponentForm.Sink;
+
+    /// <summary>
+    /// Each new dwelling's water use (regulation 36 asks it of each), worked out from its own fittings: every flat of a block by the fittings in its
+    /// rooms, the flats of a building of other use too - the shop's or office's fittings left out - and a house, or a block none of whose rooms is
+    /// named into a flat, as one. Nothing in a US project.
+    /// </summary>
+    public static IReadOnlyList<(string Dwelling, WaterUseResult Result, Component First)> OfEach(BimDocument document)
+    {
+        var each = new List<(string, WaterUseResult, Component)>();
+        if (document.ProjectInformation.ClearanceStandard.IsUs()) return each;
+        foreach (var (name, rooms) in Dwellings.Homes(document))
+        {
+            var pieces = Dwellings.FittingsIn(document, name, rooms);
+            if (pieces.FirstOrDefault(piece => Sanitary(document, piece)) is { } first)
+                each.Add((name, Assess(document, pieces), first));
+        }
+
+        return each;
+    }
+
+    /// <summary>The water use as the Systems window says it: the dwelling's, or each named dwelling's; none where no dwelling has sanitary fittings.</summary>
+    public static string? Said(BimDocument document) => OfEach(document) switch
+    {
+        [] => null,
+        [var (name, result, _)] => name.Length == 0 ? result.Said : $"{name}: {result.Said}",
+        var many => string.Join("; ", many.Select(each => $"{each.Dwelling}: {each.Result.Consumption:0.0} l a person a day{(each.Result.Meets ? string.Empty : $", over {each.Result.Target:0}")}"))
+    };
+
+    /// <summary>What is wanting in a dwelling's water use: over its target. Nothing where it has no sanitary fittings, or is built to the US's codes.</summary>
     public static IEnumerable<MepProblem> Problems(BimDocument document)
     {
-        // A new dwelling's water use (regulation 36): a building other than a dwelling asks none (round 118).
-        if (document.ProjectInformation.ClearanceStandard.IsUs() || !Architecture.Domestic.Rules(document)) yield break;
-        var sanitary = document.All<Component>().FirstOrDefault(component => document.FindType<ComponentType>(component.TypeId)?.Form is
-            ComponentForm.Basin or ComponentForm.Bath or ComponentForm.Shower or ComponentForm.Toilet or ComponentForm.WallHungToilet or ComponentForm.Sink);
-        if (sanitary is null) yield break;
-
-        var result = Assess(document);
-        if (!result.Meets)
-            yield return new MepProblem(document.All<MepSystem>().FirstOrDefault(system => system.Kind == SystemKind.ColdWater) ?? (Elements.Element)sanitary,
-                $"the dwelling uses {result.Consumption:0.0} litres a person a day - Approved Document G (G2, regulation 36) asks {result.Target:0} at most");
+        // A new dwelling's water use (regulation 36), each dwelling's own: a building other than a dwelling asks none of its own fittings (round 118).
+        foreach (var (name, result, first) in OfEach(document))
+            if (!result.Meets)
+                yield return new MepProblem(name.Length == 0 ? document.All<MepSystem>().FirstOrDefault(system => system.Kind == SystemKind.ColdWater) ?? (Elements.Element)first : first,
+                    $"{(name.Length == 0 ? "the dwelling" : name)} uses {result.Consumption:0.0} litres a person a day - Approved Document G (G2, regulation 36) asks {result.Target:0} at most{(name.Length == 0 ? string.Empty : ", of each new dwelling, by its own fittings")}");
     }
 }

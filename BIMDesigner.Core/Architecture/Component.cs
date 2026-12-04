@@ -1156,6 +1156,12 @@ public sealed class Component : Element, IHostedElement
     /// <summary>The linked model's fixture this one follows, as last agreed: none for one of this project's own.</summary>
     public Coordination.ElementMonitor? Monitor { get; set; }
 
+    /// <summary>
+    /// A parking space's: whom it is for, in a building of homes and other premises - a dwelling's name, or the shop's, the office's, anything
+    /// else; none counting it as the homes', as Approved Document S (5.3) has it where in doubt.
+    /// </summary>
+    public string AssignedTo { get; set; } = string.Empty;
+
     /// <summary>Whether a face is carrying it at the moment.</summary>
     public bool IsHosted => HostId != Guid.Empty;
 
@@ -1295,6 +1301,10 @@ public sealed class Component : Element, IHostedElement
             v => { Rotation = ((v % 360) + 360) % 360; return true; });
 
         yield return ParameterValue.Bind(ComponentParameters.FlipHand, () => FlipHand, v => FlipHand = v);
+
+        // A parking space: whom it is for, where a building has homes and premises that are not (Approved Document S, S6, 5.3).
+        if (type?.Form is ComponentForm.ParkingBay or ComponentForm.AccessibleParkingBay)
+            yield return ParameterValue.Bind(ComponentParameters.AssignedTo, () => AssignedTo, v => AssignedTo = v?.Trim() ?? string.Empty);
 
         yield return ParameterValue.ReadOnly(
             ComponentParameters.Host,
@@ -1634,6 +1644,9 @@ public static class ComponentParameters
 
     public static readonly ParameterDefinition FlipHand =
         new("Flip Hand", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Constraints);
+
+    public static readonly ParameterDefinition AssignedTo =
+        new("Assigned To", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.IdentityData);
 
     public static readonly ParameterDefinition Width =
         new("Width", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Dimensions);

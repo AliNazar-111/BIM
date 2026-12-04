@@ -151,7 +151,7 @@ public abstract class OpeningType : ElementType
         return copy;
     }
 
-    protected IEnumerable<ParameterValue> GetOpeningTypeParameters()
+    protected IEnumerable<ParameterValue> GetOpeningTypeParameters(BimDocument? document = null)
     {
         foreach (var parameter in GetCommonTypeParameters()) yield return parameter;
 
@@ -164,8 +164,11 @@ public abstract class OpeningType : ElementType
         yield return ParameterValue.Bind(OpeningTypeParameters.AcousticRating, () => AcousticRating, v => AcousticRating = v);
         yield return ParameterValue.BindScaled(OpeningTypeParameters.HeatTransferCoefficient, OpeningTypeParameters.UFactor, Units.UFactorPerUValue, 3,
             () => HeatTransferCoefficient, v => { HeatTransferCoefficient = v; return true; });
-        yield return ParameterValue.Bind(Units.Imperial ? OpeningTypeParameters.SafetyGlazingUs : OpeningTypeParameters.SafetyGlazing, () => SafetyGlazing, v => SafetyGlazing = v);
-        if (!Units.Imperial) yield return ParameterValue.Bind(OpeningTypeParameters.Manifestation, () => Manifestation, v => Manifestation = v);
+        // By the project's country, as the checks are - its units only where there is no project (2026-12-04 audit: a metric project
+        // switched to the IRC showed Approved Document K's manifestation; an imperial one switched to England had no field to fix it in).
+        var us = document?.ProjectInformation.ClearanceStandard.IsUs() ?? Units.Imperial;
+        yield return ParameterValue.Bind(us ? OpeningTypeParameters.SafetyGlazingUs : OpeningTypeParameters.SafetyGlazing, () => SafetyGlazing, v => SafetyGlazing = v);
+        if (!us) yield return ParameterValue.Bind(OpeningTypeParameters.Manifestation, () => Manifestation, v => Manifestation = v);
     }
 }
 
@@ -243,7 +246,7 @@ public sealed class DoorType : OpeningType
 
     public override IEnumerable<ParameterValue> GetTypeParameters(BimDocument? document = null)
     {
-        foreach (var parameter in GetOpeningTypeParameters()) yield return parameter;
+        foreach (var parameter in GetOpeningTypeParameters(document)) yield return parameter;
 
         yield return ParameterValue.BindChoice(
             DoorTypeParameters.Operation,
@@ -380,7 +383,7 @@ public sealed class WindowType : OpeningType
 
     public override IEnumerable<ParameterValue> GetTypeParameters(BimDocument? document = null)
     {
-        foreach (var parameter in GetOpeningTypeParameters()) yield return parameter;
+        foreach (var parameter in GetOpeningTypeParameters(document)) yield return parameter;
 
         // Its lights: side by side between mullions, and fanlights over a transom.
         if (Operation != WindowOperation.Bay)

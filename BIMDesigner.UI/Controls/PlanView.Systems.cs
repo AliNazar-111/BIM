@@ -77,7 +77,7 @@ public partial class PlanView
     {
         SetTool(PlanTool.PickSource);
         EditingSystem = system;
-        HintChanged?.Invoke(this, $"Click what feeds {system.Name}: {system.Kind.Fed() ?? "nothing needs to"}.");
+        HintChanged?.Invoke(this, $"Click what feeds {system.Name}: {system.Kind.Fed(Document?.ProjectInformation.ClearanceStandard.IsUs() == true) ?? "nothing needs to"}.");
     }
 
     /// <summary>

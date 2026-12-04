@@ -153,6 +153,21 @@ public static class SystemKinds
         _ => null
     };
 
+    /// <summary>What feeds a system of the kind as the project's country says it: a US project's panelboard, building sewer and air handler (2026-12-04 audit).</summary>
+    public static string? Fed(this SystemKind kind, bool us) => !us ? kind.Fed() : kind switch
+    {
+        SystemKind.ColdWater => "the main shutoff valve on the water service",
+        SystemKind.HotWater => "a water heater",
+        SystemKind.Heating => "a boiler or a furnace",
+        SystemKind.Gas => "the gas meter",
+        SystemKind.Power => "a panelboard",
+        SystemKind.Foul => "a connection to the building sewer",
+        SystemKind.Rainwater => "a storm drain outlet - a dry well, or the storm sewer",
+        SystemKind.SupplyAir or SystemKind.OutsideAir => "an air handler, an ERV or an HRV",
+        SystemKind.Sprinkler => "a sprinkler riser's control valve",
+        _ => null
+    };
+
     /// <summary>The colour the kind is drawn in on a services plan: cold water blue, hot water red, gas yellow.</summary>
     public static ColourRgb Colour(this SystemKind kind) => kind switch
     {

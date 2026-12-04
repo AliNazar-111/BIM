@@ -156,14 +156,16 @@ public sealed class WallType : ElementType
         yield return ParameterValue.Bind(WallTypeParameters.FireRating, () => FireRating, v => FireRating = v);
         yield return ParameterValue.Bind(WallTypeParameters.AcousticRating, () => AcousticRating, v => AcousticRating = v);
         yield return ParameterValue.Bind(WallTypeParameters.Separating, () => Separating, v => Separating = v);
-        if (document is null || Cavities.CavityOf(document, this) is not null)
+        // The cavity barrier choice and the Robust Detail are England's: not a US project's (2026-12-04 audit).
+        var us = document?.ProjectInformation.ClearanceStandard.IsUs() == true;
+        if (!us && (document is null || Cavities.CavityOf(document, this) is not null))
             yield return ParameterValue.BindChoice(WallTypeParameters.Cavity, () => CavityChoices[(int)Cavity],
                 v => { if (Array.IndexOf(CavityChoices, v) is >= 0 and var index) Cavity = (CavityClosing)index; }, CavityChoices);
-        yield return ParameterValue.Bind(WallTypeParameters.RobustDetail, () => RobustDetail, v => RobustDetail = v.Trim());
+        if (!us) yield return ParameterValue.Bind(WallTypeParameters.RobustDetail, () => RobustDetail, v => RobustDetail = v.Trim());
         if (document is not null && Log is null)
         {
             yield return ParameterValue.ReadOnly(WallTypeParameters.Mass, () => Math.Round(SoundInsulation.Mass(document, Structure)));
-            if (Separating && RobustDetail.Length == 0 && SoundInsulation.Wall(document, this) is var built)
+            if (!us && Separating && RobustDetail.Length == 0 && SoundInsulation.Wall(document, this) is var built)
                 yield return ParameterValue.ReadOnly(WallTypeParameters.SeparatingType, () => built.Group == 0 ? $"none - {string.Join("; ", built.Short)}"
                     : built.Met ? $"{built.Type}, {built.Name}" : $"{built.Type} short of {string.Join("; ", built.Short)}");
         }

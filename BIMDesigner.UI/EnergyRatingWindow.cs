@@ -238,7 +238,21 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         _problem.Text = string.Empty;
         if (document.ProjectInformation.ClearanceStandard.IsUs())
         {
-            _ratings.Children.Add(Wrapped("SAP and the Future Homes Standard rate new homes in England; this is a US project. Its heating and cooling loads are in Heat Loss."));
+            var us = Wrapped("SAP and the Future Homes Standard rate new homes in England; this is a US project. Its heating and cooling loads are in Heat Loss.");
+            us.MaxWidth = 820;
+            _ratings.Children.Add(us);
+            return;
+        }
+
+        if (Core.Architecture.Domestic.NotHomes(document) is { } notHomes)
+        {
+            // The ratings lie side by side: the note held to the window's width so it wraps.
+            var note = Wrapped(notHomes + " Its heat loss is in Heat Loss.");
+            note.MaxWidth = 820;
+            _ratings.Children.Add(note);
+
+            // A care home's or student hall's units, a shop's flats: Part O reaches them (2026-12-04 audit).
+            OverheatingParts(Overheating.All(document));
             return;
         }
 
@@ -262,14 +276,24 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         });
         foreach (var check in assessment.Checks.Take(3))
             verdict.Children.Add(new TextBlock { Text = $"{(check.Met ? "✓" : "✗")} {check.Requirement}: {check.Detail}", TextWrapping = TextWrapping.Wrap, Foreground = check.Met ? Met : Unmet, Margin = new Thickness(0, 0, 0, 4) });
-        var overheating = Overheating.Of(document);
-        if (overheating is not null)
+        var overheating = Overheating.All(document);
+        if (overheating is [var one])
         {
-            var hot = overheating.Checks.Count(check => !check.Met);
+            var hot = one.Checks.Count(check => !check.Met);
             verdict.Children.Add(new TextBlock
             {
-                Text = overheating.Complies ? "Meets Part O by the simplified method" : $"Does not meet Part O by the simplified method - {hot} of {overheating.Checks.Count} checks not met",
-                FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = overheating.Complies ? Met : Unmet, Margin = new Thickness(0, 4, 0, 4)
+                Text = one.Complies ? "Meets Part O by the simplified method" : $"Does not meet Part O by the simplified method - {hot} of {one.Checks.Count} checks not met",
+                FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = one.Complies ? Met : Unmet, Margin = new Thickness(0, 4, 0, 4)
+            });
+        }
+        else if (overheating.Count > 1)
+        {
+            // Each flat by itself (1.4).
+            var hot = overheating.Count(each => !each.Complies);
+            verdict.Children.Add(new TextBlock
+            {
+                Text = hot == 0 ? $"All {overheating.Count} units meet Part O by the simplified method" : $"{hot} of {overheating.Count} units do not meet Part O by the simplified method",
+                FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = hot == 0 ? Met : Unmet, Margin = new Thickness(0, 4, 0, 4)
             });
         }
 
@@ -288,31 +312,7 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
 
         _tree.Items.Add(checks);
 
-        // Part O: its checks, and each room and opening as the simplified method counts them.
-        if (overheating is not null)
-        {
-            var part = Item($"Overheating - Approved Document O, simplified method  -  {overheating.Checks.Count(check => check.Met)} of {overheating.Checks.Count} met", null, true);
-            part.Items.Add(Item($"The home is {overheating.Location}; {overheating.CrossVentilation}. Its floor {overheating.FloorArea:0.0} m², its glazing {overheating.Glazing:0.00} m², most of it facing {overheating.Facade}; " +
-                                $"it opens to {overheating.TotalFree:0.00} m² of equivalent area against {overheating.TotalFreeRequired:0.00}.", null));
-            foreach (var check in overheating.Checks)
-            {
-                var item = Item($"{(check.Met ? "✓" : "✗")} {check.Requirement}: {check.Detail}", check.Element);
-                ((TextBlock)item.Header).Foreground = check.Met ? Met : Unmet;
-                part.Items.Add(item);
-            }
-
-            var rooms = Item("Rooms - their glazing as a share of their floor, and a bedroom's opening at night", null);
-            foreach (var room in overheating.Rooms.OrderByDescending(room => room.Share))
-                rooms.Items.Add(Item($"{room.Name}: {room.Glazing:0.00} m² of glass, {room.Share * 100:0.#}% of {room.FloorArea:0.0} m², most facing {room.Facade}" +
-                                     (room.Bedroom ? $"; opens {room.NightFree:0.00} m² at night" : string.Empty), room.Room));
-            part.Items.Add(rooms);
-            var openings = Item("Openings - their glass, and the equivalent area they open to (Appendix D)", null);
-            foreach (var opening in overheating.Openings)
-                openings.Items.Add(Item($"{opening.Name} in {opening.Room.Name}: {opening.Glazing:0.00} m² of glass, facing {(opening.Bearing is { } way ? Compass(way) : "up")}; " +
-                                        $"opens {opening.Equivalent:0.00} m² by day, {opening.NightEquivalent:0.00} at night - {opening.Note}", opening.Element));
-            part.Items.Add(openings);
-            _tree.Items.Add(part);
-        }
+        OverheatingParts(overheating);
 
         // What was taken that the model does not say.
         var model = assessment.Model;
@@ -437,6 +437,35 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
     }
 
     /// <summary>The nearest of the sixteen compass points to a bearing from true north.</summary>
+    /// <summary>Part O's checks for each residential unit, and each room and opening as the simplified method counts them.</summary>
+    private void OverheatingParts(IReadOnlyList<OverheatingAssessment> all)
+    {
+        foreach (var overheating in all)
+        {
+            var part = Item($"Overheating{(overheating.Unit.Length > 0 ? $" - {overheating.Unit}" : string.Empty)} - Approved Document O, simplified method  -  {overheating.Checks.Count(check => check.Met)} of {overheating.Checks.Count} met", null, all.Count == 1 || !overheating.Complies);
+            part.Items.Add(Item($"{overheating.Said} is {overheating.Location}; {overheating.CrossVentilation}. Its floor {overheating.FloorArea:0.0} m², its glazing {overheating.Glazing:0.00} m², most of it facing {overheating.Facade}; " +
+                                $"it opens to {overheating.TotalFree:0.00} m² of equivalent area against {overheating.TotalFreeRequired:0.00}.", null));
+            foreach (var check in overheating.Checks)
+            {
+                var item = Item($"{(check.Met ? "✓" : "✗")} {check.Requirement}: {check.Detail}", check.Element);
+                ((TextBlock)item.Header).Foreground = check.Met ? Met : Unmet;
+                part.Items.Add(item);
+            }
+
+            var rooms = Item("Rooms - their glazing as a share of their floor, and a bedroom's opening at night", null);
+            foreach (var room in overheating.Rooms.OrderByDescending(room => room.Share))
+                rooms.Items.Add(Item($"{room.Name}: {room.Glazing:0.00} m² of glass, {room.Share * 100:0.#}% of {room.FloorArea:0.0} m², most facing {room.Facade}" +
+                                     (room.Bedroom ? $"; opens {room.NightFree:0.00} m² at night" : string.Empty), room.Room));
+            part.Items.Add(rooms);
+            var openings = Item("Openings - their glass, and the equivalent area they open to (Appendix D)", null);
+            foreach (var opening in overheating.Openings)
+                openings.Items.Add(Item($"{opening.Name} in {opening.Room.Name}: {opening.Glazing:0.00} m² of glass, facing {(opening.Bearing is { } way ? Compass(way) : "up")}; " +
+                                        $"opens {opening.Equivalent:0.00} m² by day, {opening.NightEquivalent:0.00} at night - {opening.Note}", opening.Element));
+            part.Items.Add(openings);
+            _tree.Items.Add(part);
+        }
+    }
+
     internal static string Compass(double bearing)
     {
         var points = new[] { "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW" };

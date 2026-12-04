@@ -1341,6 +1341,9 @@ internal sealed class ComponentDto
     /// <summary>The floor or flat roof it stands on, its elevation from that slab's top.</summary>
     public Guid? StandsOn { get; set; }
 
+    /// <summary>A parking space's: whom it is for - a dwelling, or the premises that are not one; none in older files.</summary>
+    public string? AssignedTo { get; set; }
+
     public string Mark { get; set; } = string.Empty;
     public string Comments { get; set; } = string.Empty;
     public string Workset { get; set; } = "Workset1";
@@ -1479,6 +1482,9 @@ internal sealed class ProjectInformationDto
 
     /// <summary>The people at work in a building other than a home (the Workplace Regulations); none in a file from before, or to count desks.</summary>
     public int? PeopleAtWork { get; set; }
+
+    /// <summary>The pupils a school takes; none in a file from before, or to take 30 a classroom.</summary>
+    public int? Pupils { get; set; }
 
     public bool ReduceImposedLoads { get; set; }
 
@@ -2519,6 +2525,9 @@ internal sealed class StairTypeDto
     public double Going { get; set; }
     public double Nosing { get; set; }
     public double TreadThickness { get; set; }
+
+    /// <summary>A cast stair's waist, mm; none in older files - 150 taken.</summary>
+    public double WaistThickness { get; set; }
     public bool OpenRisers { get; set; }
     public bool RiserBars { get; set; }
     public string Support { get; set; } = "ClosedStrings";

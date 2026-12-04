@@ -40,7 +40,7 @@ public partial class MainWindow
     private void SaveHandover(bool guide)
     {
         var title = guide ? "Home User Guide" : "Operation and Maintenance Manual";
-        if (HandoverReport.WhyNot(_document) is { } why)
+        if (((guide ? Core.Architecture.Domestic.NotHomes(_document) : null) ?? HandoverReport.WhyNot(_document)) is { } why)
         {
             MessageBox.Show(this, why, title, MessageBoxButton.OK, MessageBoxImage.Information);
             return;

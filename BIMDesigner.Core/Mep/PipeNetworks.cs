@@ -19,6 +19,19 @@ public sealed record PipeLoad(double Load, double Highest, double Downstream, do
     /// <summary>On a foul drain, how many dwellings the fittings it serves are in - each flat named in its rooms' Dwelling one, a house of none named one.</summary>
     public int Dwellings { get; init; }
 
+    /// <summary>
+    /// On a foul drain of a building other than a home: the discharge units of the fittings it serves, BS EN 12056-2's (Table 2, System III), the
+    /// largest of them, the frequency factor K they are used with (Table 3), and how many dwellings named in their rooms it serves - none of these
+    /// where Approved Document H Table 5's flows from dwellings give what it carries.
+    /// </summary>
+    public double DischargeUnits { get; init; }
+
+    public double LargestUnit { get; init; }
+
+    public double Frequency { get; init; }
+
+    public int Homes { get; init; }
+
     /// <summary>Its end nearer the source - downstream, on a drain - and its other end.</summary>
     public Point3D Near { get; init; }
 
@@ -258,6 +271,12 @@ public static class PipeNetworks
         using var outlines = foul ? new RoomsOf.Outlines() : null;
         var homesAt = new Dictionary<int, HashSet<string>>();
         var homesBehind = new Dictionary<int, HashSet<string>>();
+
+        // On a foul drain of a building other than a home, the discharge units of each node's fittings and of all behind it: what BS EN 12056-2
+        // gives the flow by (2026-12-04 audit: a gym's twenty WCs were taken at one home's 2.5 l/s).
+        var frequency = foul && !document.ProjectInformation.ClearanceStandard.IsUs() && !Architecture.Domestic.Rules(document) ? Drainage.FrequencyFactor(document).K : 0;
+        var unitsAt = new Dictionary<int, (double Sum, double Largest)>();
+        var unitsBehind = new Dictionary<int, (double Sum, double Largest)>();
         static HashSet<string> Homes(Dictionary<int, HashSet<string>> homes, int node) =>
             homes.TryGetValue(node, out var known) ? known : homes[node] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -290,6 +309,11 @@ public static class PipeNetworks
                 draws[node] = (known.Load + load, Math.Max(known.Highest, highest), known.Units + units, known.Fittings + 1,
                     known.Wcs + (form is ComponentForm.Toilet or ComponentForm.WallHungToilet ? 1 : 0), known.Heat + heat);
                 if (foul) Homes(homesAt, node).Add(Dwellings.Of(document, member));
+                if (frequency > 0 && document.FindType<ComponentType>(member.TypeId) is { } kind && Drainage.DischargeUnits(kind) is > 0 and var units12056)
+                {
+                    var was = unitsAt.GetValueOrDefault(node);
+                    unitsAt[node] = (was.Sum + units12056, Math.Max(was.Largest, units12056));
+                }
             }
         }
 
@@ -357,6 +381,10 @@ public static class PipeNetworks
                 if (homesAt.TryGetValue(node, out var here)) homes.UnionWith(here);
             }
 
+            var unitsBeyond = unitsBehind.GetValueOrDefault(node);
+            var unitsHere = unitsAt.GetValueOrDefault(node);
+            var unitsAll = (Sum: unitsBeyond.Sum + unitsHere.Sum, Largest: Math.Max(unitsBeyond.Largest, unitsHere.Largest));
+
             if (!parent.TryGetValue(node, out var up)) continue;
             if (us && supplied.TryGetValue(node, out var going))
                 foreach (var (fixture, supply) in going)
@@ -366,8 +394,11 @@ public static class PipeNetworks
             {
                 Fittings = all.Fittings, Wcs = all.Wcs, Near = nodes.Points[up.From], Far = nodes.Points[node],
                 Toward = parent.TryGetValue(up.From, out var on) ? on.Pipe : null, NearJoins = links.GetValueOrDefault(up.From)?.Count ?? 0, Heat = all.Heat,
-                Dwellings = homes is null ? 0 : Dwellings.Count(homes)
+                Dwellings = homes is null ? 0 : Dwellings.Count(homes),
+                DischargeUnits = unitsAll.Sum, LargestUnit = unitsAll.Largest, Frequency = frequency, Homes = homes?.Count(name => name.Length > 0) ?? 0
             };
+            var unitsAbove = unitsBehind.GetValueOrDefault(up.From);
+            unitsBehind[up.From] = (unitsAbove.Sum + unitsAll.Sum, Math.Max(unitsAbove.Largest, unitsAll.Largest));
             if (homes is not null) Homes(homesBehind, up.From).UnionWith(homes);
             var above = behind.GetValueOrDefault(up.From);
             behind[up.From] = (above.Load + all.Load, Math.Max(above.Highest, all.Highest), Math.Max(above.Downstream, all.Downstream + up.Pipe.Length),

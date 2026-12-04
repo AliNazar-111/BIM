@@ -84,6 +84,7 @@ public static partial class ProjectFile
                 PhasedEvacuation = document.ProjectInformation.PhasedEvacuation,
                 WheelchairAccessible = document.ProjectInformation.WheelchairAccessible ? true : null,
                 PeopleAtWork = document.ProjectInformation.PeopleAtWork > 0 ? document.ProjectInformation.PeopleAtWork : null,
+                Pupils = document.ProjectInformation.Pupils > 0 ? document.ProjectInformation.Pupils : null,
                 ReduceImposedLoads = document.ProjectInformation.ReduceImposedLoads,
                 WaterOptionalRequirement = document.ProjectInformation.WaterOptionalRequirement,
                 Ground = document.ProjectInformation.Ground.ToString(),
@@ -317,7 +318,7 @@ public static partial class ProjectFile
             dto.StairTypes.Add(new StairTypeDto
             {
                 Id = type.Id, Name = type.Name, TypeMark = type.TypeMark, FireRating = type.FireRating.Length == 0 ? null : type.FireRating, Construction = type.Construction.ToString(),
-                MaxRiser = type.MaxRiser, Going = type.Going, Nosing = type.Nosing, TreadThickness = type.TreadThickness,
+                MaxRiser = type.MaxRiser, Going = type.Going, Nosing = type.Nosing, TreadThickness = type.TreadThickness, WaistThickness = type.WaistThickness,
                 OpenRisers = type.OpenRisers, RiserBars = type.RiserBars, Support = type.Support.ToString(), Balustrade = type.Balustrade.ToString(),
                 HandrailProfile = type.HandrailProfile.ToString(), HandrailWidth = type.HandrailWidth, HandrailDepth = type.HandrailDepth,
                 WallClearance = type.WallClearance, HandrailExtension = type.HandrailExtension, HandrailEnds = type.HandrailEnds.ToString(),
@@ -1497,6 +1498,7 @@ public static partial class ProjectFile
                 StandsOn = component.StandsOn,
                 FlipFacing = component.FlipFacing,
                 FlipHand = component.FlipHand,
+                AssignedTo = component.AssignedTo.Length > 0 ? component.AssignedTo : null,
                 Mark = component.Mark,
                 Comments = component.Comments,
                 Workset = component.Workset,
@@ -1938,6 +1940,7 @@ public static partial class ProjectFile
         document.ProjectInformation.PhasedEvacuation = dto.Project.PhasedEvacuation;
         document.ProjectInformation.WheelchairAccessible = dto.Project.WheelchairAccessible == true;
         document.ProjectInformation.PeopleAtWork = dto.Project.PeopleAtWork is > 0 and < 100000 ? dto.Project.PeopleAtWork.Value : 0;
+        document.ProjectInformation.Pupils = dto.Project.Pupils is > 0 and < 100000 ? dto.Project.Pupils.Value : 0;
         document.ProjectInformation.ReduceImposedLoads = dto.Project.ReduceImposedLoads;
         document.ProjectInformation.WaterOptionalRequirement = dto.Project.WaterOptionalRequirement;
         document.ProjectInformation.Ground = ParseEnum(dto.Project.Ground, GroundType.FirmClay);
@@ -2189,6 +2192,7 @@ public static partial class ProjectFile
                 Going = double.IsFinite(type.Going) && type.Going >= 150 ? type.Going : 225,
                 Nosing = double.IsFinite(type.Nosing) && type.Nosing >= 0 ? type.Nosing : 20,
                 TreadThickness = double.IsFinite(type.TreadThickness) && type.TreadThickness >= 15 ? type.TreadThickness : 30,
+                WaistThickness = double.IsFinite(type.WaistThickness) && type.WaistThickness >= 50 ? type.WaistThickness : 150,
                 OpenRisers = type.OpenRisers, RiserBars = type.RiserBars,
                 Support = ParseEnum(type.Support, StairSupport.ClosedStrings), Balustrade = ParseEnum(type.Balustrade, StairBalustrade.Balusters),
                 HandrailProfile = ParseEnum(type.HandrailProfile, HandrailProfile.Round),
@@ -3595,6 +3599,7 @@ public static partial class ProjectFile
                 StandsOn = component.StandsOn,
                 FlipFacing = component.FlipFacing,
                 FlipHand = component.FlipHand,
+                AssignedTo = component.AssignedTo ?? string.Empty,
                 Mark = component.Mark,
                 Comments = component.Comments,
                 Workset = component.Workset,

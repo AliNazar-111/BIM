@@ -144,10 +144,54 @@ public static class Drainage
     /// What a drain carries, l/s: a foul drain with a WC on it the flow Approved Document H Table 5 gives the dwellings it serves - 2.5 from one, 3.5 from
     /// five, 4.1 from ten, on to 5.8 from thirty - under 1 l/s without, taken at 1; a rainwater drain its roofs' effective area by the rainfall; none for one
     /// carrying nothing.
+    ///
+    /// A building other than a home's foul drain - whose fittings are no household group's, which Table 5 is (2.32) - carries what BS EN 12056-2 gives
+    /// its fittings' discharge units, as Approved Document H (1.1, Appendix A) has such a building's drainage designed: Qww = K √ΣDU, K the frequency
+    /// factor of the building's use (Table 3); no less than its largest appliance's own, and no less than Table 5's flow from the dwellings named in it
+    /// that it serves - flats over a shop.
     /// </summary>
     public static double? Flow(SystemKind kind, PipeLoad load) => kind == SystemKind.Rainwater
         ? load.Load > 0 ? load.Load * Rainfall : null
+        : load.Frequency > 0 && load.DischargeUnits > 0
+            ? Math.Max(Math.Max(load.Frequency * Math.Sqrt(load.DischargeUnits), load.LargestUnit), load.Homes > 0 ? Dwellings.Flow(load.Homes) : 0)
         : load.Wcs > 0 ? Dwellings.Flow(Math.Max(1, load.Dwellings)) : load.Fittings > 0 ? 1.0 : null;
+
+    /// <summary>
+    /// An appliance's discharge units, l/s: BS EN 12056-2 Table 2 for System III - the single discharge stack system the UK builds - as CPDA's
+    /// drainage design guide sets it out: a washbasin or bidet 0.3, a shower without a plug 0.4, a single urinal with a cistern 0.4, a bath or a
+    /// kitchen sink 1.3, a household dishwasher 0.2, a washing machine up to 12 kg 1.2 (up to 6 kg 0.6 - a machine is taken as the larger, the size
+    /// not being known), a WC by its cistern - 6 l 1.2 to 1.7, 7.5 l 1.4 to 1.8, 9 l 1.6 to 2.0 by its type, the higher taken; one of less than
+    /// 6 l as a 6 l one, System III having no row for less. None for anything else.
+    /// </summary>
+    public static double DischargeUnits(ComponentType type) => type.Form switch
+    {
+        ComponentForm.Basin => 0.3,
+        ComponentForm.Shower or ComponentForm.Urinal => 0.4,
+        ComponentForm.Bath or ComponentForm.Sink => 1.3,
+        ComponentForm.Dishwasher => 0.2,
+        ComponentForm.WashingMachine => 1.2,
+        ComponentForm.Toilet or ComponentForm.WallHungToilet => type.FlushVolume <= 6 + 1e-9 ? 1.7 : type.FlushVolume <= 7.5 + 1e-9 ? 1.8 : 2.0,
+        _ => 0
+    };
+
+    /// <summary>
+    /// The frequency factor K a building's appliances are used with, and the use it is said for (BS EN 12056-2 Table 3): 0.5 for intermittent use - a
+    /// dwelling, guesthouse or office, a shop, a factory or a store; 0.7 for frequent use - a hospital, school, restaurant or hotel, a care home, a
+    /// pub; 1.0 for congested use - toilets and showers open to the public, a gym's, a pool's, a stadium's; 1.2 for special use - a laboratory.
+    /// </summary>
+    public static (double K, string Use) FrequencyFactor(BimDocument document)
+    {
+        var words = Architecture.Toilets.WordsOf(document.ProjectInformation.BuildingType);
+        bool Any(params string[] names) => names.Any(words.Contains);
+        if (Any("laboratory", "laboratories", "lab", "labs")) return (1.2, "special use, a laboratory");
+        if (Any("public") && Any("toilet", "toilets", "convenience", "conveniences")
+            || Any("gym", "gymnasium", "swimming", "pool", "leisure", "sports", "sport", "stadium", "arena", "changing"))
+            return (1.0, "congested use, toilets and showers open to the public");
+        if (Any("hospital", "hospice", "school", "schools", "college", "university", "academy", "nursery", "restaurant", "restaurants", "cafe", "café", "canteen",
+                "takeaway", "pub", "bar", "hotel", "motel", "hostel", "prison") || Any("care", "nursing") && Any("home", "homes"))
+            return (0.7, "frequent use - a hospital, school, restaurant or hotel");
+        return (0.5, "intermittent use - a dwelling, guesthouse or office");
+    }
 
     /// <summary>How flat a drain may be laid, as a fall in mm a metre: Approved Document H Table 6 for foul water, 3.15 for rainwater.</summary>
     public static (double Fall, string Said) Flattest(SystemKind kind, double bore, int wcs) => kind == SystemKind.Rainwater
@@ -315,6 +359,7 @@ public static class Drainage
             var pipes = PipeNetworks.PipesOf(document, system);
             if (pipes.Count == 0) continue;
             var network = PipeNetworks.Trace(document, system);
+
             foreach (var downpipe in network.Downpipes) drained.Add(downpipe.Id);
 
             // Pumped: the chamber the drains run into holds a day's inflow (2.39); the rising main from a pump runs as it is pumped.
@@ -380,7 +425,7 @@ public static class Drainage
 
                 // What it carries against what it takes at its fall.
                 if (!us && !pipe.Upright && fall > 0.05 && Flow(system.Kind, load) is { } flow && Capacity(system.Kind, bore, fall) is var takes && flow > takes + 1e-6)
-                    yield return new MepProblem(pipe, $"it carries {flow:0.0} l/s - at 1:{1000 / fall:0} a {bore:0} drain takes {takes:0.0} l/s {(system.Kind == SystemKind.Foul ? "running three quarters full" : "running full")} (Colebrook-White, ks {Roughness(system.Kind):0.0} mm)");
+                    yield return new MepProblem(pipe, $"it carries {flow:0.0} l/s{(load.Frequency > 0 ? $" - {load.Frequency:0.0#} √{load.DischargeUnits:0.0} discharge units by BS EN 12056-2" : string.Empty)} - at 1:{1000 / fall:0} a {bore:0} drain takes {takes:0.0} l/s {(system.Kind == SystemKind.Foul ? "running three quarters full" : "running full")} (Colebrook-White, ks {Roughness(system.Kind):0.0} mm)");
 
                 // Where it lies: its cover, the floor over it, the footings beside it.
                 if (!us)

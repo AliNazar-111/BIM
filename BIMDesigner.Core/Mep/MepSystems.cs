@@ -86,7 +86,7 @@ public static class MepSystems
     {
         var name = document.FindType<ComponentType>(component.TypeId)?.Name ?? "It";
         var feeding = ConnectorsOf(document, component).FirstOrDefault(connector => connector.Kind == system.Kind && connector.Feeds);
-        if (feeding is null) return $"{name} cannot feed {system.Kind.Title().ToLowerInvariant()}{(system.Kind.Fed() is { } fed ? $" - {fed} does" : string.Empty)}";
+        if (feeding is null) return $"{name} cannot feed {system.Kind.Title().ToLowerInvariant()}{(system.Kind.Fed(document.ProjectInformation.ClearanceStandard.IsUs()) is { } fed ? $" - {fed} does" : string.Empty)}";
         if (!feeding.FeedsMany && FedBy(document, component, system.Kind).FirstOrDefault(other => !ReferenceEquals(other, system)) is { } taken)
             return $"{name} feeds {taken.Name} already";
         return null;
@@ -244,8 +244,10 @@ public static class MepSystems
             if (!connected) open.Add(kind);
         }
 
-        // A lone smoke alarm has nothing to be linked to.
-        if (open.Contains(SystemKind.FireAlarm) && Alarms(document).Count < 2) open.Remove(SystemKind.FireAlarm);
+        // A lone home smoke alarm has nothing to be linked to; a call point, a detector or a sounder still belongs on the building's system (2026-12-04 audit).
+        if (open.Contains(SystemKind.FireAlarm) && Alarms(document).Count < 2
+            && document.FindType<ComponentType>(component.TypeId)?.Form is ComponentForm.SmokeAlarm or ComponentForm.HeatAlarm)
+            open.Remove(SystemKind.FireAlarm);
         return open;
     }
 
@@ -271,7 +273,8 @@ public static class MepSystems
             // A home's alarm in a building other than a dwelling is the wrong alarm (Architecture.Alarms, round 118): not wired as a home's either.
             if (type.Form is ComponentForm.SmokeAlarm or ComponentForm.HeatAlarm && !us && !Domestic.Rules(document, component)) continue;
             foreach (var kind in OpenKinds(document, component))
-                problems.Add(new MepProblem(component, Unconnected(type, kind, feeds: Connectors.Of(type).Any(connector => connector.Kind == kind && connector.Feeds && !connector.Optional), us)));
+                problems.Add(new MepProblem(component, Unconnected(type, kind, feeds: Connectors.Of(type).Any(connector => connector.Kind == kind && connector.Feeds && !connector.Optional), us,
+                    home: Domestic.Rules(document, component))));
         }
 
         problems.AddRange(SystemChecks(document, null));
@@ -347,14 +350,16 @@ public static class MepSystems
         {
             var members = MembersOf(document, system);
             if (members.Count == 0) yield return new MepProblem(system, "it has no fittings on it");
-            if (system.Kind.Fed() is { } fed && SourceOf(document, system) is null)
+            if (system.Kind.Fed(us) is { } fed && SourceOf(document, system) is null)
                 yield return new MepProblem(system, Drainage.IsDrainage(system.Kind) ? $"it drains nowhere yet - {fed} takes it" : $"nothing feeds it - {fed} does");
         }
 
         // The alarms linked as one: BS 5839-6, or the IRC's R314.4.
         if (only is null or { Kind: SystemKind.FireAlarm })
         {
-            var interlinks = systems.Where(system => system.Kind == SystemKind.FireAlarm && MembersOf(document, system).Count > 0).ToList();
+            // Of home alarms only: a building's fire alarm may have its zones and loops (2026-12-04 audit).
+            var interlinks = systems.Where(system => system.Kind == SystemKind.FireAlarm && MembersOf(document, system).Count > 0
+                && MembersOf(document, system).All(member => document.FindType<ComponentType>(member.TypeId)?.Form is ComponentForm.SmokeAlarm or ComponentForm.HeatAlarm)).ToList();
             if (interlinks.Count > 1)
                 foreach (var system in interlinks.Where(system => only is null || ReferenceEquals(system, only)))
                     yield return new MepProblem(system, $"the alarms are split between {interlinks.Count} interlinks - " + (us
@@ -370,9 +375,20 @@ public static class MepSystems
                                                      && !MembersOf(document, zone).Any(member => document.FindType<ComponentType>(member.TypeId)?.Form == ComponentForm.Thermostat)))
                 yield return new MepProblem(zone, "it has no room thermostat - Approved Document L (2021) gives each heating zone its own time and temperature control");
 
-            if (zones.Count == 1 && (only is null || ReferenceEquals(zones[0], only)) && Domestic.Rules(document) && DwellingArea(document) is var area and >= TwoZoneArea)
-                yield return new MepProblem(zones[0],
-                    $"the rooms come to {Units.OfSquareMetres(area, "0")} - Approved Document L (2021) asks a new dwelling of {Units.OfSquareMetres(TwoZoneArea, "0")} or more for two heating zones at least, each with its own time and temperature control");
+            // 5.14: each dwelling of 150 m² or more, its own rooms and the zones heating them - a block's flats one by one, a shop's flats too (2026-12-04
+            // audit: a block's flats were added up as one home, and flats over a shop asked nothing).
+            foreach (var (name, rooms) in Dwellings.Homes(document))
+            {
+                var area = name.Length == 0 ? DwellingArea(document)
+                    : rooms.Select(room => room.GetBoundary(document)).Where(boundary => boundary.IsEnclosed).Sum(boundary => boundary.Area) / 1e6;
+                if (area < TwoZoneArea) continue;
+                var own = rooms.ToHashSet();
+                var serving = name.Length == 0 ? zones
+                    : zones.Where(zone => MembersOf(document, zone).Any(member => Heats(document, member) && RoomsOf.Of(document, member) is { } room && own.Contains(room))).ToList();
+                if (serving.Count == 1 && (only is null || ReferenceEquals(serving[0], only)))
+                    yield return new MepProblem(serving[0],
+                        $"{(name.Length == 0 ? "the rooms come" : $"{name}'s rooms come")} to {Units.OfSquareMetres(area, "0")} - Approved Document L (5.14) asks a new dwelling of {Units.OfSquareMetres(TwoZoneArea, "0")} or more with wet heating for two heating zones at least: two independently controlled circuits, each with its own time and temperature control");
+            }
         }
     }
 
@@ -385,7 +401,7 @@ public static class MepSystems
         document.All<Room>().Select(room => room.GetBoundary(document)).Where(boundary => boundary.IsEnclosed).Sum(boundary => boundary.Area) / 1e6;
 
     /// <summary>What a fitting not connected to a kind is wanting, and the rule asking for it.</summary>
-    private static string Unconnected(ComponentType type, SystemKind kind, bool feeds, bool us)
+    private static string Unconnected(ComponentType type, SystemKind kind, bool feeds, bool us, bool home = true)
     {
         var what = kind.Title().ToLowerInvariant();
         if (feeds) return $"it feeds no {what} system";
@@ -400,6 +416,7 @@ public static class MepSystems
             SystemKind.Power when alarm => us
                 ? "not on a circuit - IRC R314.6 has a smoke alarm take its power from the building's wiring, with a battery behind it"
                 : "not on a circuit - BS 5839-6, which Approved Document B (1.1) follows, has the alarms mains powered, with a standby supply",
+            SystemKind.FireAlarm when !us && !alarm && !home => "not on the fire alarm system - Approved Document B Volume 2 (1.8) has a fire detection and alarm system comply with BS 5839-1, its call points, detectors and sounders wired to its panel",
             SystemKind.FireAlarm => us
                 ? "not interconnected - IRC R314.4 interconnects the smoke alarms of a dwelling so that one sounding sounds them all"
                 : "not linked to the others - BS 5839-6, which Approved Document B (1.1) follows, links the alarms so that one sounding sounds them all",

@@ -127,7 +127,7 @@ public partial class MainWindow
         var members = MepSystems.MembersOf(_document, system).Count;
         var fed = MepSystems.SourceOf(_document, system) is { } source
             ? $", fed by {MepSystems.Describe(_document, source)}"
-            : kind.Fed() is { } feeds ? $" - nothing feeds it yet: Pick Source and click {feeds}" : string.Empty;
+            : kind.Fed(_document.ProjectInformation.ClearanceStandard.IsUs()) is { } feeds ? $" - nothing feeds it yet: Pick Source and click {feeds}" : string.Empty;
         var runs = pipes.Count > 0 ? $", with the {pipes.Count} pipe{(pipes.Count == 1 ? string.Empty : "s")} drawn to them" : ducts.Count > 0 ? $", with the {ducts.Count} duct{(ducts.Count == 1 ? string.Empty : "s")} drawn to them" : string.Empty;
         StatusHint.Text = $"{system.Name} made of {members} fitting{(members == 1 ? string.Empty : "s")}{runs}{fed}. Edit System clicks more on.";
     }

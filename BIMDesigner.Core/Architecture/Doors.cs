@@ -396,7 +396,8 @@ public static class Doors
 
         // Fire doors: into an integral garage, and onto the stair of a house with a storey over 4.5 m.
         var (swingRoom, otherRoom) = RoomsBeside(document, door);
-        var garage = swingRoom is not null && otherRoom is not null && Garage(document, swingRoom) != Garage(document, otherRoom);
+        // A home's and its garage's - not a car showroom's or an office's car park (2026-12-04 audit).
+        var garage = swingRoom is not null && otherRoom is not null && Garage(document, swingRoom) != Garage(document, otherRoom) && Domestic.Rules(document, swingRoom, otherRoom);
         var minutes = FireMinutes(type.FireRating);
         if (garage && (minutes < (standard.IsUs() ? 20 : 30) || !type.SelfClosing))
             Add($"it opens into the garage, {(minutes > 0 ? $"rated {minutes} minutes" : "not fire-rated")}{(type.SelfClosing ? string.Empty : " and with no closer")}.",
@@ -404,7 +405,9 @@ public static class Doors
                     ? "IRC R302.5.1 asks for a door between a garage and the house to be solid, or rated 20 minutes, and self-closing and self-latching."
                     : "Approved Document B (5.6, Table C1 item 11a, C5) asks for a door between a house and its garage of FD30S - 30 minutes - and self-closing.");
 
-        if (!standard.IsUs() && !garage && swingRoom is not null && otherRoom is not null && Kept(document, "high storey", () => HasHighStorey(document)) && minutes < 20)
+        // A house's only (2026-12-04 audit: asked of the doors off an office's or a shop's stair as well).
+        if (!standard.IsUs() && !garage && FireDesign.UseOf(document) == BuildingUse.House && swingRoom is not null && otherRoom is not null
+            && Kept(document, "high storey", () => HasHighStorey(document)) && minutes < 20)
         {
             var stair = Kept(document, "stair rooms", () => StairRooms(document));
             var onto = stair.Contains(swingRoom) ? otherRoom : stair.Contains(otherRoom) ? swingRoom : null;

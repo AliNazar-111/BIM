@@ -48,7 +48,7 @@ public sealed class DaylightSettings
 public readonly record struct DaylightPoint(Point2D At, double Factor);
 
 /// <summary>
-/// A room's daylight: its kind and the UK annex's target for it, lux; its daylight factors over its reference
+/// A room's daylight: its kind and the UK annex's target for it, lux - a home's room's; its daylight factors over its reference
 /// plane; the factor half of it reaches and the one 95% of it does; the level of BS EN 17037 that reaches;
 /// whether it meets the UK annex's target; and the hours of sun its windows let in on the day, and their level.
 /// </summary>
@@ -63,7 +63,15 @@ public sealed record RoomDaylight(
     bool? MeetsAnnex,
     double SunHours,
     DaylightLevel SunLevel,
-    int Windows);
+    int Windows)
+{
+    /// <summary>
+    /// Whether it has the daylight it is set against: a home's room in England the UK annex's target over half its plane; any other room - an
+    /// office's, a classroom, a care home's lounge - and a US project's, BS EN 17037's own minimum level, 300 lux over half its plane and 100 over
+    /// 95% of it (2026-12-04 audit: a room in a building other than a home was shown short, against no target).
+    /// </summary>
+    public bool Meets => Target is not null ? MeetsAnnex == true : Level != DaylightLevel.Below;
+}
 
 /// <summary>A home's daylight, room by room, and what it was worked out with: the light outside and where it comes from, the day sunlight was counted on, the least altitude it counted from at the latitude, and the grid's spacing, mm.</summary>
 public sealed record DaylightResult(
@@ -94,8 +102,10 @@ public sealed record DaylightResult(
 /// its minimum level, 500 and 300 at medium, 750 and 500 at high - over the median diffuse illuminance outside:
 /// London's 14,100 lux (Table A.3) in the UK, which makes them 2.1% and 0.7%. A home in England is asked the UK
 /// annex's lower targets over half its plane: 100 lux in a bedroom, 150 in a living room, 200 in a kitchen or a
-/// room with one (0.7%, 1.1% and 1.4%), as BRE 209 (2022) recommends them. Table A.3 has no American city: a US
-/// project is worked with London's figure unless its own is set.
+/// room with one (0.7%, 1.1% and 1.4%), as BRE 209 (2022) recommends them. A room in a building other than a home - an
+/// office, a classroom, a care home's lounge, the shop under the flats - the annex does not set targets for, and it is
+/// held to the standard's own minimum level. Table A.3 has no American city: a US project is worked with London's
+/// figure unless its own is set.
 ///
 /// Sunlight is counted on the day set - 21 March, as BRE 209 takes it - every five minutes, at the middle of each
 /// window on the inside of its glass, 1.2 m over the floor or 0.3 m over its sill, whichever is higher: the sun
@@ -439,7 +449,8 @@ public static class Daylight
 
             var median = Reached(factors, 0.5);
             var least = Reached(factors, 0.95);
-            var target = AnnexTarget(kind);
+            // The UK annex's targets are a dwelling's rooms' (2026-12-04 audit: an office was held to a study's).
+            var target = Architecture.Domestic.Rules(document, room) ? AnnexTarget(kind) : null;
             var sun = SunPoints(document, room, boundary);
             var hours = SunHoursAt(document, scene, sun, settings.SunlightDate);
             results.Add(new RoomDaylight(room, kind, target, grid.Select((at, i) => new DaylightPoint(at, factors[i])).ToList(),

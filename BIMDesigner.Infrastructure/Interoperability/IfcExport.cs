@@ -87,6 +87,16 @@ public static partial class IfcExport
     /// <summary>Our model is millimetres, and so is the file. Nothing is scaled on the way out.</summary>
     private const double Precision = 1e-5;
 
+    /// <summary>A project's currency as ISO 4217 has it, from the cost plan's symbol: £ GBP, $ USD, € EUR - or a code given as one.</summary>
+    internal static string CurrencyCodeOf(BimDocument document) => CostPlanning.Currency(document).Trim() switch
+    {
+        "£" => "GBP",
+        "$" or "US$" => "USD",
+        "€" => "EUR",
+        var code when code.Length == 3 && code.All(char.IsAsciiLetterUpper) => code,
+        _ => document.ProjectInformation.ClearanceStandard.IsUs() ? "USD" : "GBP"
+    };
+
     public static void Save(BimDocument document, string path, IfcExportOptions? options = null)
     {
         using var model = Build(document, options ?? new IfcExportOptions());
@@ -250,12 +260,15 @@ public static partial class IfcExport
             foreach (var room in _document.All<Room>()) ExportRoom(room);
             ExportDwellings();
             ExportGrids();
-            ExportClassifications();
-            ExportProgramme();
-            ExportHandover();
+
+            // The services, the analytical model and the joints before what refers to them - their classification, their tasks in the
+            // programme, their asset groups (2026-12-04 audit: exported after those, pipes, ducts, trays and valves had none of them).
             ExportSystems(building);
             if (Analytical) ExportAnalytical(building);
             ExportJoints();
+            ExportClassifications();
+            ExportProgramme();
+            ExportHandover();
 
             // Each element's base quantities (round 177); the site, the building and its storeys measured; then the levels that are only
             // references folded into their storeys.
@@ -407,11 +420,7 @@ public static partial class IfcExport
                     parts.Add(fastener);
                 }
 
-                New<IfcRelAggregates>(relation =>
-                {
-                    relation.RelatingObject = assembly;
-                    relation.RelatedObjects.AddRange(parts);
-                });
+                Aggregate(assembly, parts);
 
                 // What it joins the member to.
                 Element? held = laid.HeldBy ?? (laid.Member is Column column ? Footings.Under(_document, column) : null);
@@ -479,7 +488,7 @@ public static partial class IfcExport
             });
             WriteQuantities(building, "Qto_BuildingBaseQuantities",
                 LengthQuantity("Height", whole.Height),
-                whole.EaveHeight is { } eaves ? LengthQuantity("EaveHeight", eaves) : null,
+                whole.EaveHeight is { } eaves ? LengthQuantity("EavesHeight", eaves) : null,
                 AreaQuantity("FootprintArea", whole.Footprint / 1e6),
                 AreaQuantity("GrossFloorArea", whole.GrossArea / 1e6),
                 AreaQuantity("NetFloorArea", whole.NetArea / 1e6),
@@ -761,6 +770,16 @@ public static partial class IfcExport
             }
 
             foreach (var type in _document.ElementTypes) Code(type.ClassificationCode, type.Id);
+
+            // The pipe and duct fittings, classified as their runs' types' fittings are (round 187).
+            foreach (var (code, id) in _fittingCodes) Code(code, id);
+
+            // The parts of a whole that are no element of the model's: a curtain wall's mullions, panels and anchors (2026-12-04 audit) - in Uniclass.
+            foreach (var (code, item) in _partCodes.Where(part => part.Code.Length > 0 && (table.System.StartsWith("Uniclass", StringComparison.OrdinalIgnoreCase) || table.Find(part.Code) is not null)))
+            {
+                if (!coded.TryGetValue(code.Trim(), out var list)) coded[code.Trim()] = list = new List<IfcObjectDefinition>();
+                if (!list.Contains(item)) list.Add(item);
+            }
             if (coded.Count == 0) return;
 
             var system = New<Xbim.Ifc4.ExternalReferenceResource.IfcClassification>(c =>
@@ -906,6 +925,9 @@ public static partial class IfcExport
                 assignment.Units.Add(SiUnit(IfcUnitEnum.PLANEANGLEUNIT, IfcSIUnitName.RADIAN));
                 assignment.Units.Add(SiUnit(IfcUnitEnum.THERMODYNAMICTEMPERATUREUNIT, IfcSIUnitName.DEGREE_CELSIUS));
                 assignment.Units.Add(SiUnit(IfcUnitEnum.POWERUNIT, IfcSIUnitName.WATT));
+
+                // The currency the costs written are in (2026-12-04 audit: IfcMonetaryMeasure written with no currency declared).
+                assignment.Units.Add(New<IfcMonetaryUnit>(unit => unit.Currency = CurrencyCodeOf(_document)));
                 if (Analytical) AnalyticalUnits(assignment);
             });
 
@@ -1080,10 +1102,11 @@ public static partial class IfcExport
         // What each element went out as, for the programme's tasks to name what they build.
         private readonly Dictionary<Guid, IfcProduct> _products = new();
 
-        private void Contain(Element element, IfcProduct product)
+        /// <summary>A product contained in its storey - the one given, where it is placed in another's frame than its own level's.</summary>
+        private void Contain(Element element, IfcProduct product, IfcBuildingStorey? placedIn = null)
         {
             _products.TryAdd(element.Id, product);
-            if (StoreyOf(element) is not { } storey) return;
+            if ((placedIn ?? StoreyOf(element)) is not { } storey) return;
 
             New<IfcRelContainedInSpatialStructure>(relation =>
             {
@@ -1092,12 +1115,20 @@ public static partial class IfcExport
             });
         }
 
-        private void Aggregate(IfcObjectDefinition whole, IfcObjectDefinition part) =>
-            New<IfcRelAggregates>(relation =>
-            {
-                relation.RelatingObject = whole;
-                relation.RelatedObjects.Add(part);
-            });
+        private readonly Dictionary<IfcObjectDefinition, IfcRelAggregates> _wholes = new();
+
+        /// <summary>The parts of a whole classified by a code of their own: a curtain wall's mullions, panels and anchors.</summary>
+        private readonly List<(string Code, IfcObjectDefinition Item)> _partCodes = new();
+
+        /// <summary>A part made one of a whole's: one IfcRelAggregates a whole, holding all its parts (2026-12-04 audit: there was one a part).</summary>
+        private void Aggregate(IfcObjectDefinition whole, IfcObjectDefinition part) => Aggregate(whole, new[] { part });
+
+        private void Aggregate(IfcObjectDefinition whole, IEnumerable<IfcObjectDefinition> parts)
+        {
+            if (!_wholes.TryGetValue(whole, out var relation))
+                _wholes[whole] = relation = New<IfcRelAggregates>(made => made.RelatingObject = whole);
+            relation.RelatedObjects.AddRange(parts);
+        }
 
         // ---- walls ---------------------------------------------------------------
 
@@ -1323,7 +1354,8 @@ public static partial class IfcExport
             {
                 ["Reference"] = Reference(type.TypeMark),
                 ["IsExternal"] = new IfcBoolean(slab is Roof),
-                ["LoadBearing"] = new IfcBoolean(type.Function == SlabFunction.Structural),
+                // Pset_CoveringCommon has no LoadBearing: a ceiling's is not said.
+                ["LoadBearing"] = slab is Ceiling ? null : new IfcBoolean(type.Function == SlabFunction.Structural),
                 ["FireRating"] = Label(type.FireRating),
                 ["AcousticRating"] = type.AcousticRating > 0 ? new IfcLabel(type.AcousticRating.ToString("0.#")) : null,
                 ["ThermalTransmittance"] = type.HeatTransferCoefficient > 0
@@ -1612,6 +1644,9 @@ public static partial class IfcExport
 
             Contain(opening, product);
 
+            // Its frame's material, as it is ordered: the door's own, else its type's.
+            MadeOfNamed(product, opening is Door doorOf ? doorOf.FrameMaterialOr(type as DoorType) : type.FrameMaterial);
+
             AddProperties(product, opening,
                 opening is CoreWindow ? "Pset_WindowCommon" : "Pset_DoorCommon",
                 new Dictionary<string, IfcValue?>
@@ -1623,7 +1658,6 @@ public static partial class IfcExport
                     ["ThermalTransmittance"] = type.HeatTransferCoefficient > 0
                         ? new IfcThermalTransmittanceMeasure(type.HeatTransferCoefficient)
                         : null,
-                    ["SillHeight"] = new IfcLengthMeasure(sill),
                     ["HasDrive"] = type is DoorType { Automatic: true } ? new IfcBoolean(true) : null,
                     ["SelfClosing"] = type is DoorType doorType ? new IfcBoolean(doorType.SelfClosing) : null
                 });
@@ -1672,8 +1706,7 @@ public static partial class IfcExport
             {
                 ["Reference"] = Reference(room.Number),
                 ["IsExternal"] = new IfcBoolean(false),
-                ["GrossPlannedArea"] = new IfcAreaMeasure(boundary.Area / 1e6),
-                ["Category"] = Label(room.Department)
+                ["GrossPlannedArea"] = new IfcAreaMeasure(boundary.Area / 1e6)
             });
 
             // Its heating: the temperature it is designed to and what it loses at the design conditions.
@@ -1887,8 +1920,9 @@ public static partial class IfcExport
                 double number => parameter.DataType switch
                 {
                     ParameterDataType.Length => new IfcLengthMeasure(number),
-                    ParameterDataType.Area => new IfcAreaMeasure(number),
-                    ParameterDataType.Volume => new IfcVolumeMeasure(number),
+                    // mm² and mm³ as the model keeps them, in the file's m² and m³ (2026-12-04 audit: a 20 m² room went out as 20,000,000).
+                    ParameterDataType.Area => new IfcAreaMeasure(number / 1e6),
+                    ParameterDataType.Volume => new IfcVolumeMeasure(number / 1e9),
                     // Degrees as the model keeps them, in the file's radians (round 187: written as degrees until then).
                     ParameterDataType.Angle => new IfcPlaneAngleMeasure(number * Math.PI / 180),
                     _ => new IfcReal(number)
@@ -1962,6 +1996,7 @@ public static partial class IfcExport
                 p.Representation = Tessellated(wall, bodyStart, MeshKind.Glazing, MeshKind.Wall, MeshKind.DoorLeaf);
             });
             var parts = new List<IfcObjectDefinition> { panels };
+            _partCodes.Add((LibraryClassification.CurtainPanels, panels));
 
             // Each mullion and transom of whatever type frames it, a corner one it builds among them;
             // each anchor holding an upright to a floor.
@@ -1987,6 +2022,8 @@ public static partial class IfcExport
                         m.Representation = Tessellated(wall, bodyStart, new[] { mesh });
                     }));
                     WriteQuantities(member, BaseQuantities.Member(length, new[] { mesh }));
+                    // Its type's code - a curtain wall's own mullions being of a type of its making, the library's code for one of its kind.
+                    _partCodes.Add((made.ClassificationCode.Length > 0 ? made.ClassificationCode : LibraryClassification.CodeFor(made) ?? string.Empty, member));
                 }
 
                 index = 0;
@@ -1995,6 +2032,7 @@ public static partial class IfcExport
                     var number = index++;
                     parts.Add(New<IfcDiscreteAccessory>(a =>
                     {
+                        _partCodes.Add((LibraryClassification.CurtainAnchor, a));
                         a.GlobalId = IfcGloballyUniqueId.ConvertToBase64(Derived(wall.Id, "anchor", number));
                         a.Name = "Mullion anchor";
                         a.Description = $"{anchor.Wind:0.00} kN of wind{(anchor.CarriesWeight ? $", {anchor.Dead:0.00} kN of weight" : ", slotted")}";
@@ -2007,11 +2045,7 @@ public static partial class IfcExport
             }
 
             // One whole of all its parts, as IFC decomposes an object once.
-            New<IfcRelAggregates>(relation =>
-            {
-                relation.RelatingObject = curtain;
-                relation.RelatedObjects.AddRange(parts);
-            });
+            Aggregate(curtain, parts);
 
             AddProperties(curtain, wall, "Pset_CurtainWallCommon", new Dictionary<string, IfcValue?>
             {
@@ -2218,6 +2252,7 @@ public static partial class IfcExport
                 s.Representation = AxisShape(StairModel.Axis(layout), storeyElevation);
             });
             Contain(stair, product);
+            MadeOfNamed(product, type.Construction == StairConstruction.Concrete ? "Concrete" : "Softwood Timber", type.MaterialId);
 
             // Its flights and landings, one after another up it, and what carries them.
             var flights = 0;
@@ -2262,7 +2297,7 @@ public static partial class IfcExport
                     ["NosingLength"] = new IfcLengthMeasure(type.Nosing),
                     ["WalkingLineOffset"] = new IfcPositiveLengthMeasure(layout.Width / 2),
                     ["TreadLengthAtInnerSide"] = layout.GoingAt is { } going && going(0) > 0 ? new IfcPositiveLengthMeasure(going(0)) : null,
-                    ["WaistThickness"] = type.Construction == StairConstruction.Concrete ? new IfcPositiveLengthMeasure(150) : null
+                    ["WaistThickness"] = type.Construction == StairConstruction.Concrete ? new IfcPositiveLengthMeasure(type.WaistThickness) : null
                 });
             }
 
@@ -2488,6 +2523,19 @@ public static partial class IfcExport
             });
             Contain(railing, product);
 
+            // Its own material, else what its type's name says it is made of: steel, timber, glass, aluminium; else what its infill is made of where
+            // that says - glass, a stainless cable, a steel mesh (2026-12-04 audit: a railing named for none went out of nothing).
+            var named = type.Name.ToLowerInvariant();
+            MadeOfNamed(product, named.Contains("glass") ? "Toughened Glass" : named.Contains("stainless") ? "Stainless Steel" : named.Contains("steel") ? "Steel"
+                : named.Contains("timber") || named.Contains("wood") ? "Softwood Timber" : named.Contains("aluminium") || named.Contains("aluminum") ? "Aluminium"
+                : type.Infill switch
+                {
+                    RailingInfill.Glass or RailingInfill.FramelessGlass => "Toughened Glass",
+                    RailingInfill.Cables => "Stainless Steel",
+                    RailingInfill.Mesh => "Steel",
+                    _ => string.Empty
+                }, type.MaterialId);
+
             WriteSet(product, "Pset_RailingCommon", new Dictionary<string, IfcValue?>
             {
                 ["Reference"] = string.IsNullOrEmpty(type.TypeMark) ? null : new IfcIdentifier(type.TypeMark),
@@ -2637,6 +2685,7 @@ public static partial class IfcExport
                 c.Representation = TessellatedBody(meshes, storeyElevation);
             });
             Contain(column, product);
+            if (type is not null) MadeOfNamed(product, type.Structural ? StructuralMaterial(type.StructuralMaterial) : string.Empty, type.MaterialId);
             ExportBars(column, product, storeyElevation, () => New<IfcLocalPlacement>(placement =>
             {
                 placement.PlacementRelTo = storey?.ObjectPlacement;
@@ -2725,7 +2774,8 @@ public static partial class IfcExport
                     f.Representation = TessellatedBody(body, storeyElevation);
                 })
             };
-            Contain(footing, product);
+            // In the storey it is placed in: its wall's or column's (2026-12-04 audit: contained in its own level's, placed in another's frame).
+            Contain(footing, product, storey);
             ExportBars(footing, product, storeyElevation, OnStorey);
             WriteSet(product, footing switch { RaftFoundation => "Pset_SlabCommon", Pile => "Pset_PileCommon", _ => "Pset_FootingCommon" }, new Dictionary<string, IfcValue?>
             {
@@ -2768,7 +2818,7 @@ public static partial class IfcExport
                     w.ObjectPlacement = OnStorey();
                     w.Representation = TessellatedBody(stems, storeyElevation);
                 });
-            Contain(footing, stem);
+            Contain(footing, stem, storey);
         }
 
         /// <summary>
@@ -2819,11 +2869,7 @@ public static partial class IfcExport
                 WriteQuantities(made, BaseQuantities.Bar(bar.Diameter, length));
             }
 
-            New<IfcRelAggregates>(relation =>
-            {
-                relation.RelatingObject = host;
-                relation.RelatedObjects.AddRange(parts);
-            });
+            Aggregate(host, parts);
         }
 
         private void ExportBeam(Beam beam)
@@ -2854,6 +2900,7 @@ public static partial class IfcExport
                 b.Representation = TessellatedBody(new[] { mesh }, storeyElevation);
             });
             Contain(beam, product);
+            MadeOfNamed(product, StructuralMaterial(type.Material), type.MaterialId);
             ExportBars(beam, product, storeyElevation, () => New<IfcLocalPlacement>(placement =>
             {
                 placement.PlacementRelTo = storey?.ObjectPlacement;
@@ -3167,7 +3214,10 @@ public static partial class IfcExport
                 ComponentClass.Tank => "Pset_TankTypeCommon",
                 ComponentClass.Valve => "Pset_ValveTypeCommon",
                 ComponentClass.Meter => "Pset_FlowMeterTypeCommon",
-                ComponentClass.Chamber => "Pset_DistributionChamberElementTypeCommon",
+                ComponentClass.Chamber => "Pset_DistributionChamberElementCommon",
+                ComponentClass.Transport => "Pset_TransportElementCommon",
+                ComponentClass.AudioVisual => "Pset_AudioVisualApplianceTypeCommon",
+                ComponentClass.Communications => "Pset_CommunicationsApplianceTypeCommon",
                 ComponentClass.AirValve => "Pset_ValveTypeCommon",
                 ComponentClass.Gully => "Pset_WasteTerminalTypeCommon",
                 ComponentClass.Pump => "Pset_PumpTypeCommon",
@@ -3177,12 +3227,15 @@ public static partial class IfcExport
                 ComponentClass.Sprinkler => "Pset_FireSuppressionTerminalTypeCommon",
                 _ => "Pset_BuildingElementProxyCommon"
             };
+            // Its size in its common set only where the set has one - furniture's; otherwise with its own (2026-12-04 audit: in every
+            // common set, where they were names the standard set does not have).
+            var furniture = common == "Pset_FurnitureTypeCommon";
             WriteSet((IfcObject)product, common, new Dictionary<string, IfcValue?>
             {
                 ["Reference"] = string.IsNullOrEmpty(type.TypeMark) ? null : new IfcIdentifier(type.TypeMark),
-                ["NominalLength"] = new IfcPositiveLengthMeasure(type.Width),
-                ["NominalDepth"] = new IfcPositiveLengthMeasure(type.Depth),
-                ["NominalHeight"] = new IfcPositiveLengthMeasure(type.Height),
+                ["NominalLength"] = furniture ? new IfcPositiveLengthMeasure(type.Width) : null,
+                ["NominalDepth"] = furniture ? new IfcPositiveLengthMeasure(type.Depth) : null,
+                ["NominalHeight"] = furniture ? new IfcPositiveLengthMeasure(type.Height) : null,
                 ["IsBuiltIn"] = exported == ComponentClass.Furniture && type.Kind == BuiltInCategory.Casework ? new IfcBoolean(true) : null,
                 ["OutputCapacity"] = exported == ComponentClass.Heater && type.HeatOutput > 0 ? new IfcPowerMeasure(type.HeatOutput) : null
             });
@@ -3190,6 +3243,9 @@ public static partial class IfcExport
             WriteSet((IfcObject)product, "Component", new Dictionary<string, IfcValue?>
             {
                 ["Category"] = new IfcLabel(EnumText.Humanise(type.Kind)),
+                ["Width"] = furniture ? null : new IfcPositiveLengthMeasure(type.Width),
+                ["Depth"] = furniture ? null : new IfcPositiveLengthMeasure(type.Depth),
+                ["Height"] = furniture ? null : new IfcPositiveLengthMeasure(type.Height),
                 ["Room"] = RoomsOf.Containing(_document, component.LevelId, component.Location) is { } room ? new IfcLabel(RoomsOf.Label(room)) : null,
                 ["Material"] = _document.FindMaterial(type.MaterialId) is { } material ? new IfcLabel(material.Name) : null,
                 ["Cost"] = type.Cost > 0 ? new IfcMonetaryMeasure((double)type.Cost) : null
@@ -3238,6 +3294,44 @@ public static partial class IfcExport
         }
 
         private readonly Dictionary<string, IfcRelAssociatesMaterial> _madeOf = new();
+
+        /// <summary>
+        /// A product associated with what it is made of by name (2026-12-04 audit: beams, columns, doors, windows, stairs, railings and the services' runs
+        /// went out with no material): the project's material of that id, or of that name, where it has one; else a material of that name in its
+        /// category. One association a material, holding all made of it.
+        /// </summary>
+        private void MadeOfNamed(IfcProduct product, string name, Guid materialId = default)
+        {
+            var own = materialId != Guid.Empty && _materials.ContainsKey(materialId) ? materialId
+                : _document.Materials.FirstOrDefault(material => string.Equals(material.Name, name.Trim(), StringComparison.OrdinalIgnoreCase))?.Id;
+            var key = own is { } id ? id.ToString() : name.Trim();
+            if (key.Length == 0) return;
+            if (_madeOf.TryGetValue(key, out var association))
+            {
+                association.RelatedObjects.Add(product);
+                return;
+            }
+
+            var material = own is { } found ? _materials[found] : New<IfcMaterial>(m =>
+            {
+                m.Name = name.Trim();
+                if (ComponentMaterials.CategoryOf(name) is { } category) m.Category = category;
+            });
+            _madeOf[key] = New<IfcRelAssociatesMaterial>(relation =>
+            {
+                relation.RelatingMaterial = material;
+                relation.RelatedObjects.Add(product);
+            });
+        }
+
+        /// <summary>A structural member's material by name where its type names no project material: steel, softwood, glulam or concrete.</summary>
+        internal static string StructuralMaterial(BeamMaterial material) => material switch
+        {
+            BeamMaterial.Steel => "Structural Steel",
+            BeamMaterial.Glulam => "Glulam Timber",
+            BeamMaterial.Concrete => "Concrete",
+            _ => "Softwood Timber"
+        };
 
         /// <summary>
         /// A fitting, piece of furniture or equipment associated with what it is made of (round 184): the project's material set as its type's Material, else
@@ -3298,7 +3392,7 @@ public static partial class IfcExport
                 ["Material"] = _document.FindMaterial(shaped.MaterialId) is { } material ? new IfcLabel(material.Name) : null,
                 ["ThicknessAtStart"] = shaped.Kind == PolygonWallKind.Trapezoid ? new IfcPositiveLengthMeasure(shaped.StartThickness) : null,
                 ["ThicknessAtEnd"] = shaped.Kind == PolygonWallKind.Trapezoid ? new IfcPositiveLengthMeasure(shaped.EndThickness) : null,
-                ["Volume"] = new IfcVolumeMeasure(PolygonWalls.Volume(_document, shaped))
+                ["Volume"] = new IfcVolumeMeasure(PolygonWalls.Volume(_document, shaped) / 1e9)
             });
         }
 

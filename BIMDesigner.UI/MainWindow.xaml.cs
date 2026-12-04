@@ -4290,6 +4290,7 @@ public partial class MainWindow : Window
 
     /// <summary>The people working in a building other than a home at one time, for the Workplace Regulations' toilets and washbasins; 0 to count desks.</summary>
     private static readonly ParameterDefinition PeopleAtWorkParameter = new("People at Work (Workplace Regulations, 0 = one a desk)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition PupilsParameter = new("Pupils (a school's, 0 = 30 a classroom)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition ReduceImposedParameter = new("Imposed Loads Reduced by Area", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Graphics);
 
     /// <summary>Whether planning makes Approved Document G's optional requirement a condition: 110 litres a person a day, not 125.</summary>
@@ -4445,7 +4446,7 @@ public partial class MainWindow : Window
     {
         SnowZoneParameter,
         WaterOptionalParameter, ClayShrinkageParameter, HeatingLocationParameter, DwellingSizeParameter,
-        WheelchairAccessibleParameter, PeopleAtWorkParameter
+        WheelchairAccessibleParameter, PeopleAtWorkParameter, PupilsParameter
     };
 
     private IReadOnlyList<ParameterValue> PlanViewParameters(string levelName)
@@ -4551,6 +4552,11 @@ public partial class MainWindow : Window
             ParameterValue.Bind(PeopleAtWorkParameter, () => (double)_document.ProjectInformation.PeopleAtWork, people =>
             {
                 _document.ProjectInformation.PeopleAtWork = (int)Math.Clamp(Math.Round(people), 0, 99999);
+                Plan.RefreshModel();
+            }),
+            ParameterValue.Bind(PupilsParameter, () => (double)_document.ProjectInformation.Pupils, pupils =>
+            {
+                _document.ProjectInformation.Pupils = (int)Math.Clamp(Math.Round(pupils), 0, 99999);
                 Plan.RefreshModel();
             }),
             ParameterValue.Bind(WaterOptionalParameter, () => _document.ProjectInformation.WaterOptionalRequirement, optional =>

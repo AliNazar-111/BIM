@@ -367,7 +367,8 @@ public static class SoundInsulation
         }
 
         if (!type.Separating) return null;
-        return suites.Count == 0 ? ("two homes", false) : beside is null ? null : ($"{beside} from the building next to it", true);
+        // Between two homes where the building is homes; nothing of Approved Document E's between an office or a shop and the building next door (2026-12-04 audit).
+        return suites.Count == 0 ? Domestic.Rules(document) ? ("two homes", false) : null : beside is null ? null : ($"{beside} from the building next to it", true);
     }
 
     /// <summary>The rooms over a floor - on its storey, inside it - and under it, on the storey below.</summary>

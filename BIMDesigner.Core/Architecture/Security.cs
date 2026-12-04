@@ -56,6 +56,10 @@ public static partial class Security
     private static bool Applies(BimDocument document) =>
         !document.ProjectInformation.ClearanceStandard.IsUs() && FireDesign.UseOf(document) is BuildingUse.House or BuildingUse.Flats;
 
+    /// <summary>Whether it applies to a door or window: a home's, or one into a flat named in a building of other uses (2026-12-04 audit).</summary>
+    private static bool Applies(BimDocument document, Opening opening) =>
+        Applies(document) || !document.ProjectInformation.ClearanceStandard.IsUs() && Dwellings.Named(document).Count > 0 && Domestic.Rules(document, opening);
+
     /// <summary>The vertical gap between a span - a door's or window's bottom and top - and a surface: none where the surface is level with any part of it.</summary>
     private static double Gap(double bottom, double top, double surface) => Math.Max(0, Math.Max(bottom - surface, surface - top));
 
@@ -81,7 +85,7 @@ public static partial class Security
     /// <summary>What a door falls short of in Approved Document Q.</summary>
     internal static IEnumerable<(string Said, string Rule)> Problems(BimDocument document, Door door, DoorType type)
     {
-        if (!Applies(document) || document.Find<Wall>(door.HostWallId) is not { } wall || document.GetWallType(wall) is not { } wallType) yield break;
+        if (!Applies(document, door) || document.Find<Wall>(door.HostWallId) is not { } wall || document.GetWallType(wall) is not { } wallType) yield break;
         var (a, b) = Doors.RoomsBeside(document, door);
         var external = Doors.External(document, door, type) && (a is null) != (b is null);
         var inside = a ?? b;
@@ -174,7 +178,7 @@ public static partial class Security
     /// <summary>What a window in an outside wall falls short of in Approved Document Q: easily accessible, not a secure window.</summary>
     internal static IEnumerable<(string Said, string Rule)> Problems(BimDocument document, Window window, WindowType type)
     {
-        if (!Applies(document) || Secure(type.Security, door: false) || document.Find<Wall>(window.HostWallId) is not { } wall || document.GetWallType(wall) is not { } wallType) yield break;
+        if (!Applies(document, window) || Secure(type.Security, door: false) || document.Find<Wall>(window.HostWallId) is not { } wall || document.GetWallType(wall) is not { } wallType) yield break;
         var reach = wallType.Structure.TotalWidth / 2 + 300;
         var sides = new[] { reach, -reach }.Select(d => wall.PointAt(wallType.Structure, window.DistanceAlongWall, d)).ToArray();
         var rooms = sides.Select(point => RoomsOf.Containing(document, wall.LevelId, point)).ToArray();

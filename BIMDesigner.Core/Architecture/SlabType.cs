@@ -73,11 +73,13 @@ public abstract class SlabType : ElementType
         if (this is FloorType floorType)
         {
             yield return ParameterValue.Bind(SlabTypeParameters.Separating, () => Separating, v => Separating = v);
-            yield return ParameterValue.Bind(SlabTypeParameters.RobustDetail, () => RobustDetail, v => RobustDetail = v.Trim());
+            // The Robust Detail and Approved Document E's floor type are England's (2026-12-04 audit).
+            var us = document?.ProjectInformation.ClearanceStandard.IsUs() == true;
+            if (!us) yield return ParameterValue.Bind(SlabTypeParameters.RobustDetail, () => RobustDetail, v => RobustDetail = v.Trim());
             if (document is not null)
             {
                 yield return ParameterValue.ReadOnly(SlabTypeParameters.Mass, () => Math.Round(SoundInsulation.Mass(document, Structure)));
-                if (Separating && RobustDetail.Length == 0 && SoundInsulation.Floor(document, floorType) is var built)
+                if (!us && Separating && RobustDetail.Length == 0 && SoundInsulation.Floor(document, floorType) is var built)
                     yield return ParameterValue.ReadOnly(SlabTypeParameters.SeparatingType, () => built.Group == 0 ? $"none - {string.Join("; ", built.Short)}"
                         : built.Met ? $"{built.Type}, {built.Name}" : $"{built.Type} short of {string.Join("; ", built.Short)}");
             }

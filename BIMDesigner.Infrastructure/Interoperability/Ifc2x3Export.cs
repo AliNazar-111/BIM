@@ -4,6 +4,7 @@ using BIMDesigner.Core.Documents;
 using BIMDesigner.Core.Elements;
 using BIMDesigner.Core.Geometry;
 using BIMDesigner.Core.Materials;
+using BIMDesigner.Core.Mep;
 using BIMDesigner.Core.Parameters;
 using BIMDesigner.Core.Views;
 using Xbim.Common;
@@ -112,6 +113,9 @@ public static class Ifc2x3Export
             foreach (var room in _document.All<Room>()) ExportRoom(room);
             ExportGrids();
 
+            // The services as IFC2x3 has them - flow segments, fittings and controllers of their types - not proxies (2026-12-04 audit).
+            ExportServices();
+
             // Everything else as the 3D view draws it, a faceted solid to each.
             foreach (var group in ModelMeshBuilder.Build(_document).Where(mesh => !mesh.IsEmpty).GroupBy(mesh => mesh.OwnerId))
                 if (!_done.Contains(group.Key) && _document.FindElement(group.Key) is { } element)
@@ -202,7 +206,7 @@ public static class Ifc2x3Export
                 ["YearOfConstruction"] = information.YearOfConstruction is { } year ? new IfcLabel(year.ToString(System.Globalization.CultureInfo.InvariantCulture)) : null,
                 ["IsLandmarked"] = new IfcLogical(information.Listed)
             });
-            Quantities(_building, ("Height", whole.Height, 'L'), ("EaveHeight", whole.EaveHeight ?? double.NaN, 'L'), ("FootprintArea", whole.Footprint / 1e6, 'A'), ("GrossFloorArea", whole.GrossArea / 1e6, 'A'),
+            Quantities(_building, ("Height", whole.Height, 'L'), ("EavesHeight", whole.EaveHeight ?? double.NaN, 'L'), ("FootprintArea", whole.Footprint / 1e6, 'A'), ("GrossFloorArea", whole.GrossArea / 1e6, 'A'),
                 ("NetFloorArea", whole.NetArea / 1e6, 'A'), ("GrossVolume", whole.GrossVolume / 1e9, 'V'));
 
             if (BuildingStoreys.Site(_document, whole) is { } land)
@@ -228,9 +232,10 @@ public static class Ifc2x3Export
                     quantity.Quantities.Add(kind switch
                     {
                         'L' => New<IfcQuantityLength>(q => { q.Name = name; q.LengthValue = Math.Round(value, 1); }),
-                        'A' => New<IfcQuantityArea>(q => { q.Name = name; q.AreaValue = Math.Round(value, 4); }),
+                        // To the mm² and mm³, as the IFC4 file is (2026-12-04 audit).
+                        'A' => New<IfcQuantityArea>(q => { q.Name = name; q.AreaValue = Math.Round(value, 6); }),
                         'W' => New<IfcQuantityWeight>(q => { q.Name = name; q.WeightValue = Math.Round(value, 2); }),
-                        _ => (IfcPhysicalSimpleQuantity)New<IfcQuantityVolume>(q => { q.Name = name; q.VolumeValue = Math.Round(value, 4); })
+                        _ => (IfcPhysicalSimpleQuantity)New<IfcQuantityVolume>(q => { q.Name = name; q.VolumeValue = Math.Round(value, 9); })
                     });
             });
             New<IfcRelDefinesByProperties>(r => { r.RelatingPropertyDefinition = set; r.RelatedObjects.Add(product); });
@@ -323,6 +328,7 @@ public static class Ifc2x3Export
                 assignment.Units.Add(New<IfcSIUnit>(u => { u.UnitType = IfcUnitEnum.AREAUNIT; u.Name = IfcSIUnitName.SQUARE_METRE; }));
                 assignment.Units.Add(New<IfcSIUnit>(u => { u.UnitType = IfcUnitEnum.VOLUMEUNIT; u.Name = IfcSIUnitName.CUBIC_METRE; }));
                 assignment.Units.Add(New<IfcSIUnit>(u => { u.UnitType = IfcUnitEnum.PLANEANGLEUNIT; u.Name = IfcSIUnitName.RADIAN; }));
+                assignment.Units.Add(New<IfcMonetaryUnit>(u => u.Currency = Enum.TryParse<IfcCurrencyEnum>(IfcExport.CurrencyCodeOf(_document), out var currency) ? currency : IfcCurrencyEnum.GBP));
             });
 
             _context = New<IfcGeometricRepresentationContext>(context =>
@@ -431,8 +437,15 @@ public static class Ifc2x3Export
 
         private static double Round(double value) => Math.Abs(value) < 1e-12 ? 0 : Math.Round(value, 12);
 
-        private void Aggregate(IfcObjectDefinition whole, IfcObjectDefinition part) =>
-            New<IfcRelAggregates>(r => { r.RelatingObject = whole; r.RelatedObjects.Add(part); });
+        private readonly Dictionary<IfcObjectDefinition, IfcRelAggregates> _wholes = new();
+
+        /// <summary>A part made one of a whole's: one IfcRelAggregates a whole, holding all its parts (2026-12-04 audit).</summary>
+        private void Aggregate(IfcObjectDefinition whole, IfcObjectDefinition part)
+        {
+            if (!_wholes.TryGetValue(whole, out var relation))
+                _wholes[whole] = relation = New<IfcRelAggregates>(r => r.RelatingObject = whole);
+            relation.RelatedObjects.Add(part);
+        }
 
         private IfcBuildingStorey? StoreyOf(Element element) =>
             _storeys.TryGetValue(element.LevelId, out var storey) ? storey : _storeys.Values.FirstOrDefault();
@@ -716,6 +729,169 @@ public static class Ifc2x3Export
             }
         }
 
+        // ---- the services (2026-12-04 audit: pipes, ducts, trays and fittings went out as proxies) -----------------
+
+        private readonly Dictionary<Guid, IfcRelDefinesByType> _typed = new();
+
+        /// <summary>A product given its type - one IfcRelDefinesByType a type, holding every product of it.</summary>
+        private void Typed(IfcObject product, Guid key, Func<IfcTypeObject> make)
+        {
+            if (_typed.TryGetValue(key, out var relation))
+            {
+                relation.RelatedObjects.Add(product);
+                return;
+            }
+
+            var type = make();
+            _typed[key] = New<IfcRelDefinesByType>(r =>
+            {
+                r.RelatingType = type;
+                r.RelatedObjects.Add(product);
+            });
+        }
+
+        /// <summary>A key and GlobalId for a type made of another thing's id - a fitting type of a run's type - salted, so it is the same each export.</summary>
+        private static Guid Salted(Guid id, byte salt, byte pepper)
+        {
+            var bytes = id.ToByteArray();
+            bytes[15] ^= salt;
+            bytes[14] ^= pepper;
+            return new Guid(bytes);
+        }
+
+        /// <summary>One service element as a product of a kind: its body as drawn, on its storey, with its parameters; done, so not drawn again as a proxy.</summary>
+        private T Service<T>(Element element, IReadOnlyList<Mesh3D> meshes, string name) where T : IfcElement, IInstantiableEntity, IPersistEntity
+        {
+            var elevation = StoreyElevation(element);
+            var product = New<T>(p =>
+            {
+                p.GlobalId = element.Id.ToIfc2x3();
+                p.Name = name;
+                p.ObjectPlacement = New<IfcLocalPlacement>(l => { l.PlacementRelTo = StoreyOf(element)?.ObjectPlacement; l.RelativePlacement = Placement(0, 0, 0); });
+                p.Representation = New<IfcProductDefinitionShape>(shape => shape.Representations.Add(New<IfcShapeRepresentation>(r =>
+                {
+                    r.ContextOfItems = _context;
+                    r.RepresentationIdentifier = "Body";
+                    r.RepresentationType = "Brep";
+                    foreach (var mesh in meshes) r.Items.Add(Brep(mesh, elevation));
+                })));
+            });
+            Contain(element, product);
+            Properties(product, element, null, new Dictionary<string, IfcValue?>());
+            _done.Add(element.Id);
+            return product;
+        }
+
+        /// <summary>
+        /// The pipes, ducts and cable trays as IfcFlowSegments of their types - IfcPipeSegmentType, IfcDuctSegmentType, IfcCableCarrierSegmentType - each
+        /// stopping where its fittings take it; the fittings where runs meet as IfcFlowFittings of IfcPipeFittingType or IfcDuctFittingType - bend, junction or
+        /// transition; the valves as IfcFlowControllers of IfcValveType; each with its base quantities.
+        /// </summary>
+        private void ExportServices()
+        {
+            var fittings = Core.Mep.ServiceFittings.Of(_document);
+            var trims = Core.Mep.ServiceFittings.Trims(fittings);
+            foreach (var pipe in _document.All<Core.Mep.Pipe>())
+            {
+                if (Core.Mep.PipeModel.Mesh(_document, pipe, trims.GetValueOrDefault(pipe.Id)) is not { } mesh) continue;
+                var type = _document.FindType<Core.Mep.PipeType>(pipe.TypeId);
+                var segment = Service<Xbim.Ifc2x3.SharedBldgServiceElements.IfcFlowSegment>(pipe, new[] { mesh }, $"{type?.Name ?? "Pipe"} {pipe.SizeName(type)}");
+                if (type is not null)
+                    Typed(segment, type.Id, () => New<Xbim.Ifc2x3.HVACDomain.IfcPipeSegmentType>(t =>
+                    {
+                        t.GlobalId = type.Id.ToIfc2x3();
+                        t.Name = type.Name;
+                        t.PredefinedType = type.Material.Like() == Core.Mep.PipeMaterial.PeX ? Xbim.Ifc2x3.HVACDomain.IfcPipeSegmentTypeEnum.FLEXIBLESEGMENT : Xbim.Ifc2x3.HVACDomain.IfcPipeSegmentTypeEnum.RIGIDSEGMENT;
+                    }));
+                WriteQuantities(segment, BaseQuantities.Pipe(_document, pipe));
+            }
+
+            foreach (var duct in _document.All<Core.Mep.Duct>())
+            {
+                if (Core.Mep.DuctModel.Mesh(_document, duct, trims.GetValueOrDefault(duct.Id)) is not { } mesh) continue;
+                var type = _document.FindType<Core.Mep.DuctType>(duct.TypeId);
+                var segment = Service<Xbim.Ifc2x3.SharedBldgServiceElements.IfcFlowSegment>(duct, new[] { mesh }, $"{type?.Name ?? "Duct"} {duct.Size(_document).Name}");
+                if (type is not null)
+                    Typed(segment, type.Id, () => New<Xbim.Ifc2x3.HVACDomain.IfcDuctSegmentType>(t =>
+                    {
+                        t.GlobalId = type.Id.ToIfc2x3();
+                        t.Name = type.Name;
+                        t.PredefinedType = type.Material == Core.Mep.DuctMaterial.Flexible ? Xbim.Ifc2x3.HVACDomain.IfcDuctSegmentTypeEnum.FLEXIBLESEGMENT : Xbim.Ifc2x3.HVACDomain.IfcDuctSegmentTypeEnum.RIGIDSEGMENT;
+                    }));
+                WriteQuantities(segment, BaseQuantities.Duct(_document, duct));
+            }
+
+            foreach (var tray in _document.All<Core.Mep.CableTray>())
+            {
+                if (Core.Mep.CableTrayModel.Mesh(_document, tray) is not { } mesh) continue;
+                var type = _document.FindType<Core.Mep.CableTrayType>(tray.TypeId);
+                var segment = Service<Xbim.Ifc2x3.SharedBldgServiceElements.IfcFlowSegment>(tray, new[] { mesh }, $"{type?.Name ?? "Cable tray"} {tray.Size(_document).Name}");
+                if (type is not null)
+                    Typed(segment, type.Id, () => New<Xbim.Ifc2x3.ElectricalDomain.IfcCableCarrierSegmentType>(t =>
+                    {
+                        t.GlobalId = type.Id.ToIfc2x3();
+                        t.Name = type.Name;
+                        t.PredefinedType = type.Kind switch
+                        {
+                            Core.Mep.CarrierKind.Ladder => Xbim.Ifc2x3.ElectricalDomain.IfcCableCarrierSegmentTypeEnum.CABLELADDERSEGMENT,
+                            Core.Mep.CarrierKind.Trunking => Xbim.Ifc2x3.ElectricalDomain.IfcCableCarrierSegmentTypeEnum.CABLETRUNKINGSEGMENT,
+                            _ => Xbim.Ifc2x3.ElectricalDomain.IfcCableCarrierSegmentTypeEnum.CABLETRAYSEGMENT
+                        };
+                    }));
+                WriteQuantities(segment, BaseQuantities.CableTray(_document, tray));
+            }
+
+            foreach (var fitting in fittings)
+            {
+                if (Core.Mep.ServiceFittings.Mesh(fitting) is not { } mesh) continue;
+                var product = Service<Xbim.Ifc2x3.SharedBldgServiceElements.IfcFlowFitting>(fitting, new[] { mesh }, $"{fitting.Name} {fitting.SizeName}");
+                var runType = _document.ElementTypes.FirstOrDefault(type => type.Id == fitting.Owner.TypeId);
+                var kind = fitting.Kind switch
+                {
+                    Core.Mep.FittingKind.Bend => "BEND",
+                    Core.Mep.FittingKind.Reducer or Core.Mep.FittingKind.Transition => "TRANSITION",
+                    _ => "JUNCTION"
+                };
+                var key = Salted(fitting.Owner.TypeId, (byte)(0x20 + (int)fitting.Kind), 0xB7);
+                var name = $"{runType?.Name ?? (fitting.Ducted ? "Duct" : "Pipe")} - {fitting.Kind.ToString().ToLowerInvariant()}";
+                Typed(product, key, () => fitting.Ducted
+                    ? New<Xbim.Ifc2x3.HVACDomain.IfcDuctFittingType>(t => { t.GlobalId = key.ToIfc2x3(); t.Name = name; t.PredefinedType = Enum.Parse<Xbim.Ifc2x3.HVACDomain.IfcDuctFittingTypeEnum>(kind); })
+                    : New<Xbim.Ifc2x3.HVACDomain.IfcPipeFittingType>(t => { t.GlobalId = key.ToIfc2x3(); t.Name = name; t.PredefinedType = Enum.Parse<Xbim.Ifc2x3.HVACDomain.IfcPipeFittingTypeEnum>(kind); }));
+                WriteQuantities(product, BaseQuantities.Fitting(fitting));
+            }
+
+            foreach (var valve in _document.All<Core.Mep.PipeValve>())
+            {
+                if (Core.Mep.PipeValves.Mesh(_document, valve) is not { } mesh || _document.Find<Core.Mep.Pipe>(valve.PipeId) is not { } pipe) continue;
+                var product = Service<Xbim.Ifc2x3.SharedBldgServiceElements.IfcFlowController>(valve, new[] { mesh }, $"{valve.Kind.Title()} {pipe.SizeName(_document.FindType<Core.Mep.PipeType>(pipe.TypeId))}");
+                var key = Salted(Guid.Empty, (byte)(0x50 + (int)valve.Kind), 0xC7);
+                Typed(product, key, () => New<Xbim.Ifc2x3.HVACDomain.IfcValveType>(t =>
+                {
+                    t.GlobalId = key.ToIfc2x3();
+                    t.Name = valve.Kind.Title();
+                    t.PredefinedType = valve.Kind switch
+                    {
+                        Core.Mep.ValveKind.Stop => Xbim.Ifc2x3.HVACDomain.IfcValveTypeEnum.STOPCOCK,
+                        Core.Mep.ValveKind.DoubleCheck => Xbim.Ifc2x3.HVACDomain.IfcValveTypeEnum.DOUBLECHECK,
+                        Core.Mep.ValveKind.DrainOff => Xbim.Ifc2x3.HVACDomain.IfcValveTypeEnum.DRAWOFFCOCK,
+                        Core.Mep.ValveKind.AntiFlooding => Xbim.Ifc2x3.HVACDomain.IfcValveTypeEnum.CHECK,
+                        _ => Xbim.Ifc2x3.HVACDomain.IfcValveTypeEnum.ISOLATING
+                    };
+                }));
+            }
+        }
+
+        /// <summary>A base quantity set as IFC2x3 keeps them: an IfcElementQuantity named BaseQuantities, in the file's mm, m², m³ and kg.</summary>
+        private void WriteQuantities(IfcObject product, QuantitySet set) =>
+            Quantities(product, set.Quantities.Where(quantity => double.IsFinite(quantity.Value) && quantity.Value >= 0 && quantity.Kind is not QuantityKind.Count)
+                .Select(quantity => quantity.Kind switch
+                {
+                    QuantityKind.Length => (quantity.Name, quantity.Value, 'L'),
+                    QuantityKind.Area => (quantity.Name, quantity.Value / 1e6, 'A'),
+                    QuantityKind.Volume => (quantity.Name, quantity.Value / 1e9, 'V'),
+                    _ => (quantity.Name, quantity.Value, 'W')
+                }).ToArray());
+
         private readonly Dictionary<string, IfcRelAssociatesMaterial> _madeOf = new();
 
         /// <summary>A fitting, piece of furniture or equipment associated with what it is made of (round 184): its type's Material, else its Made Of by name.</summary>
@@ -818,8 +994,9 @@ public static class Ifc2x3Export
             double number => parameter.DataType switch
             {
                 ParameterDataType.Length => new IfcLengthMeasure(number),
-                ParameterDataType.Area => new IfcAreaMeasure(number),
-                ParameterDataType.Volume => new IfcVolumeMeasure(number),
+                // mm² and mm³ as the model keeps them, in the file's m² and m³ (2026-12-04 audit).
+                ParameterDataType.Area => new IfcAreaMeasure(number / 1e6),
+                ParameterDataType.Volume => new IfcVolumeMeasure(number / 1e9),
                 // Degrees as the model keeps them, in the file's radians (round 187: written as degrees until then).
                 ParameterDataType.Angle => new IfcPlaneAngleMeasure(number * Math.PI / 180),
                 _ => new IfcReal(number)

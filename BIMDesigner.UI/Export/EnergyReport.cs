@@ -35,6 +35,7 @@ public static class EnergyReport
     /// <summary>Why a project has no report: a US one, or no home to rate; null where it has one.</summary>
     public static string? WhyNot(BimDocument document) =>
         document.ProjectInformation.ClearanceStandard.IsUs() ? "SAP and the Future Homes Standard rate new homes in England; this is a US project."
+        : Core.Architecture.Domestic.NotHomes(document) is { } notHomes ? notHomes
         : FutureHomesStandard.Of(document) is null ? SapSurvey.Of(document).Notes.FirstOrDefault() ?? "There is no heated room enclosed by walls to rate yet."
         : null;
 
@@ -42,7 +43,7 @@ public static class EnergyReport
     public static ReportDocument? Build(BimDocument document, string version, DateTime on)
     {
         if (WhyNot(document) is not null || FutureHomesStandard.Of(document) is not { } assessment) return null;
-        var overheating = Overheating.Of(document);
+        var units = Overheating.All(document);
         var project = document.ProjectInformation;
         var home = assessment.Model.Home;
         var rating = assessment.Rating;
@@ -74,10 +75,11 @@ public static class EnergyReport
                 ? "The home meets the Future Homes Standard: each thing Approved Document L 2026 asks below is met."
                 : $"The home does not meet the Future Homes Standard: {unmet} of the {assessment.Checks.Count} things Approved Document L 2026 asks below {(unmet == 1 ? "is" : "are")} not met.",
             assessment.Complies ? ReportTone.Met : ReportTone.Unmet, 10.5);
-        if (overheating is not null)
+        // Part O of each residential unit by itself - a block's flats one by one (1.4).
+        foreach (var overheating in units)
             report.Paragraph(overheating.Complies
-                    ? "It meets requirement O1 by Approved Document O's simplified method."
-                    : $"It does not meet requirement O1 by Approved Document O's simplified method: {overheating.Checks.Count(check => !check.Met)} of its {overheating.Checks.Count} checks are not met.",
+                    ? $"{(overheating.Unit.Length == 0 ? "It" : overheating.Unit)} meets requirement O1 by Approved Document O's simplified method."
+                    : $"{(overheating.Unit.Length == 0 ? "It" : overheating.Unit)} does not meet requirement O1 by Approved Document O's simplified method: {overheating.Checks.Count(check => !check.Met)} of its {overheating.Checks.Count} checks are not met.",
                 overheating.Complies ? ReportTone.Met : ReportTone.Unmet, 10.5);
 
         report.Block(150, (dc, area) =>
@@ -156,12 +158,12 @@ public static class EnergyReport
         }
 
         // ---- Part O ------------------------------------------------------------------------
-        if (overheating is not null)
+        foreach (var overheating in units)
         {
-            report.Heading("Overheating - Approved Document O, simplified method");
+            report.Heading($"Overheating{(overheating.Unit.Length == 0 ? string.Empty : $" - {overheating.Unit}")} - Approved Document O, simplified method");
             report.Facts(new[]
             {
-                ("Location", $"The home is {overheating.Location}"),
+                ("Location", $"{overheating.Said} is {overheating.Location}"),
                 ("Cross-ventilation", overheating.CrossVentilation),
                 ("Floor and glazing", $"{F(overheating.FloorArea, "0.0")} m² of floor; {F(overheating.Glazing, "0.00")} m² of glazing, {F(overheating.Glazing / Math.Max(overheating.FloorArea, 1e-9) * 100, "0.#")}%, most of it facing {overheating.Facade}"),
                 ("Free area", $"{F(overheating.TotalFree, "0.00")} m² of equivalent area against {F(overheating.TotalFreeRequired, "0.00")} m²")

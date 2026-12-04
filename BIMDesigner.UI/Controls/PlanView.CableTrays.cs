@@ -41,7 +41,7 @@ public partial class PlanView
     public bool ClickCableTray(Point2D raw)
     {
         if (Document is null || Document.FindLevel(ActiveLevelId) is not { } level) return false;
-        var type = Document.FindType<CableTrayType>(ActiveCableTrayTypeId) ?? Document.TypesOf<CableTrayType>().FirstOrDefault();
+        var type = Document.FindType<CableTrayType>(ActiveCableTrayTypeId) ?? Document.TypesOf<CableTrayType>().FirstOrDefault(each => Core.Documents.ProjectTemplates.Fits(Document, each));
         if (type is null) return false;
 
         if (_trayFrom is null)

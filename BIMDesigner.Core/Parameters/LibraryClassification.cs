@@ -15,6 +15,9 @@ namespace BIMDesigner.Core.Parameters;
 /// </summary>
 public static class LibraryClassification
 {
+    /// <summary>A curtain wall's glazed panels and the brackets anchoring its mullions to the floors: parts of it no type of the model's names (2026-12-04 audit).</summary>
+    public const string CurtainPanels = "Pr_25_71_33_42", CurtainAnchor = "Pr_20_85_09_23";
+
     /// <summary>The Systems and Products codes the library is classified to, with their titles as published.</summary>
     public static readonly IReadOnlyDictionary<string, string> Titles = new Dictionary<string, string>
     {
@@ -22,6 +25,8 @@ public static class LibraryClassification
         ["Ss_20_60"] = "Retaining wall systems",
         ["Ss_25_10_20"] = "Curtain walling systems",
         ["Ss_25_10_20_85"] = "Stick curtain walling systems",
+        ["Pr_25_71_33_42"] = "Insulated glass units (IGUs)",
+        ["Pr_20_85_09_23"] = "Curtain wall adjustable support brackets",
         ["Ss_25_10_30_35"] = "Gypsum board partition systems",
         ["Ss_25_10_32_90"] = "Timber wall framing systems",
         ["Ss_25_10_35_35"] = "Glazed screen systems",

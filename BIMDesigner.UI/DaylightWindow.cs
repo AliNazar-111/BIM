@@ -103,7 +103,7 @@ internal sealed class DaylightWindow : System.Windows.Window
         Grid.SetRow(border, 1);
         lists.Children.Add(border);
 
-        var intro = DialogLook.Intro("Each habitable room's daylight factors 0.85 m over its floor, 0.3 m in from its walls, worked out under the CIE overcast sky through the model - set against BS EN 17037's levels and, in England, the UK annex's targets for a home: 100 lux in a bedroom, 150 in a living room, 200 in a kitchen over half the room. And the hours of sun each room's windows let in.");
+        var intro = DialogLook.Intro("Each habitable room's daylight factors 0.85 m over its floor, 0.3 m in from its walls, worked out under the CIE overcast sky through the model - set against BS EN 17037's levels and, in England, the UK annex's targets for a home: 100 lux in a bedroom, 150 in a living room, 200 in a kitchen over half the room - a room of a building other than a home held to the standard's own minimum. And the hours of sun each room's windows let in.");
         var root = new DockPanel();
         DockPanel.SetDock(intro, Dock.Top);
         DockPanel.SetDock(options, Dock.Top);
@@ -206,27 +206,29 @@ internal sealed class DaylightWindow : System.Windows.Window
         var outside = result.OutsideLight;
         string Factor(double lux) => $"{lux / outside * 100:0.0}%";
         var meeting = result.Rooms.Count(room => room.MeetsAnnex == true);
+        var homes = result.Rooms.Count(room => room.Target is not null);
         var reaching = result.Rooms.Count(room => room.Level != DaylightLevel.Below);
         var sunniest = result.Rooms.OrderByDescending(room => room.SunHours).First();
         _summary.Text =
             $"{result.Rooms.Count} habitable room{(result.Rooms.Count == 1 ? string.Empty : "s")}: " +
-            (us ? string.Empty : $"{meeting} meet{(meeting == 1 ? "s" : string.Empty)} the UK annex's target; ") +
+            (us || homes == 0 ? string.Empty : $"{meeting} of {homes} in a home meet{(meeting == 1 ? "s" : string.Empty)} the UK annex's target; ") +
             $"{reaching} reach{(reaching == 1 ? "es" : string.Empty)} BS EN 17037's minimum ({Factor(300)} over half the room, {Factor(100)} over 95%). " +
             $"Light outside {outside:#,0} lux: {result.OutsideFrom}.\n" +
             $"Sunlight on {result.Date.ToString("d MMMM", CultureInfo.CurrentCulture)}, counted above {result.LeastAltitude:0}° at latitude {result.Latitude:0.0}°: " +
             (result.Sunlit
                 ? $"the {sunniest.Room.Name} has {sunniest.SunHours:0.0} hours - a home is asked one habitable room with 1.5 at least, the main living room preferably."
                 : $"no habitable room has the 1.5 hours a home is asked one to have, the main living room preferably - the most is {sunniest.SunHours:0.0} in the {sunniest.Room.Name}.") + Gardens(result);
-        _summary.Foreground = result.Sunlit && (us || meeting == result.Rooms.Count) ? (Brush)FindResource("Text") : Unmet;
+        _summary.Foreground = (us ? result.Sunlit : (result.Sunlit || homes == 0) && result.Rooms.All(room => room.Meets)) ? (Brush)FindResource("Text") : Unmet;
 
         foreach (var room in result.Rooms)
         {
             var annex = !us && room.Target is { } lux
                 ? $"; the UK annex's {lux:0} lux ({Factor(lux)}) over half {(room.MeetsAnnex == true ? "met" : "not met")}"
+                : !us ? $"; not a home's - BS EN 17037's minimum {(room.Meets ? "met" : "not met")}"
                 : string.Empty;
             var item = new TreeViewItem
             {
-                Header = new TextBlock { Text = $"{room.Room.Name}  -  {room.Median:0.00}% over half, {room.Least:0.00}% over 95%: {Said(room.Level)}{annex}; {room.SunHours:0.0} h of sun, {Said(room.SunLevel)}", TextWrapping = TextWrapping.Wrap, Foreground = (us ? room.Level != DaylightLevel.Below : room.MeetsAnnex == true) ? Met : Unmet },
+                Header = new TextBlock { Text = $"{room.Room.Name}  -  {room.Median:0.00}% over half, {room.Least:0.00}% over 95%: {Said(room.Level)}{annex}; {room.SunHours:0.0} h of sun, {Said(room.SunLevel)}", TextWrapping = TextWrapping.Wrap, Foreground = room.Meets ? Met : Unmet },
                 Tag = room.Room
             };
             item.Items.Add(new TreeViewItem { Header = $"{room.Kind} - {room.Points.Count} points, from {room.Points.Min(point => point.Factor):0.00}% to {room.Points.Max(point => point.Factor):0.00}%", Tag = room.Room });

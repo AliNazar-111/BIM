@@ -85,7 +85,8 @@ public static partial class Toilets
         IReadOnlyDictionary<Room, Fitted> Work()
         {
             if (!Applies(document)) return new Dictionary<Room, Fitted>();
-            var outlines = document.All<Room>().Select(room => (Room: room, Boundary: room.GetBoundary(document)))
+            // The rooms of the building other than a dwelling's - not those named into a flat over a shop (2026-12-04 audit).
+            var outlines = document.All<Room>().Where(room => Dwellings.Of(room).Length == 0).Select(room => (Room: room, Boundary: room.GetBoundary(document)))
                 .Where(entry => entry.Boundary.IsEnclosed && entry.Boundary.Polygon.Count >= 3).ToDictionary(entry => entry.Room, entry => (IReadOnlyList<Point2D>)entry.Boundary.Polygon);
             var doors = outlines.Keys.ToDictionary(room => room, _ => new List<(Door, Room?)>());
             foreach (var door in document.All<Door>())

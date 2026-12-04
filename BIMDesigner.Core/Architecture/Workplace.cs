@@ -19,6 +19,9 @@ namespace BIMDesigner.Core.Architecture;
 /// desk, or the room's own occupant count where it is greater - its height counted to 3 m at most (regulation 10, ACOP 97); a meeting,
 /// conference, lecture or training room is left out (98).
 ///
+/// In a school the pupils are not at work (round 194): its desks are theirs, not counted, and its classrooms not workrooms; the staff's toilets
+/// are those in rooms named for staff or visitors, the pupils' asked by the School Premises Regulations (Schools).
+///
 /// Not done: separate men's and women's toilets counted each for its own group, and Table 2's urinals for men alone - all the toilets are taken
 /// together against Table 1 for everyone; more toilets where the public use the staff's (202); showers for dirty or strenuous work (193);
 /// changing rooms, clothing, rest and eating facilities (regulations 23 to 25), which turn on how the work is done; the US's OSHA 1910.141.
@@ -33,7 +36,7 @@ public static class Workplace
     public static int PeopleAtWork(BimDocument document) =>
         document.ProjectInformation.PeopleAtWork > 0
             ? document.ProjectInformation.PeopleAtWork
-            : document.All<Component>().Count(piece => document.FindType<ComponentType>(piece.TypeId)?.Form == ComponentForm.Desk);
+            : Schools.Is(document) ? 0 : document.All<Component>().Count(piece => document.FindType<ComponentType>(piece.TypeId)?.Form == ComponentForm.Desk);
 
     /// <summary>Table 1 (ACOP 197, 200): the toilets - and as many washbasins - asked for so many people at work.</summary>
     public static int Needed(int people) => people switch
@@ -66,7 +69,8 @@ public static class Workplace
     public static IReadOnlyList<(Room Room, string Said)> Problems(BimDocument document)
     {
         if (!Applies(document)) return Array.Empty<(Room, string)>();
-        var rooms = document.All<Room>()
+        // Its workplaces' rooms: not a flat's in the same building (2026-12-04 audit: its WCs counted towards the staff's).
+        var rooms = document.All<Room>().Where(room => Dwellings.Of(room).Length == 0)
             .Select(room => (Room: room, Boundary: room.GetBoundary(document)))
             .Where(entry => entry.Boundary.IsEnclosed && entry.Boundary.Polygon.Count >= 3)
             .Select(entry => (entry.Room, Outline: (IReadOnlyList<Point2D>)entry.Boundary.Polygon, entry.Boundary.Area,
@@ -75,14 +79,17 @@ public static class Workplace
             .ToList();
         var found = new List<(Room, string)>();
         var toilets = rooms.Where(entry => entry.Fittings.Any(Toilet)).ToList();
+        var school = Schools.Is(document);
 
         // Table 1: toilets and washbasins for the people at work.
         var people = PeopleAtWork(document);
         var needed = Needed(people);
         if (needed > 0)
         {
-            var wcs = rooms.Sum(entry => entry.Fittings.Count(Bathrooms.IsWc));
-            var basins = rooms.Sum(entry => entry.Fittings.Count(Washbasin));
+            // In a school, the staff's own: the pupils' toilets are theirs alone (School Premises Regulations 4(1)).
+            var staffs = rooms.Where(entry => !school || Schools.Staff(entry.Room)).ToList();
+            var wcs = staffs.Sum(entry => entry.Fittings.Count(Bathrooms.IsWc));
+            var basins = staffs.Sum(entry => entry.Fittings.Count(Washbasin));
             var said = (document.ProjectInformation.PeopleAtWork > 0 ? $"{people} people at work" : $"{people} desks, a person at work at each") ;
             var at = toilets.Count > 0 ? toilets[0].Room : rooms.OrderBy(entry => entry.Room.Number, StringComparer.Ordinal).FirstOrDefault().Room;
             if (at is not null && (wcs < needed || basins < needed))
@@ -110,7 +117,7 @@ public static class Workplace
         // 11 m³ a person in each workroom with desks, its height counted to 3 m (10; L24 97, 98).
         foreach (var (room, _, area, fittings) in rooms)
         {
-            if (Meeting(room) || FoodRoom(document, room)) continue;
+            if (Meeting(room) || FoodRoom(document, room) || school && Schools.Teaching(room)) continue;
             var desks = fittings.Count(type => type.Form == ComponentForm.Desk);
             if (desks == 0) continue;
             var workers = Math.Max(desks, room.OccupantCount);

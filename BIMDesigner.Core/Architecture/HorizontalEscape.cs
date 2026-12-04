@@ -74,7 +74,7 @@ public static class HorizontalEscape
         if (Any("factory", "industrial", "workshop", "works", "manufacturing", "mill")) return PurposeGroup.Industrial;
         if (Any("warehouse", "storage", "depot", "distribution")) return PurposeGroup.Storage;
         if (Any("assembly", "bingo", "casino", "dance", "entertainment", "conference", "exhibition", "leisure", "amusement", "museum", "gallery", "club", "theatre", "cinema",
-                "concert", "school", "college", "university", "academy", "gym", "gymnasium", "swimming", "pool", "sports", "sport", "stadium", "arena", "court", "church", "chapel",
+                "concert", "school", "schools", "nursery", "preschool", "creche", "college", "university", "academy", "gym", "gymnasium", "swimming", "pool", "sports", "sport", "stadium", "arena", "court", "church", "chapel",
                 "mosque", "temple", "synagogue", "worship", "gurdwara", "crematorium", "library", "clinic", "surgery", "health", "community", "village", "centre"))
             return PurposeGroup.AssemblyAndRecreation;
         return PurposeGroup.Office;

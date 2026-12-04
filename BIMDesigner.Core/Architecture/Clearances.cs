@@ -411,7 +411,8 @@ public static class Clearances
                     Round: true);
                 break;
 
-            case ComponentForm.Table:
+            // The NKBA's room round a dining table is a US guideline - in a US project only, not cited as a rule in an English home (2026-12-04 audit).
+            case ComponentForm.Table when standard.IsUs():
             {
                 var (reach, rule) = DiningReach(standard);
                 yield return new Zone("the room to sit at the front of the table", new[] { new Area(-halfW, halfW, halfD, halfD + reach) }, rule, MayStand: AChair);
@@ -419,7 +420,7 @@ public static class Clearances
                 break;
             }
 
-            case ComponentForm.RoundTable:
+            case ComponentForm.RoundTable when standard.IsUs():
             {
                 var (reach, rule) = DiningReach(standard);
                 yield return new Zone("the room to sit round the table", new[] { new Area(-halfW - reach, halfW + reach, -halfD - reach, halfD + reach) }, rule,

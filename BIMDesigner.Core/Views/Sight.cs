@@ -106,13 +106,36 @@ public static class Sight
         var start = whole ? 0 : facing!.Value - field / 2;
         var sweep = whole ? 360 : field;
         var count = Math.Max(8, (int)Math.Round(rays * sweep / 360));
+        var step = sweep / count;
+
+        // Each edge sorted into the rays whose way it lies across, as seen from the eye, a ray to spare either side: a ray then looks only
+        // at the edges it could meet (2026-12-04 audit: every ray looked at every edge cut at eye height - seconds in a furnished model).
+        var buckets = new List<(Point2D A, Point2D B, Guid Element)>?[count + 1];
+        static double Degrees(Vector2D v) => (Math.Atan2(v.Y, v.X) * 180 / Math.PI + 360) % 360;
+        foreach (var segment in near)
+        {
+            var (from, to) = (Degrees(segment.A - eye), Degrees(segment.B - eye));
+            var turn = ((to - from + 540) % 360) - 180;
+            var low = turn >= 0 ? from : to;
+            var span = Math.Abs(turn);
+            var relative = ((low - start) % 360 + 360) % 360;
+            var (first, last) = ((int)Math.Floor(relative / step) - 1, (int)Math.Ceiling((relative + span) / step) + 1);
+            for (var k = first; k <= last; k++)
+            {
+                var index = whole ? ((k % count) + count) % count : k;
+                if (index < 0 || index > count) continue;
+                (buckets[index] ??= new List<(Point2D A, Point2D B, Guid Element)>()).Add(segment);
+            }
+        }
+
         var outline = new List<Point2D>(count + 2);
         if (!whole) outline.Add(eye);
         for (var i = 0; i <= count - (whole ? 1 : 0); i++)
         {
-            var angle = (start + sweep * i / count) * Math.PI / 180;
+            var angle = (start + step * i) * Math.PI / 180;
             var direction = new Vector2D(Math.Cos(angle), Math.Sin(angle));
-            outline.Add(eye + direction * Reach(near, eye, direction, reach));
+            var edges = buckets[whole ? i % count : i];
+            outline.Add(eye + direction * (edges is null ? reach : Reach(edges, eye, direction, reach)));
         }
 
         return outline;
@@ -200,7 +223,13 @@ public static class Sight
         var us = document.ProjectInformation.ClearanceStandard.IsUs();
         var type = document.FindType<ComponentType>(person.TypeId);
         var walker = type is null ? Walker.For(WalkerKind.Adult, us) : Walker.Of(type, us);
-        meshes ??= Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document, element => element.Id != person.Id), fade: false);
+        // The model as the view out builds it - once, kept while the model is drawn - less the person; each mesh's bounds worked out once for all
+        // the lines looked along (2026-12-04 audit: built afresh, each mesh's bounds again for every door and window, a person's Properties took 5 s).
+        meshes ??= ModelCache.Of(document) is { } cache
+            ? cache.Keep("model meshes", document, null, null, () => Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document), fade: false))
+            : Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document, element => element.Id != person.Id), fade: false);
+        meshes = meshes.Where(mesh => mesh.ElementId != person.Id && mesh.OwnerId != person.Id).ToList();
+        var bounds = meshes.Select(mesh => mesh.Bounds()).ToList();
         var feet = type is null ? document.FindLevel(person.LevelId)?.Elevation ?? 0 : ComponentHosting.BaseElevation(document, person, type);
         var eye = feet + walker.EyeHeight;
         var area = VisibleArea(SliceAt(meshes, eye), person.Location);
@@ -217,7 +246,7 @@ public static class Sight
             var middle = host.LocationCurve.PointAt(Math.Clamp(opening.DistanceAlongWall, 0, host.Length));
             var height = host.GetBaseElevation(document) + opening.SillHeight + openingType.Height / 2;
             if (person.Location.DistanceTo(middle) > 30000) continue;
-            if (Line(meshes, new Point3D(person.Location.X, person.Location.Y, eye), new Point3D(middle.X, middle.Y, height), new HashSet<Guid> { opening.Id, host.Id }).Clear)
+            if (Line(meshes, new Point3D(person.Location.X, person.Location.Y, eye), new Point3D(middle.X, middle.Y, height), new HashSet<Guid> { opening.Id, host.Id }, bounds).Clear)
                 openings.Add(opening);
         }
 

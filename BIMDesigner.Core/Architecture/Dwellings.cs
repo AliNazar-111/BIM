@@ -151,6 +151,27 @@ public static class Dwellings
             .OrderBy(group => group.Key, NaturalOrder.Instance)
             .Select(group => (Of(group.First()), (IReadOnlyList<Room>)group.ToList())).ToList();
 
+    /// <summary>
+    /// The homes a rule asked dwelling by dwelling is asked of - Approved Document G's water use (regulation 36), Approved Document L's heating
+    /// circuits (5.14): each dwelling named in its rooms; a house's or a block's rooms as one where none is named; in a building other than a
+    /// home, only the dwellings named in it - its flats over the shop (2026-12-04 audit: such flats were asked none of them, and a block's flats were
+    /// added up as one home).
+    /// </summary>
+    public static IReadOnlyList<(string Name, IReadOnlyList<Room> Rooms)> Homes(BimDocument document)
+    {
+        var named = Named(document);
+        if (named.Count > 0) return named;
+        return Domestic.Rules(document) ? new[] { (string.Empty, (IReadOnlyList<Room>)document.All<Room>().ToList()) } : Array.Empty<(string, IReadOnlyList<Room>)>();
+    }
+
+    /// <summary>The fittings standing in some rooms: all of them where the rooms are a whole home's that none is named in.</summary>
+    public static IReadOnlyList<Component> FittingsIn(BimDocument document, string name, IReadOnlyList<Room> rooms)
+    {
+        if (name.Length == 0) return document.All<Component>().ToList();
+        var set = rooms.ToHashSet();
+        return document.All<Component>().Where(piece => RoomsOf.Of(document, piece) is { } room && set.Contains(room)).ToList();
+    }
+
     /// <summary>How many dwellings fittings of these dwellings' names serve: each name one; the unnamed one only where nothing is named.</summary>
     public static int Count(IEnumerable<string> names)
     {

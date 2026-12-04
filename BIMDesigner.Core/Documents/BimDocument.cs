@@ -66,6 +66,9 @@ public sealed class ProjectInformation
     /// </summary>
     public int PeopleAtWork { get; set; }
 
+    /// <summary>How many pupils a school takes, for the toilets and washbasins the Department for Education's advice reckons adequate; 0 to take 30 a classroom (round 194).</summary>
+    public int Pupils { get; set; }
+
     /// <summary>
     /// Whether members are checked for imposed loads reduced by the area each carries and the floors over it: BS EN 1991-1-1 6.3.1.2(10) and (11) with the UK National Annex, or ASCE 7-16 4.7.
     /// Reducing them is allowed, not asked; off, they are taken whole.
@@ -2839,6 +2842,21 @@ public sealed class BimDocument
                 TypeMark = "BT1", Colour = new ColourRgb(0x6B, 0x4A, 0x2E), Cost = 160m,
                 Description = "A cafe's or restaurant's table for two"
             },
+            // A school's (round 194): pupils' desks and chairs, a teacher's desk, an interactive whiteboard, a medical room's couch.
+            new ComponentType("Pupil Desk - Double 1200 x 600", BuiltInCategory.Furniture, ComponentForm.Desk, 1200, 600, 640)
+                { TypeMark = "SC1", Colour = new ColourRgb(0xD8, 0xCF, 0xBF), Cost = 140m, Description = "A classroom table for two pupils, at a junior pupil's height" },
+            new ComponentType("Pupil Chair - 380 Seat", BuiltInCategory.Furniture, ComponentForm.Chair, 400, 450, 700)
+                { TypeMark = "SC2", Colour = new ColourRgb(0x2E, 0x5E, 0xAA), Cost = 35m, Description = "A pupil's chair, its seat 380 high for a junior pupil" },
+            new ComponentType("Teacher's Desk - 1400 x 700", BuiltInCategory.Furniture, ComponentForm.Desk, 1400, 700, 720)
+                { TypeMark = "SC3", Colour = new ColourRgb(0xD8, 0xCF, 0xBF), Cost = 380m, Description = "The teacher's desk at the front of a classroom" },
+            new ComponentType("Interactive Whiteboard - 1900 x 1200", BuiltInCategory.SpecialtyEquipment, ComponentForm.Box, 1900, 80, 1200)
+            {
+                TypeMark = "SC4", Colour = new ColourRgb(0xF4, 0xF4, 0xF2), Cost = 1900m, Load = 350, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 800,
+                Description = "An interactive whiteboard on the teaching wall, its bottom edge 800 up, its projector over it"
+            },
+            new ComponentType("Medical Couch - 1850 x 600", BuiltInCategory.Furniture, ComponentForm.Box, 1850, 600, 750)
+                { TypeMark = "SC5", Colour = new ColourRgb(0x3A, 0x6E, 0x8F), Cost = 420m, Description = "A couch for a medical room, to examine, treat and lie a sick or injured pupil down on (School Premises Regulations 5(1))" },
+
             // An office's and a bank's (round 174): a workstation, a meeting table, a filing cabinet, a copier, a server rack, a supply diffuser
             // rated for an office's outdoor air, a safe, a queue barrier, and a bank's counters - at a standing height, and lowered with a knee recess.
             new ComponentType("Desk - Workstation 1600 x 800", BuiltInCategory.Furniture, ComponentForm.Desk, 1600, 800, 730)
@@ -3104,6 +3122,56 @@ public sealed class BimDocument
                 Placement = ComponentPlacement.FaceBased, DefaultElevation = 750,
                 Description = "A fire main's landing valve in the protected stair, the fire and rescue service's hose taken from it to the flats"
             },
+
+            // The US's equivalents of the specialist types made to England's rules (2026-12-04 audit): elevators, platform lifts, wheelchair spaces and
+            // counters by the 2010 ADA Standards; an NFPA 72 fire alarm's devices by their UL listings; Level 2 chargers (NEC 625); grease interceptors;
+            // UL 924 exit signs and emergency lights; the fiber network interface; a dry-barrel hydrant. Offered to US projects only.
+            new ComponentType("Elevator - Car 80 x 51 in, Door 42 in Centered", BuiltInCategory.GenericModels, ComponentForm.Lift, 2030, 1295, 2200)
+                { TypeMark = "US-EL1", Cost = 68000m, Description = "An elevator car 80 in side to side and 51 in to its front return, its door centered and 42 in clear: the first row of the 2010 ADA Standards' Table 407.4.1" },
+            new ComponentType("Elevator - Car 68 x 51 in, Door 36 in Side", BuiltInCategory.GenericModels, ComponentForm.Lift, 1725, 1295, 2200)
+                { TypeMark = "US-EL2", Cost = 62000m, Description = "An elevator car 68 in side to side and 51 in to its front return, its door to one side and 36 in clear (ADA Table 407.4.1)" },
+            new ComponentType("Elevator - Car 60 x 60 in, Door 36 in", BuiltInCategory.GenericModels, ComponentForm.Lift, 1525, 1525, 2200)
+                { TypeMark = "US-EL3", Cost = 60000m, Description = "An elevator car 60 in square, its door 36 in clear: the last row of ADA Table 407.4.1, a wheelchair turning in it with the door closed" },
+            new ComponentType("Platform Lift - Enclosed 36 x 60 in", BuiltInCategory.GenericModels, ComponentForm.LiftingPlatform, 915, 1525, 2000)
+                { TypeMark = "US-EL4", Cost = 26000m, Description = "A vertical platform lift in its enclosure, its platform clear of 30 by 48 in for a wheelchair (ADA 410.3, 305.3), its end doors 32 in clear (410.6)" },
+            new ComponentType("Wheelchair Space - 36 x 48 in", BuiltInCategory.GenericModels, ComponentForm.WheelchairSpace, 915, 1220, 2)
+                { TypeMark = "US-F35", Colour = new ColourRgb(0x2E, 0x5E, 0xAA), Cost = 40m, Description = "A wheelchair space in assembly seating, entered from the front or rear: 36 in wide and 48 in deep at least (ADA 802.1.2, 802.1.3)" },
+            new ComponentType("Wheelchair Space - Side Entry 36 x 60 in", BuiltInCategory.GenericModels, ComponentForm.WheelchairSpace, 915, 1525, 2)
+                { TypeMark = "US-F36", Colour = new ColourRgb(0x2E, 0x5E, 0xAA), Cost = 40m, Description = "A wheelchair space entered only from the side: 60 in deep at least (ADA 802.1.3)" },
+            new ComponentType("Service Counter - 36 in Long at 36 in", BuiltInCategory.Furniture, ComponentForm.ServiceCounter, 915, 610, 915)
+                { TypeMark = "US-F38", Colour = new ColourRgb(0xC9, 0xB8, 0x9A), Cost = 1200m, Description = "The lowered part of a sales or service counter: 36 in long and 36 in high at most, for a parallel approach (ADA 904.4.1)" },
+            new ComponentType("Check-out Counter - 38 in", BuiltInCategory.Furniture, ComponentForm.ServiceCounter, 1830, 760, 965)
+                { TypeMark = "US-F40", Colour = new ColourRgb(0xC9, 0xB8, 0x9A), Cost = 2400m, Description = "A check-out counter, its surface 38 in high at most, its edge protection 2 in over it at most (ADA 904.3.2)" },
+            new ComponentType("Assistive Listening - Induction Loop Driver", BuiltInCategory.ElectricalEquipment, ComponentForm.HearingLoop, 250, 80, 300)
+                { TypeMark = "US-E17", Colour = new ColourRgb(0x3A, 0x3E, 0x44), Cost = 900m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1200, Description = "An assistive listening system's induction loop driver and its loop round the room, with its receivers - an assembly area's by ADA 219.3 and Table 219.3" },
+            new ComponentType("Fire Alarm Control Unit - UL 864", BuiltInCategory.FireAlarmDevices, ComponentForm.FireAlarmPanel, 420, 120, 500)
+                { TypeMark = "US-FA10", Colour = new ColourRgb(0xB8, 0x1E, 0x1A), Cost = 2600m, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1300, Description = "A fire alarm control unit listed to UL 864, with its power supplies: the panel the pull stations, detectors and notification appliances of an NFPA 72 system are wired back to" },
+            new ComponentType("Manual Pull Station - Double Action, UL 38", BuiltInCategory.FireAlarmDevices, ComponentForm.FireAlarmCallPoint, 90, 60, 130)
+                { TypeMark = "US-FA5", Colour = new ColourRgb(0xD0, 0x22, 0x1C), Cost = 90m, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1100, Description = "A double-action manual pull station listed to UL 38, its handle within reach - 48 in at most over the floor (ADA 309.3, 308.2.1)" },
+            new ComponentType("Horn/Strobe - Wall, 75 cd", BuiltInCategory.FireAlarmDevices, ComponentForm.FireAlarmSounder, 120, 60, 140)
+                { TypeMark = "US-FA6", Colour = new ColourRgb(0xD0, 0x22, 0x1C), Cost = 110m, Placement = ComponentPlacement.FaceBased, DefaultElevation = 2100, Description = "A wall horn listed to UL 464 and strobe listed to UL 1971 at 75 candela: the alarm heard and seen" },
+            new ComponentType("Strobe - Ceiling, 110 cd", BuiltInCategory.FireAlarmDevices, ComponentForm.VisualAlarm, 150, 150, 60)
+                { TypeMark = "US-FA7", Colour = white, Cost = 95m, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2340, Description = "A ceiling strobe listed to UL 1971 at 110 candela, for people who cannot hear the horns" },
+            new ComponentType("Smoke Detector - Photoelectric, UL 268", BuiltInCategory.FireAlarmDevices, ComponentForm.SmokeDetector, 130, 130, 55)
+                { TypeMark = "US-FA8", Colour = white, Cost = 70m, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2345, Description = "A photoelectric system smoke detector listed to UL 268 on its base, wired to the control unit" },
+            new ComponentType("Heat Detector - Fixed 135 °F, UL 521", BuiltInCategory.FireAlarmDevices, ComponentForm.HeatDetector, 130, 130, 55)
+                { TypeMark = "US-FA9", Colour = white, Cost = 60m, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2345, Description = "A fixed-temperature heat detector listed to UL 521, 135 °F (57 °C), wired to the control unit - for a kitchen or a garage" },
+            new ComponentType("EV Charger - Level 2, 7.7 kW Wall", BuiltInCategory.ElectricalEquipment, ComponentForm.EvChargePoint, 250, 120, 400)
+                { TypeMark = "US-EV1", Colour = new ColourRgb(0x2B, 0x2F, 0x36), Cost = 1100m, Load = 7680, Outlets = 1, Tethered = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 900, Description = "Level 2 electric vehicle supply equipment, 32 A at 240 V, its SAE J1772 connector on a cord: NEC Article 625, on a branch circuit of its own" },
+            new ComponentType("EV Charger - Level 2, 2 x 7.7 kW Pedestal", BuiltInCategory.ElectricalEquipment, ComponentForm.EvChargePoint, 300, 300, 1300)
+                { TypeMark = "US-EV2", Colour = new ColourRgb(0x2B, 0x2F, 0x36), Cost = 3800m, Load = 15360, Outlets = 2, Tethered = true, Description = "A pedestal of two Level 2 chargers between parking spaces, 32 A at 240 V each, SAE J1772 connectors on cords (NEC Article 625)" },
+            new ComponentType("Grease Interceptor - Hydromechanical 50 gpm", BuiltInCategory.PlumbingFixtures, ComponentForm.GreaseSeparator, 900, 600, 450)
+                { TypeMark = "US-GS2", Colour = new ColourRgb(0x5A, 0x5E, 0x63), Cost = 2900m, Description = "A hydromechanical grease interceptor rated at 50 gpm (3.15 l/s) by PDI-G101 and ASME A112.14.3, on a commercial kitchen's waste" },
+            new ComponentType("Grease Interceptor - Gravity 1000 gal", BuiltInCategory.Drainage, ComponentForm.GreaseSeparator, 1830, 1220, 30)
+                { TypeMark = "US-GS1", Colour = new ColourRgb(0x5A, 0x5E, 0x63), Cost = 9500m, Description = "A gravity grease interceptor of 1000 gallons (3785 l) below the ground, its covers at the surface, on a food service building's drain" },
+            new ComponentType("Exit Sign - LED, UL 924", BuiltInCategory.LightingFixtures, ComponentForm.ExitSign, 330, 40, 220)
+                { TypeMark = "US-L7", Colour = new ColourRgb(0xC0, 0x1E, 0x1E), Cost = 120m, Load = 3, Placement = ComponentPlacement.FaceBased, DefaultElevation = 2200, Description = "An internally lit EXIT sign in red letters, listed to UL 924, its battery lighting it 90 minutes when the power fails" },
+            new ComponentType("Emergency Light - Twin Head, UL 924", BuiltInCategory.LightingFixtures, ComponentForm.EmergencyLight, 300, 110, 150)
+                { TypeMark = "US-L6", Colour = white, Cost = 95m, Load = 4, Placement = ComponentPlacement.FaceBased, DefaultElevation = 2300, Description = "A twin-head emergency light listed to UL 924, on its battery for 90 minutes when the power fails" },
+            new ComponentType("Network Interface Device - Fiber", BuiltInCategory.ElectricalEquipment, ComponentForm.NetworkTerminationPoint, 200, 60, 250)
+                { TypeMark = "US-NT1", Colour = new ColourRgb(0xF2, 0xF2, 0xEE), Cost = 120m, Placement = ComponentPlacement.FaceBased, DefaultElevation = 450, Description = "The fiber provider's network interface device - the demarcation point - with the optical network terminal by it" },
+            new ComponentType("Fire Hydrant - Dry Barrel, AWWA C502", BuiltInCategory.Sprinklers, ComponentForm.FireHydrant, 400, 400, 900)
+                { TypeMark = "US-FM3", Colour = new ColourRgb(0xE8, 0xC2, 0x1A), Cost = 4200m, Placement = ComponentPlacement.WorkPlaneBased, Description = "A dry-barrel fire hydrant to AWWA C502 standing by the road, its valve below the frost line" },
 
             // Trees at their mature heights, with how much water they draw as NHBC Standards
             // Table 3 sorts them - which is how far round them a clay soil is dried - and their

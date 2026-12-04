@@ -225,7 +225,8 @@ public static class ElementCopy
             HostId = component.HostId,
             FlipFacing = component.FlipFacing,
             FlipHand = component.FlipHand,
-            StandsOn = component.StandsOn
+            StandsOn = component.StandsOn,
+            AssignedTo = component.AssignedTo
         }, component),
 
         Room room => CarryCommon(new Room

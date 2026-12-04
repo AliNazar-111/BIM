@@ -59,9 +59,11 @@ public static class Services
     /// handles (h), controls that need close vision 1200 to 1400, a thermostat at the top (f), a consumer unit's not given (round 104); else the
     /// project's dwelling standard's.
     /// </summary>
-    public static (double Least, double Most, double Corner, string Rule)? Reach(BimDocument document, ComponentType type, ClearanceStandard standard)
+    public static (double Least, double Most, double Corner, string Rule)? Reach(BimDocument document, ComponentType type, ClearanceStandard standard, Component? piece = null)
     {
-        if (standard.IsUs() || !Toilets.Applies(document)) return Reach(type, standard);
+        // By the room it is in: a home's - a flat's over a shop too - the dwelling standard's; a school's or a prison's Volume 2's, as any building
+        // other than a dwelling's (2026-12-04 audit: decided by Approved Document T's reach, which leaves schools out).
+        if (standard.IsUs() || (piece is null ? Domestic.Rules(document) : Domestic.Rules(document, piece))) return Reach(type, standard);
         return type.Form switch
         {
             ComponentForm.Socket or ComponentForm.ShaverSocket => (400, 1000, 350, "Approved Document M Volume 2 (4.30a, g) puts socket outlets 400 to 1000 above the floor, the lower end preferred, no nearer than 350 to a room's corner."),
@@ -141,7 +143,7 @@ public static class Services
                 problems.Add(new PlacementProblem(piece, "no power socket in it.", "Approved Document M (M4(3) 3.25c, Diagram 3.6) asks for a power socket within the wheelchair storage and transfer space, to charge a wheelchair.", footprint));
         }
 
-        if (Reach(document, type, standard) is var (least, most, corner, rule))
+        if (Reach(document, type, standard, piece) is var (least, most, corner, rule))
         {
             var middle = piece.Elevation + type.Height / 2;
             if (middle < least - 0.5 || middle > most + 0.5)
@@ -175,9 +177,17 @@ public static class Services
             }
         }
 
-        if (!standard.IsUs() && type.Kind == BuiltInCategory.LightingFixtures && type.Efficacy > 0 && type.Efficacy < 75 - 0.05)
+        var home = Domestic.Rules(document, piece);
+        if (!standard.IsUs() && home && type.Kind == BuiltInCategory.LightingFixtures && type.Efficacy > 0 && type.Efficacy < 75 - 0.05)
             problems.Add(new PlacementProblem(piece, $"its lamps give {type.Efficacy:0} lumens a watt.",
                 "Approved Document L (6.58) asks for lamps of at least 75 light source lumens per circuit-watt.", footprint));
+
+        // A building other than a dwelling's general lighting: 95 luminaire lumens per circuit-watt - the fitting's own light out of its watts (Approved
+        // Document L Volume 2, 6.60a), or the LENI method (2026-12-04 audit: held to a home's 75 lamp lumens).
+        if (!standard.IsUs() && !home && type.Kind == BuiltInCategory.LightingFixtures && type.Lumens > 0 && Mep.Circuits.LoadOf(type) is var watts && watts > 0
+            && type.Lumens / watts < 95 - 0.05)
+            problems.Add(new PlacementProblem(piece, $"it gives {type.Lumens / watts:0} luminaire lumens a watt.",
+                "Approved Document L Volume 2 (6.60a) asks general lighting for an average of 95 luminaire lumens per circuit-watt, or the LENI method of its Appendix B.", footprint));
 
         // The IECC: high-efficacy light sources - lamps of 65 lumens a watt, or fittings of 45 (R404.1).
         if (standard.IsUs() && type.Kind == BuiltInCategory.LightingFixtures && type.Efficacy > 0 && type.Efficacy < 65 - 0.05

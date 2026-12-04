@@ -110,7 +110,7 @@ public static class ModelReadiness
 
         // The data.
         checks.Add(Typed(Data, "Types in use classified", typesInUse.Select(each => (each.Type, each.Elements, each.Type.ClassificationCode.Trim().Length > 0)).ToList(),
-            "A code in the type's Classification - Uniclass 2015 to start with"));
+            $"A code in the type's Classification - {document.Classification.System} to start with"));
         var products = typesInUse.Where(each => each.Type is ComponentType component && ComponentMaterials.IsProduct(component.Form)).ToList();
         checks.Add(Typed(Data, "Fittings, furniture and equipment saying what they are made of",
             products.Select(each => (each.Type, each.Elements, ((ComponentType)each.Type).MadeOf.Trim().Length > 0 || ((ComponentType)each.Type).MaterialId != Guid.Empty)).ToList(),

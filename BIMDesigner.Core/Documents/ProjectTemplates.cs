@@ -115,7 +115,10 @@ public static class ProjectTemplates
         "Wood Frame 2x6 - Board and Batten", "Wood Frame 2x6 - Cedar Shingles", "Wood Frame 2x6 - Stucco",
         "Double Hung - 36 x 60 in, Louvred Shutters", "Stair - Wood, 7 3/4 in Rise, 10 in Tread", "Casement - 30 x 48 in, Egress",
         "Stair - Concrete Pan, 7 in Rise, 11 in Tread", "Demising Wall - Staggered Studs, 5/8 in Type X Each Side, 1 hr, STC 51",
-        "Base Cabinet - 24 in", "Base Cabinet - 36 in", "Sink Base - 36 in", "Roof - Standing Seam Steel on Plywood, 2x8 Rafters"
+        "Base Cabinet - 24 in", "Base Cabinet - 36 in", "Sink Base - 36 in", "Roof - Standing Seam Steel on Plywood, 2x8 Rafters",
+        "Cable Tray - Ventilated Trough, Galvanized (in)", "Cable Ladder - Aluminum (in)", "Wireway - Steel (in)",
+        // The US's equivalents of England's specialist types (2026-12-04 audit).
+        "Elevator - Car 80 x 51 in, Door 42 in Centered", "Elevator - Car 68 x 51 in, Door 36 in Side", "Elevator - Car 60 x 60 in, Door 36 in", "Platform Lift - Enclosed 36 x 60 in", "Wheelchair Space - 36 x 48 in", "Wheelchair Space - Side Entry 36 x 60 in", "Service Counter - 36 in Long at 36 in", "Check-out Counter - 38 in", "Assistive Listening - Induction Loop Driver", "Fire Alarm Control Unit - UL 864", "Manual Pull Station - Double Action, UL 38", "Horn/Strobe - Wall, 75 cd", "Strobe - Ceiling, 110 cd", "Smoke Detector - Photoelectric, UL 268", "Heat Detector - Fixed 135 °F, UL 521", "EV Charger - Level 2, 7.7 kW Wall", "EV Charger - Level 2, 2 x 7.7 kW Pedestal", "Grease Interceptor - Hydromechanical 50 gpm", "Grease Interceptor - Gravity 1000 gal", "Exit Sign - LED, UL 924", "Emergency Light - Twin Head, UL 924", "Network Interface Device - Fiber", "Fire Hydrant - Dry Barrel, AWWA C502"
     };
 
     private static readonly HashSet<string> EnglishTypes = new(StringComparer.Ordinal)
@@ -131,7 +134,25 @@ public static class ProjectTemplates
         "PVC-U Soil and Waste - BS EN 1329", "PVC-U Drain - BS EN 1401", "Copper - BS EN 1057", "PE-X",
         "Parking Bay - 2400 x 4800", "Parking Bay - Accessible 3600 x 6000", "Turning Circle - 1500",
         "Strip Footing - 450 x 225", "Strip Footing - 600 x 225", "Strip Footing - 750 x 300", "Strip Footing - 900 x 300", "Strip Footing - 1100 x 400",
-        "Pad Footing - 600 x 600 x 300", "Pad Footing - 900 x 900 x 350", "Pad Footing - 1200 x 1200 x 450", "Pad Footing - 1500 x 1500 x 600"
+        "Pad Footing - 600 x 600 x 300", "Pad Footing - 900 x 900 x 350", "Pad Footing - 1200 x 1200 x 450", "Pad Footing - 1500 x 1500 x 600",
+        "Cable Tray - Perforated, Galvanised", "Cable Ladder - Galvanised", "Cable Basket - Zinc Plated", "Cable Trunking - Galvanised", "Cable Tray - PVC",
+        // Types made to England's rules - their descriptions citing the Approved Documents and British Standards - offered to England only (2026-12-04 audit).
+        "Lift Landing Door - Sliding 900 x 2100", "Fire Exit Double - Panic Bars 1800 x 2100", "Automatic Sliding Entrance - 2000 x 2200", "Fire Door FD30S Vision Panel - 1000 x 2100",
+        "Fire Door FD60S - 1000 x 2100", "Cot - 600 x 1200", "WC - Close Coupled, 480 Seat", "Basin - Finger Rinse 350",
+        "Passenger Lift - 8 Person, Car 1100 x 1400", "Passenger Lift - 17 Person, Car 2000 x 1400", "Firefighting Lift - Car 1100 x 1400, BS EN 81-72", "Lifting Platform - Enclosed, 1100 x 1400",
+        "Wheelchair Space - 900 x 1400", "Refuge - Wheelchair Space 900 x 1400", "Wheelchair Space - Removable Seats 900 x 1400", "Reception Counter - Lowered 1500 at 760, Knee Recess",
+        "Bar Counter - Lowered 1200 at 850", "Induction Loop - Room Amplifier", "Wall Light - Outdoor, Dusk to Dawn", "Emergency Light - Non-maintained LED 3 h",
+        "Exit Sign - Running Man, Maintained", "Pumping Station - Package 600 l", "Air Admittance Valve - 110", "Duct Smoke Detector",
+        "Manual Call Point - BS EN 54-11 Type A", "Grease Separator - Below Ground NS 2", "Grease Trap - Under Sink 40 l", "Supply Diffuser - Square 600, 80 l/s",
+        "Bank Counter - Lowered 1500 at 760, Knee Recess", "Door Entry Panel - Audio and Video", "Door Entry Handset - Video", "Fused Spur - Switched 13 A, Door Opener",
+        "Emergency Door Release - Green, BS 7273-4 Type A", "Fire Alarm Sounder - BS EN 54-3", "Visual Alarm Beacon - BS EN 54-23", "Smoke Detector - Optical, BS EN 54-7",
+        "Heat Detector - BS EN 54-5", "Fire Alarm Panel - BS EN 54-2", "EV Charge Point - 7.4 kW Wall", "EV Charge Point - 2 x 7.4 kW Pedestal",
+        "EV Future Connection Location", "EV Future Connection Location - 2 Spaces", "Network Termination Point - Fibre", "Comms Access Point - External Box",
+        "Common Access Point - Comms Cabinet", "Fire Hydrant - Underground, BS 750", "Ceiling - Acoustic Mineral Fibre Tile 15mm", "Separating Wall - Dense Blockwork 215mm",
+        "Cavity Wall - Brick on Medium Dense Block 315mm", "Firefighting Shaft - Reinforced Concrete 200mm", "Ceiling - Two Layers Plasterboard under 200mm Mineral Wool", "Roof - Water Reed Thatch 300mm on Insulated Rafters",
+        "Stone Wall - Rubble 500mm, Insulated Lining",
+        // A school's, sized and cited for England's (round 194).
+        "Pupil Desk - Double 1200 x 600", "Pupil Chair - 380 Seat", "Teacher's Desk - 1400 x 700", "Interactive Whiteboard - 1900 x 1200", "Medical Couch - 1850 x 600"
     };
 
     /// <summary>

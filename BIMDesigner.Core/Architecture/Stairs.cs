@@ -160,6 +160,9 @@ public sealed class StairType : ElementType
     /// <summary>How far a tread's front stands over the riser below, mm.</summary>
     public double Nosing { get; set; } = 20;
 
+    /// <summary>A cast stair's waist: the concrete under the roots of its steps, measured square to its pitch, mm.</summary>
+    public double WaistThickness { get; set; } = 150;
+
     public double TreadThickness { get; set; } = 30;
 
     /// <summary>Whether its risers are open - no boards between the treads.</summary>
@@ -230,7 +233,7 @@ public sealed class StairType : ElementType
 
     public StairType Duplicate(string name) => WithCommonOf(new StairType(name)
     {
-        FireRating = FireRating, Construction = Construction, MaxRiser = MaxRiser, Going = Going, Nosing = Nosing, TreadThickness = TreadThickness,
+        FireRating = FireRating, Construction = Construction, MaxRiser = MaxRiser, Going = Going, Nosing = Nosing, TreadThickness = TreadThickness, WaistThickness = WaistThickness,
         OpenRisers = OpenRisers, RiserBars = RiserBars, Support = Support, Balustrade = Balustrade,
         HandrailHeight = HandrailHeight, BalusterSpacing = BalusterSpacing, Colour = Colour, MaterialId = MaterialId,
         HandrailProfile = HandrailProfile, HandrailWidth = HandrailWidth, HandrailDepth = HandrailDepth, WallClearance = WallClearance,
@@ -249,6 +252,8 @@ public sealed class StairType : ElementType
         yield return Relaying(document, StairTypeParameters.Going, () => Going, v => Going = v, 150, 500);
         yield return Size(StairTypeParameters.Nosing, () => Nosing, v => Nosing = v, 0, 60);
         yield return Size(StairTypeParameters.TreadThickness, () => TreadThickness, v => TreadThickness = v, 15, 100);
+        if (Construction == StairConstruction.Concrete)
+            yield return Size(StairTypeParameters.WaistThickness, () => WaistThickness, v => WaistThickness = v, 75, 400);
         yield return ParameterValue.BindChoice(StairTypeParameters.Support,
             () => EnumText.Humanise(Support),
             v => { if (EnumText.TryParse<StairSupport>(v, out var support)) Support = support; },
@@ -382,6 +387,7 @@ public static class StairTypeParameters
     public static readonly ParameterDefinition Going = new("Going", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);
     public static readonly ParameterDefinition Nosing = new("Nosing", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);
     public static readonly ParameterDefinition TreadThickness = new("Tread Thickness", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition WaistThickness = new("Waist Thickness", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition OpenRisers = new("Open Risers", ParameterDataType.YesNo, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition RiserBars = new("Bars Across Open Risers", ParameterDataType.YesNo, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition Support = new("Support", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.Construction);

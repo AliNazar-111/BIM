@@ -214,7 +214,7 @@ public static class WallRules
 
         if (one is not null && other is not null && one != other)
         {
-            var garage = Doors.Garage(document, one) != Doors.Garage(document, other);
+            var garage = Doors.Garage(document, one) != Doors.Garage(document, other) && Domestic.Rules(document, one, other);
             if (!us && garage && Doors.FireMinutes(type.FireRating) < 30)
                 Add($"it stands between the house and its garage, {(Doors.FireMinutes(type.FireRating) is > 0 and var minutes ? $"rated {minutes} minutes" : "not fire-rated")}.",
                     "Approved Document B (5.6) asks for the wall between a house and its integral garage to resist fire for 30 minutes (REI 30).");
@@ -232,9 +232,17 @@ public static class WallRules
         // A party wall: a compartment wall between the homes, 60 minutes, up to the roof.
         if (!us && type.Separating)
         {
-            if (Doors.FireMinutes(type.FireRating) < 60 && !FireSeparation.Covers(document))
-                Add($"it separates two homes, {(Doors.FireMinutes(type.FireRating) is > 0 and var rated ? $"rated {rated} minutes" : "not fire-rated")}.",
-                    "Approved Document B (5.8, Table B4) asks for a wall separating dwellings to be a compartment wall resisting fire for 60 minutes (REI 60).");
+            // Between homes Volume 1's 60 minutes; between other buildings Volume 2's compartment wall, of the period Table B2 gives the building
+            // (2026-12-04 audit: an office's or a shop's party wall was said to separate two homes).
+            var homes = Domestic.Rules(document);
+            var needed = homes ? 60 : Math.Max(30, FireCompartments.Minutes(document));
+            if (Doors.FireMinutes(type.FireRating) < needed && !FireSeparation.Covers(document))
+                Add(homes
+                        ? $"it separates two homes, {(Doors.FireMinutes(type.FireRating) is > 0 and var rated ? $"rated {rated} minutes" : "not fire-rated")}."
+                        : $"it is a wall common to two buildings, {(Doors.FireMinutes(type.FireRating) is > 0 and var given ? $"rated {given} minutes" : "not fire-rated")}.",
+                    homes
+                        ? "Approved Document B (5.8, Table B4) asks for a wall separating dwellings to be a compartment wall resisting fire for 60 minutes (REI 60)."
+                        : $"Approved Document B Volume 2 (8.2, 8.15b) asks a wall common to two buildings to be a compartment wall resisting fire for the period Tables B1 and B2 give the building: {needed} minutes.");
             if (ShortOfRoof(document, wall) is { } gap)
                 Add(HorizontalEscape.Applies(document) ? $"it is a wall common to two buildings and stops {gap:0} below the roof over it." : $"it separates two homes and stops {gap:0} below the roof over it.",
                     HorizontalEscape.Applies(document)

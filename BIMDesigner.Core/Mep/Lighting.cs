@@ -368,7 +368,8 @@ public static class Lighting
         var outline = boundary.Polygon;
         var us = document.ProjectInformation.ClearanceStandard.IsUs();
         var kind = KindOf(document, room, outline);
-        var target = TargetOf(kind, us);
+        // BRE's targets for SAP are a home's rooms': an office is not a study (2026-12-04 audit).
+        var target = Domestic.Rules(document, room) ? TargetOf(kind, us) : null;
         var lights = document.All<Component>()
             .Where(component => component.LevelId == room.LevelId && document.FindType<ComponentType>(component.TypeId)?.Kind == BuiltInCategory.LightingFixtures
                                 && RoomsOf.Holds(document, room, outline, component))

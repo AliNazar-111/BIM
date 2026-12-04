@@ -448,8 +448,9 @@ public sealed class CurtainWallType : ElementType
         yield return ParameterValue.ReadOnly(CurtainWallTypeParameters.AutomaticallyEmbed, () => AutomaticallyEmbed);
         yield return ParameterValue.BindScaled(WallTypeParameters.HeatTransferCoefficient, OpeningTypeParameters.UFactor, Units.UFactorPerUValue, 3,
             () => HeatTransferCoefficient, v => { if (v < 0) return false; HeatTransferCoefficient = v; return true; });
-        yield return ParameterValue.Bind(Units.Imperial ? OpeningTypeParameters.SafetyGlazingUs : OpeningTypeParameters.SafetyGlazing, () => SafetyGlazing, v => SafetyGlazing = v);
-        if (!Units.Imperial) yield return ParameterValue.Bind(OpeningTypeParameters.Manifestation, () => Manifestation, v => Manifestation = v);
+        var us = document?.ProjectInformation.ClearanceStandard.IsUs() ?? Units.Imperial;
+        yield return ParameterValue.Bind(us ? OpeningTypeParameters.SafetyGlazingUs : OpeningTypeParameters.SafetyGlazing, () => SafetyGlazing, v => SafetyGlazing = v);
+        if (!us) yield return ParameterValue.Bind(OpeningTypeParameters.Manifestation, () => Manifestation, v => Manifestation = v);
     }
 
     private static string GridText(CurtainGridLayout layout, double spacing, int count) => layout switch

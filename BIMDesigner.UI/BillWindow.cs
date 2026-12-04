@@ -70,7 +70,10 @@ internal sealed class BillWindow : System.Windows.Window
 
         var root = new DockPanel();
         root.Children.Add(DialogLook.Footer(_said, export, close));
-        root.Children.Add(DialogLook.Intro("The model measured by NRM 2 (RICS, 2nd edition), work section by work section: net as fixed, each quantity to the whole unit "
+        root.Children.Add(DialogLook.Intro((Core.Architecture.ClearanceStandards.IsUs(main.Document.ProjectInformation.ClearanceStandard)
+                                               ? "NRM 2 is the UK's method of measurement; a US bill is usually set out by CSI MasterFormat, which is not done here - this is NRM 2's. "
+                                               : string.Empty)
+                                           + "The model measured by NRM 2 (RICS, 2nd edition), work section by work section: net as fixed, each quantity to the whole unit "
                                            + "and tonnes to two places, voids deducted as each section has it. Pick an item to go to what it was measured from."));
         var missing = new Expander { Header = "Not measured", Content = new ScrollViewer { Content = _missing, MaxHeight = 140, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, Margin = new Thickness(16, 0, 16, 4) };
         DockPanel.SetDock(missing, Dock.Bottom);

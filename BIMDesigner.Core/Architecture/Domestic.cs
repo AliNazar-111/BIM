@@ -13,6 +13,33 @@ namespace BIMDesigner.Core.Architecture;
 /// </summary>
 public static class Domestic
 {
+    /// <summary>
+    /// Why the ratings and guides for new homes - SAP and the Future Homes Standard, Part O's overheating, the Home User Guide - are not for a project: a
+    /// building other than a house or flats, rated by SBEM under Approved Document L Volume 2, which is not done here; null for homes (2026-12-04 audit:
+    /// an office or a shop was rated by SAP).
+    /// </summary>
+    public static string? NotHomes(BimDocument document)
+    {
+        if (document.ProjectInformation.ClearanceStandard.IsUs() || FireDesign.UseOf(document) is BuildingUse.House or BuildingUse.Flats) return null;
+        var what = Article(document.ProjectInformation.BuildingType);
+
+        // Part O reaches a care home's or a student hall's residential units, and the flats of a building of other use (Table 0.1, 0.7).
+        if (Energy.Overheating.Units(document).Count > 0)
+            return $"SAP, the Future Homes Standard and the Home User Guide are for new homes; this is {what}, which Approved Document L Volume 2 has rated by SBEM - not done here. "
+                   + (Energy.Overheating.Residences(document) is { } residences
+                       ? $"Part O does reach it, a {residences} building by Approved Document O's Table 0.1: each residential unit and shared communal room is checked by itself."
+                       : "Part O does reach its flats (Approved Document O, 0.7): each is checked by itself.");
+        return $"SAP, the Future Homes Standard, Part O's overheating check and the Home User Guide are for new homes; this is {what}, "
+               + "which Approved Document L Volume 2 has rated by SBEM - not done here.";
+    }
+
+    /// <summary>What a building is, as a sentence says it: "an office", "a shop", "a building other than a dwelling".</summary>
+    private static string Article(string type)
+    {
+        var said = type.Trim().ToLowerInvariant();
+        return said.Length == 0 ? "a building other than a dwelling" : $"{("aeiou".Contains(said[0]) ? "an" : "a")} {said}";
+    }
+
     /// <summary>Whether the rules for homes reach a room - or, given none, the building as a whole.</summary>
     public static bool Rules(BimDocument document, Room? room = null) =>
         document.ProjectInformation.ClearanceStandard.IsUs()

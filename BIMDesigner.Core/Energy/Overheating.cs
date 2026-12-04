@@ -37,6 +37,12 @@ public sealed record OverheatingAssessment(
     double TotalFree, double TotalFreeRequired, IReadOnlyList<OverheatingRoom> Rooms, IReadOnlyList<OverheatingOpening> Openings, IReadOnlyList<FhsCheck> Checks)
 {
     public bool Complies => Checks.All(check => check.Met);
+
+    /// <summary>The residential unit it is of - a flat, a care home's bedroom, a shared lounge - by name; none for a house, or a block none of whose rooms is named into a flat.</summary>
+    public string Unit { get; init; } = string.Empty;
+
+    /// <summary>What it is of, as a sentence starts: "The home", "Flat 2".</summary>
+    public string Said => Unit.Length == 0 ? "The home" : Unit;
 }
 
 /// <summary>
@@ -444,19 +450,99 @@ public static class Overheating
         return lengths;
     }
 
-    /// <summary>The home checked by the simplified method; null for a US project, or where no heated room is enclosed.</summary>
-    public static OverheatingAssessment? Of(BimDocument document)
+    /// <summary>
+    /// What a building other than a home is that Part O reaches (Table 0.1): residential (institutional) - a home, school or similar where people
+    /// sleep, caring for older or disabled people or children under 5 - or residential (other) - a residential college, hall of residence or other
+    /// student accommodation, living accommodation for children of 5 and over. None for any other: a hotel (O1 leaves out a room in one), a hostel,
+    /// a guest house or a hospital, which Table 0.1 does not name.
+    /// </summary>
+    public static string? Residences(BimDocument document)
     {
-        if (document.ProjectInformation.ClearanceStandard.IsUs()) return null;
+        var words = Architecture.Toilets.WordsOf(document.ProjectInformation.BuildingType);
+        bool Any(params string[] names) => names.Any(words.Contains);
+        if (Any("hotel", "motel", "hostel", "hospital", "hospice", "guest", "guesthouse", "prison")) return null;
+        if (Any("care", "nursing", "residential", "children") && Any("home", "homes") || Any("boarding") && Any("school", "schools")) return "residential (institutional)";
+        if (Any("student", "students") || Any("hall", "halls") && Any("residence", "residences") || Any("residential") && Any("college")) return "residential (other)";
+        return null;
+    }
+
+    /// <summary>
+    /// The residential units Part O asks the simplified method of, each by itself (1.4: a multi-occupancy building is not categorised as a whole):
+    /// a house as one; each flat of a block - its rooms named into it - or the block as one where none is; in a building of other use the flats
+    /// named in it and nothing else (0.7); in a care home or student hall (Table 0.1) each unit named in its rooms - a cluster flat, a suite - and
+    /// each habitable room or shared communal room - a resident's room, a lounge, a dining room, a kitchen or laundry - in none (Appendix A). None
+    /// for a US project, an office, a shop or a hotel. Its corridors and other common spaces are not assessed here.
+    /// </summary>
+    public static IReadOnlyList<(string Name, IReadOnlyList<Room> Rooms)> Units(BimDocument document)
+    {
+        if (document.ProjectInformation.ClearanceStandard.IsUs()) return Array.Empty<(string, IReadOnlyList<Room>)>();
+        var named = Dwellings.Named(document);
+        if (FireDesign.UseOf(document) is BuildingUse.House or BuildingUse.Flats)
+            return named.Count > 0 ? named : new[] { (string.Empty, (IReadOnlyList<Room>)document.All<Room>().ToList()) };
+        if (Residences(document) is null) return named;
+
+        var units = named.ToList();
+        foreach (var room in document.All<Room>().Where(room => Dwellings.Of(room).Length == 0).OrderBy(room => room.Name, NaturalOrder.Instance))
+            if (room.GetBoundary(document) is { IsEnclosed: true } boundary && boundary.Polygon.Count >= 3
+                && (Mep.Lighting.KindOf(document, room, boundary.Polygon) is var kind && Daylight.Habitable(kind) || room.Name.Contains("laundry", StringComparison.OrdinalIgnoreCase)))
+                units.Add((RoomsOf.Label(room), new[] { room }));
+        return units;
+    }
+
+    /// <summary>Each residential unit checked by the simplified method (1.4), those with a heated room enclosed; none for a US project or a building Part O does not reach.</summary>
+    public static IReadOnlyList<OverheatingAssessment> All(BimDocument document)
+    {
+        var units = Units(document);
+        if (units.Count == 0) return Array.Empty<OverheatingAssessment>();
+        using var cache = ModelCache.Begin(document);
         var building = HeatLoss.Surveyed(document);
-        var heated = building?.Rooms.Where(room => room.Heated && room.Area > 0).ToList() ?? new List<RoomHeatLoss>();
+        var assessed = units.Select(unit => Of(document, building, unit.Name, unit.Rooms)).OfType<OverheatingAssessment>().ToList();
+        if (assessed.Count > 1 && Communal(document, units) is { } pipes)
+            assessed = assessed.Select(each => each with { Checks = each.Checks.Append(pipes).ToList() }).ToList();
+        return assessed;
+    }
+
+    /// <summary>The home checked by the simplified method - a house's, or the one unit's there is; null for a US project, where no heated room is enclosed, or where there are several units (see <see cref="All"/>).</summary>
+    public static OverheatingAssessment? Of(BimDocument document) => All(document) is [var only] && Units(document).Count == 1 ? only : null;
+
+    /// <summary>
+    /// 1.13: the simplified method is not for a building of more than one residential unit whose communal heating or hot water runs with much of
+    /// its distribution pipework horizontal - its main routes through vertical risers, to keep heat out of the common spaces. The horizontal pipes of
+    /// a heating or hot water system serving more than one unit, where they run through rooms of no unit, m; none where there are none.
+    /// </summary>
+    private static FhsCheck? Communal(BimDocument document, IReadOnlyList<(string Name, IReadOnlyList<Room> Rooms)> units)
+    {
+        var unitOf = new Dictionary<Room, string>();
+        foreach (var (name, rooms) in units)
+            foreach (var room in rooms) unitOf[room] = name;
+        double run = 0;
+        foreach (var system in document.All<Mep.MepSystem>().Where(system => system.Kind is Mep.SystemKind.Heating or Mep.SystemKind.HotWater))
+        {
+            var served = Mep.MepSystems.MembersOf(document, system).Select(member => RoomsOf.Of(document, member)).OfType<Room>()
+                .Where(unitOf.ContainsKey).Select(room => unitOf[room]).Distinct().Count();
+            if (served < 2) continue;
+            foreach (var pipe in Mep.PipeNetworks.PipesOf(document, system).Where(pipe => !pipe.Upright))
+                if (RoomsOf.Containing(document, pipe.LevelId, pipe.Start + (pipe.End - pipe.Start) * 0.5) is { } room && !unitOf.ContainsKey(room))
+                    run += pipe.Length / 1000;
+        }
+
+        return run < 0.05 ? null : new FhsCheck("Communal heating and hot water (1.13)", false,
+            $"{run:0.0} m of a communal heating or hot water system's pipework runs level through the common parts - the simplified method is not suitable for more than one residential unit on such a system (1.13): its main routes through vertical risers, or dynamic thermal modelling to CIBSE TM59 (Section 2)");
+    }
+
+    /// <summary>A residential unit checked by the simplified method: its rooms' heated ones; null where none is enclosed.</summary>
+    private static OverheatingAssessment? Of(BimDocument document, BuildingHeatLoss? building, string unit, IReadOnlyList<Room> of)
+    {
+        var all = building?.Rooms.Where(room => room.Heated && room.Area > 0).ToList() ?? new List<RoomHeatLoss>();
+        var mine = of.ToHashSet();
+        var heated = all.Where(room => mine.Contains(room.Room)).ToList();
         if (heated.Count == 0) return null;
 
-        using var cache = ModelCache.Begin(document);
         var settings = document.ProjectInformation.Energy;
         var north = document.ProjectInformation.TrueNorth;
         var (high, location) = LocationOf(document);
-        var lowest = document.Levels.Where(level => heated.Any(room => room.Room.LevelId == level.Id)).OrderBy(level => level.Elevation).First().Id;
+        // The building's ground floor - its lowest heated storey - not the unit's: a flat upstairs has no ground floor bedroom.
+        var lowest = document.Levels.Where(level => all.Any(room => room.Room.LevelId == level.Id)).OrderBy(level => level.Elevation).First().Id;
 
         // Each opening: its glass, and what it opens to by day and at night.
         var openings = new List<OverheatingOpening>();
@@ -510,7 +596,9 @@ public static class Overheating
 
         // Cross-ventilated: opening lights on opposite façades (1.4).
         var opens = openings.Where(opening => opening.Equivalent > 0 && opening.Bearing is not null).Select(opening => opening.Bearing!.Value).ToList();
-        var cross = opens.Any(a => opens.Any(b => Math.Abs(((a - b) % 360 + 540) % 360 - 180) <= 45));
+        // Two ways of facing 180° apart, give or take 45° (2026-12-04: this asked them within 45° of each other, so an opening paired with itself and a
+        // home of one window was taken as cross-ventilated).
+        var cross = opens.Any(a => opens.Any(b => Math.Abs(((a - b) % 360 + 540) % 360 - 180) >= 135));
 
         // The façade with the most glazing - of two with as much, the one allowed less.
         string MostGlazed(IReadOnlyDictionary<string, double> glazing, bool room) => glazing.Count == 0 ? "north"
@@ -594,7 +682,7 @@ public static class Overheating
             });
         }
 
-        return new OverheatingAssessment(high, location, cross, crossSaid, floorArea, glazingTotal, homeFacade, free, required, counted, openings, checks);
+        return new OverheatingAssessment(high, location, cross, crossSaid, floorArea, glazingTotal, homeFacade, free, required, counted, openings, checks) { Unit = unit };
     }
 
     /// <summary>Whether an opening facing due south has an overhang over it that cuts off the sun above 50° from the whole of it (1.9 c).</summary>

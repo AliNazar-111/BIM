@@ -210,20 +210,22 @@ public class FurnitureTests
             Put(document, "Chair - Dining", x, 1500 + 400 + 150);
         }
 
-        var zones = Clearances.Of(document, table, ClearanceStandard.ApprovedDocumentM);
+        // The NKBA's guideline, a US one: in a US project only - not cited as a rule in an English home (2026-12-04 audit).
+        Assert.Empty(Clearances.Of(document, table, ClearanceStandard.ApprovedDocumentM));
+        var zones = Clearances.Of(document, table, ClearanceStandard.Irc);
         Assert.Equal(2, zones.Count);
         Assert.All(zones, zone => Assert.Empty(zone.In));
         Assert.All(zones, zone => Assert.Contains("NKBA", zone.Zone.Rule));
 
         // Pushed up to the back wall there is no room to sit on that side.
         table.Location = new Point2D(2000, 2900 - 400 - 300);
-        Assert.Contains(Clearances.Of(document, table, ClearanceStandard.ApprovedDocumentM), zone => zone.In.Contains("the wall"));
+        Assert.Contains(Clearances.Of(document, table, ClearanceStandard.Irc), zone => zone.In.Contains("the wall"));
 
         // A round table's room is all round it: 800 more every way, 915 for a wheelchair user.
         var round = Put(document, "Table - Round 1200", 2000, 900);
-        var ring = Assert.Single(Clearances.Of(document, round, ClearanceStandard.ApprovedDocumentM)).Zone.Outline;
+        var ring = Assert.Single(Clearances.Of(document, round, ClearanceStandard.Irc)).Zone.Outline;
         Assert.Equal(1200 + 2 * 800, ring.Max(p => p.X) - ring.Min(p => p.X), 0);
-        var wider = Assert.Single(Clearances.Of(document, round, ClearanceStandard.ApprovedDocumentM3)).Zone.Outline;
+        var wider = Assert.Single(Clearances.Of(document, round, ClearanceStandard.Ada)).Zone.Outline;
         Assert.Equal(1200 + 2 * 915, wider.Max(p => p.X) - wider.Min(p => p.X), 0);
     }
 

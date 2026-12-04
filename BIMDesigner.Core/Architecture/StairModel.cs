@@ -452,8 +452,10 @@ public static class StairModel
             }
             else
             {
-                // Cast as one: each step down to a soffit parallel to the pitch, 150 under the steps' roots.
-                body.AddExtrusion(step.Outline, point => Math.Max(layout.Bottom, layout.PitchOver(step, point) - layout.Rise - 150), _ => step.Top);
+                // Cast as one: each step down to a soffit parallel to the pitch, its waist under the steps' roots - square to the pitch, so so much more
+                // straight down as the pitch is steep (a vertical 150 before, 2026-12-04).
+                var waist = type.WaistThickness / Math.Max(0.2, Math.Cos(layout.Pitch * Math.PI / 180));
+                body.AddExtrusion(step.Outline, point => Math.Max(layout.Bottom, layout.PitchOver(step, point) - layout.Rise - waist), _ => step.Top);
             }
 
             // The riser under its nosing, from the step below to the underside of its tread.
