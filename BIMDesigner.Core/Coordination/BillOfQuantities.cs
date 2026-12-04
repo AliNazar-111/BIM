@@ -1,0 +1,822 @@
+using System.Globalization;
+using BIMDesigner.Core.Architecture;
+using BIMDesigner.Core.Documents;
+using BIMDesigner.Core.Elements;
+using BIMDesigner.Core.Geometry;
+using BIMDesigner.Core.Mep;
+using BIMDesigner.Core.Schedules;
+
+namespace BIMDesigner.Core.Coordination;
+
+/// <summary>
+/// One item of a bill of quantities (round 188): its reference in its work section, the NRM2 tabulated rule it is measured by - work section, item,
+/// level one, two and three, "14.1.2.1" - its description, its quantity rounded as NRM2 3.2.1 asks, its unit, and the elements it was measured from.
+/// </summary>
+public sealed record BillItem(string Reference, string Rule, string Description, double Quantity, string Unit, IReadOnlyList<Guid> From)
+{
+    /// <summary>Its quantity as a bill gives it: tonnes to two places, all else whole.</summary>
+    public string Said => Quantity.ToString(Unit == "t" ? "#,0.00" : "#,0", CultureInfo.InvariantCulture);
+
+    /// <summary>Its unit as printed: m², m³.</summary>
+    public string UnitSaid => Unit switch { "m2" => "m²", "m3" => "m³", _ => Unit };
+}
+
+/// <summary>A work section of a bill: its NRM2 number and title, and its items.</summary>
+public sealed record BillSection(int Number, string Title, IReadOnlyList<BillItem> Items);
+
+/// <summary>A bill: its work sections, and what the model holds that could not be measured from it, and why.</summary>
+public sealed record Bill(IReadOnlyList<BillSection> Sections, IReadOnlyList<string> NotMeasured)
+{
+    public int Count => Sections.Sum(section => section.Items.Count);
+}
+
+/// <summary>
+/// A bill of quantities measured from the model by RICS's NRM 2, Detailed measurement for building works (2nd edition, 2021), in its work sectional
+/// breakdown structure (2.8.3): each item described by its tabulated rule's item, its level one, two and three information, and measured as that rule
+/// measures it. As 3.2.1 asks, work measured net as fixed in position; each item's quantity to the nearest whole unit - less than one given as one - and
+/// tonnes to two places; dimensions measured from the model stated to the nearest 10 mm, 5 rounded up, sizes specified as they are; voids deducted as each work section has it - masonry's over
+/// 0.50 m² (WS14), linings', finishes', insulation's and coverings' over 1 m² (WS20, 28, 31, 18), formwork's over 5 m² (WS11), concrete's over 0.05 m³.
+/// <para>
+/// What is measured: in-situ concrete by horizontal, sloping and vertical work and its formwork, bars by size and shape, and mesh (WS11); masonry by skin, the
+/// cavity and its insulation (WS14); structural steel by length and weight a metre, its fittings and bolts (WS15); timber members and boarding (WS16); roof
+/// coverings (WS17, 18); framed partitions and dry linings (WS20); cladding and curtain walling (WS21); windows, doors, stairs and balustrades (WS23 to 25);
+/// screeds and finishes (WS28); suspended ceilings (WS30); insulation (WS31); fixtures and fittings (WS32); drainage above and below ground with their fittings
+/// (WS33, 34); mechanical services' equipment, pipework, ductwork, their fittings, ancillaries and insulation (WS38); electrical equipment, cable containment
+/// and final circuits (WS39); bored piles (WS7). The bill is unpriced, as one goes out to tender. A layer is taken to be what its material's name says it is.
+/// </para>
+/// </summary>
+public static class BillOfQuantities
+{
+    /// <summary>NRM2's work sections (Table 2.4).</summary>
+    public static readonly IReadOnlyDictionary<int, string> WorkSections = new Dictionary<int, string>
+    {
+        [1] = "Preliminaries", [2] = "Off-site manufactured materials, components and buildings", [3] = "Demolitions", [4] = "Alterations, repairs and conservation",
+        [5] = "Excavating and filling", [6] = "Ground remediation and soil stabilisation", [7] = "Piling", [8] = "Underpinning", [9] = "Diaphragm walls and embedded retaining walls",
+        [10] = "Crib walls, gabions and reinforced earth", [11] = "In-situ concrete works", [12] = "Precast/composite concrete", [13] = "Precast concrete", [14] = "Masonry",
+        [15] = "Structural metalwork", [16] = "Carpentry", [17] = "Sheet roof coverings", [18] = "Tile and slate roof and wall coverings", [19] = "Waterproofing",
+        [20] = "Proprietary linings and partitions", [21] = "Cladding and covering", [22] = "General joinery", [23] = "Windows, screens and lights",
+        [24] = "Doors, shutters and hatches", [25] = "Stairs, walkways and balustrades", [26] = "Metalwork", [27] = "Glazing", [28] = "Floor, wall, ceiling and roof finishings",
+        [29] = "Decoration", [30] = "Suspended ceilings", [31] = "Insulation, fire stopping and fire protection", [32] = "Furniture, fittings and equipment",
+        [33] = "Drainage above ground", [34] = "Drainage below ground", [35] = "Site works", [36] = "Fencing", [37] = "Soft landscaping", [38] = "Mechanical services",
+        [39] = "Electrical services", [40] = "Transportation", [41] = "Builder's work in connection with mechanical, electrical and transportation installations"
+    };
+
+    private sealed record Take(int Section, string Rule, string Description, string Unit, double Quantity, Guid From);
+
+    private sealed class Takeoff
+    {
+        public List<Take> Takes { get; } = new();
+        public SortedSet<string> NotMeasured { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>A measurement: so much of the item a rule describes, from an element - mm, mm², mm³ or kg turned to the unit.</summary>
+        public void Add(string rule, string description, string unit, double raw, Guid from)
+        {
+            var quantity = unit switch
+            {
+                "m" => raw / 1000,
+                "m2" => raw / 1e6,
+                "m3" => raw / 1e9,
+                "t" => raw / 1000,
+                _ => raw
+            };
+            if (quantity <= 0 || double.IsNaN(quantity)) return;
+            Takes.Add(new Take(int.Parse(rule[..rule.IndexOf('.')], CultureInfo.InvariantCulture), rule, description, unit, quantity, from));
+        }
+    }
+
+    /// <summary>The bill measured from the model, work section by work section, each section's items in the order of its rules.</summary>
+    public static Bill Of(BimDocument document)
+    {
+        using var cache = ModelCache.Begin(document);
+        var take = new Takeoff();
+        Walls(document, take);
+        Floors(document, take);
+        Roofs(document, take);
+        Ceilings(document, take);
+        Openings(document, take);
+        Stairs(document, take);
+        Members(document, take);
+        Foundations(document, take);
+        Bars(document, take);
+        Joints(document, take);
+        Components(document, take);
+        Pipework(document, take);
+        Ductwork(document, take);
+        Electrical(document, take);
+        RainwaterGoods(document, take);
+
+        var sections = take.Takes.GroupBy(each => each.Section).OrderBy(group => group.Key).Select(section =>
+        {
+            var items = section.GroupBy(each => (each.Rule, each.Description, each.Unit))
+                .OrderBy(group => RuleKey(group.Key.Rule), StringComparer.Ordinal).ThenBy(group => group.Key.Description, StringComparer.Ordinal)
+                .Select((group, index) => new BillItem($"{section.Key}/{index + 1}", group.Key.Rule, group.Key.Description, Rounded(group.Sum(each => each.Quantity), group.Key.Unit),
+                    group.Key.Unit, group.Select(each => each.From).Distinct().ToList()))
+                .ToList();
+            return new BillSection(section.Key, WorkSections[section.Key], items);
+        }).ToList();
+        return new Bill(sections, take.NotMeasured.ToList());
+    }
+
+    /// <summary>A rule's numbers padded, so 11.2 comes before 11.13.</summary>
+    private static string RuleKey(string rule) => string.Join(".", rule.Split('.').Select(part => part.PadLeft(3, '0')));
+
+    /// <summary>NRM2 3.2.1: a quantity to the nearest whole unit, one where it is less; tonnes to two places.</summary>
+    public static double Rounded(double quantity, string unit) =>
+        quantity <= 0 ? 0 : unit == "t" ? Math.Max(0.01, Math.Round(quantity, 2, MidpointRounding.AwayFromZero)) : Math.Max(1, Math.Round(quantity, MidpointRounding.AwayFromZero));
+
+    /// <summary>NRM2 3.2.1: a dimension to the nearest 10 mm, 5 mm and over counted as 10.</summary>
+    public static double Nearest10(double millimetres) => Math.Floor(millimetres / 10 + 0.5) * 10;
+
+    /// <summary>A dimension measured from the model, as a description states it: to the nearest 10 mm.</summary>
+    private static string Mm(double millimetres) => Nearest10(millimetres).ToString("0", CultureInfo.InvariantCulture);
+
+    /// <summary>A size as specified - a type's thickness, a door's width - stated as it is, not rounded: NRM2 rounds what is measured, not what is specified.</summary>
+    private static string Size(double millimetres) => millimetres.ToString("0.#", CultureInfo.InvariantCulture);
+
+    // ---- what a layer is ------------------------------------------------------------------------------
+
+    private enum Stuff { Brick, Block, Stone, Concrete, Timber, Rafters, Board, Plaster, Screed, Insulation, Air, Sheathing, Cladding, Tiles, Sheet, Thatch, Glass, CeilingTile, Other }
+
+    private static Stuff StuffOf(string name)
+    {
+        bool Has(string word) => name.Contains(word, StringComparison.OrdinalIgnoreCase);
+        if (Has("Air Cavity")) return Stuff.Air;
+        if (Has("Rafters")) return Stuff.Rafters;
+        if (Has("Insulation") || Has("Mineral Wool") || Has("PIR")) return Stuff.Insulation;
+        if (Has("Ceiling Tile")) return Stuff.CeilingTile;
+        if (Has("Roof Slate") || Has("Roof Tile") || Has("Asphalt Shingles")) return Stuff.Tiles;
+        if (Has("Thatch")) return Stuff.Thatch;
+        if (Has("Standing Seam") || Has("Roof Panels")) return Stuff.Sheet;
+        if (Has("Brick")) return Stuff.Brick;
+        if (Has("Block") || Has("Aircrete")) return Stuff.Block;
+        if (Has("Stone")) return Stuff.Stone;
+        if (Has("Concrete")) return Stuff.Concrete;
+        if (Has("Gypsum") || Has("Plasterboard")) return Stuff.Board;
+        if (Has("Screed")) return Stuff.Screed;
+        if (Has("Plaster") || Has("Stucco") || Has("Render")) return Stuff.Plaster;
+        if (Has("Plywood") || Has("OSB") || Has("Sheathing")) return Stuff.Sheathing;
+        if (Has("Cedar") || Has("Board and Batten") || Has("Shingles") || Has("Siding") || Has("Half-Timbering") || Has("Fibre Cement")) return Stuff.Cladding;
+        if (Has("Timber") || Has("Softwood") || Has("Glulam")) return Stuff.Timber;
+        if (Has("Glass")) return Stuff.Glass;
+        return Stuff.Other;
+    }
+
+    private static bool Masonry(Stuff stuff) => stuff is Stuff.Brick or Stuff.Block or Stuff.Stone;
+
+    private static string MasonryWord(Stuff stuff) => stuff switch { Stuff.Brick => "brickwork", Stuff.Block => "blockwork", _ => "natural stone" };
+
+    private static int MasonryLevel(Stuff stuff) => stuff switch { Stuff.Brick => 1, Stuff.Block => 2, _ => 4 };
+
+    /// <summary>NRM2 3.2.2's background, from what a wall is built of: masonry (concrete, block, brick, stone), timber (building boards too), metal.</summary>
+    private static string Background(BimDocument document, Wall? wall)
+    {
+        if (wall is null || document.GetWallType(wall) is not { } type) return "masonry";
+        var stuffs = type.Structure.Layers.Where(layer => layer.Function == Materials.LayerFunction.Structure)
+            .Select(layer => StuffOf(document.FindMaterial(layer.MaterialId)?.Name ?? string.Empty)).ToList();
+        return stuffs.Any(stuff => Masonry(stuff) || stuff == Stuff.Concrete) ? "masonry" : "timber";
+    }
+
+    /// <summary>The holes in a wall by their area, mm².</summary>
+    private static IReadOnlyList<double> Holes(BimDocument document, Wall wall) =>
+        WallOpenings.Of(document, wall).Select(opening => (opening, type: document.FindType<OpeningType>(opening.TypeId)))
+            .Where(entry => entry.type is not null).Select(entry => entry.opening.WidthOf(entry.type) * entry.opening.HeightOf(entry.type)).ToList();
+
+    private static double Net(double gross, IEnumerable<double> holes, double least) => Math.Max(0, gross - holes.Where(hole => hole > least).Sum());
+
+    private static string Height1m(double millimetres)
+    {
+        var metres = (int)Math.Ceiling(millimetres / 1000 - 1e-9);
+        return $"height {Math.Max(0, metres - 1)}-{Math.Max(1, metres)}m";
+    }
+
+    // ---- walls --------------------------------------------------------------------------------------
+
+    private static void Walls(BimDocument document, Takeoff take)
+    {
+        foreach (var wall in document.All<Wall>())
+        {
+            if (document.IsCurtainWall(wall))
+            {
+                var name = document.FindType<CurtainWallType>(wall.TypeId)?.Name ?? "Curtain wall";
+                take.Add("21.1.1.3.2", $"Walls; curtain walling, {name}; over 600mm wide; vertical; external", "m2", wall.GetArea(document), wall.Id);
+                continue;
+            }
+
+            if (document.GetWallType(wall) is not { } type)
+            {
+                take.NotMeasured.Add("Stacked walls: each part is not measured - give them single wall types to bill them");
+                continue;
+            }
+
+            var gross = wall.GetArea(document);
+            if (gross <= 0) continue;
+            var holes = Holes(document, wall);
+            var height = wall.GetHeight(document);
+            var layers = type.Structure.Layers.Select(layer => (Layer: layer, Name: document.FindMaterial(layer.MaterialId)?.Name ?? "Material", Stuff: StuffOf(document.FindMaterial(layer.MaterialId)?.Name ?? string.Empty))).ToList();
+            var skins = layers.Count(layer => Masonry(layer.Stuff));
+            var structure = layers.Where(layer => layer.Layer.Function == Materials.LayerFunction.Structure).ToList();
+            var framed = skins == 0 && structure.Count > 0 && structure.All(layer => layer.Stuff is Stuff.Air or Stuff.Insulation or Stuff.Board);
+            var timberFramed = framed && (type.Name.Contains("Timber Frame", StringComparison.OrdinalIgnoreCase) || type.Name.Contains("Wood Frame", StringComparison.OrdinalIgnoreCase)
+                || type.Name.Contains("2x", StringComparison.OrdinalIgnoreCase) || type.Name.Contains("Stud", StringComparison.OrdinalIgnoreCase));
+            var outer = layers.FindIndex(layer => Masonry(layer.Stuff));
+            var inner = layers.FindLastIndex(layer => Masonry(layer.Stuff));
+
+            // A proprietary framed partition: the whole as one item (WS20 item 1), its boards, insulation and finish said with it.
+            if (framed && !timberFramed)
+            {
+                var with = string.Join(", ", layers.Where(layer => layer.Stuff is Stuff.Insulation).Select(layer => $"{layer.Name} insulation").Concat(
+                    layers.Where(layer => layer.Stuff == Stuff.Board).GroupBy(layer => (layer.Name, layer.Layer.Thickness)).Select(group => $"{group.Count()} x {Size(group.Key.Thickness)}mm {group.Key.Name}")));
+                take.Add("20.1", $"Proprietary metal framed system to form walls; {Size(type.Width)}mm finished thickness; {Height1m(height)}; {with}", "m2", Net(gross, holes, 1e6), wall.Id);
+                continue;
+            }
+
+            if (framed && WallFramings.Of(document, wall) is null)
+                take.NotMeasured.Add($"{type.Name}: its studs are not modelled - put Wall Framing on the walls to measure them as partition and wall members (16.1.1.7)");
+
+            for (var i = 0; i < layers.Count; i++)
+            {
+                var (layer, name, stuff) = layers[i];
+                var t = layer.Thickness;
+                switch (stuff)
+                {
+                    case Stuff.Brick or Stuff.Block or Stuff.Stone:
+                        take.Add($"14.1.{MasonryLevel(stuff)}{(skins > 1 ? ".1" : string.Empty)}",
+                            $"Walls, {Size(t)}mm thick; {MasonryWord(stuff)} in {name}{(skins > 1 ? "; skins of hollow walls" : string.Empty)}", "m2", Net(gross, holes, 0.5e6), wall.Id);
+                        break;
+                    case Stuff.Air or Stuff.Insulation when i > outer && i < inner:
+                        // The cavity between two skins: formed once, its whole width; its insulation as it is.
+                        if (layers.FindIndex(outer + 1, each => each.Stuff is Stuff.Air or Stuff.Insulation) == i)
+                        {
+                            var width = layers.Skip(outer + 1).Take(inner - outer - 1).Where(each => each.Stuff is Stuff.Air or Stuff.Insulation).Sum(each => each.Layer.Thickness);
+                            take.Add("14.14.1", $"Forming cavity; {Size(width)}mm wide; with wall ties", "m2", Net(gross, holes, 0.5e6), wall.Id);
+                        }
+                        if (stuff == Stuff.Insulation)
+                            take.Add("14.15.1", $"Cavity insulation; {name}, {Size(t)}mm thick", "m2", Net(gross, holes, 0.5e6), wall.Id);
+                        break;
+                    case Stuff.Insulation:
+                        take.Add(framed ? "31.3.1.3.2" : "31.1.1.1.2", framed
+                            ? $"Quilts, {Size(t)}mm thick; {name}; laid between partition framing; vertical"
+                            : $"Boards, {Size(t)}mm thick; {name}; plain areas; vertical", "m2", Net(gross, holes, 1e6), wall.Id);
+                        break;
+                    case Stuff.Concrete:
+                    {
+                        var thick = t <= 300 ? "1" : "2";
+                        var reinforced = Concrete(document, wall);
+                        var voids = holes.Where(hole => hole * t > 0.05e9).Sum() * t;
+                        take.Add($"11.5.{thick}.1", $"{reinforced} in-situ concrete; vertical work, {(t <= 300 ? "≤ 300mm" : "> 300mm")} thick; in structures (walls)", "m3", Math.Max(0, gross * t - voids), wall.Id);
+                        take.Add("11.23.1", "Formwork; faces of walls and other vertical work; plain formwork; vertical", "m2", 2 * Net(gross, holes, 5e6), wall.Id);
+                        break;
+                    }
+                    case Stuff.Plaster:
+                        take.Add("28.7.2", $"Finish to walls; {name}, {Size(t)}mm overall thickness; over 600mm wide; to {(i < outer || (outer < 0 && layer.Function == Materials.LayerFunction.Finish1) ? "external" : "internal")} face", "m2", Net(gross, holes, 1e6), wall.Id);
+                        break;
+                    case Stuff.Board:
+                        take.Add("20.11.1", $"Proprietary linings to walls; {name}, {Size(t)}mm; over 300mm wide on face; nature of base: {(framed ? "timber framing" : "masonry")}", "m2", Net(gross, holes, 1e6), wall.Id);
+                        break;
+                    case Stuff.Sheathing:
+                        take.Add("16.4.2.3", $"Sheathing; {name}, {Size(t)}mm finished thickness; over 600mm wide; vertical", "m2", Net(gross, holes, 1e6), wall.Id);
+                        break;
+                    case Stuff.Cladding:
+                        take.Add("21.1.1.3.2", $"Walls; {name}, {Size(t)}mm; over 600mm wide; vertical; external", "m2", Net(gross, holes, 1e6), wall.Id);
+                        break;
+                    case Stuff.Timber when !framed:
+                        take.NotMeasured.Add($"{type.Name}: solid timber walling has no NRM2 rule of its own - measure it as described");
+                        break;
+                }
+            }
+
+            // Its studs, plates and noggings where they are drawn: partition and wall members by their nominal size (16.1).
+            if (WallFramings.Of(document, wall) is { } framing)
+            {
+                var section = framing.SectionSize;
+                var length = WallFramings.Layout(document, framing).Sum(member => Math.Max(member.To - member.From, member.Top - member.Bottom));
+                take.Add("16.1.1.7", $"Primary or structural timbers; {Size(section.Thickness)} x {Size(section.Depth)}mm nominal; partition and wall members", "m", length, wall.Id);
+            }
+        }
+    }
+
+    // ---- floors, roofs, ceilings ----------------------------------------------------------------------
+
+    private static double PropBand(double height) => height <= 3000 ? 1 : height <= 4500 ? 2 : 3;
+
+    private static void Floors(BimDocument document, Takeoff take)
+    {
+        var lowest = document.Levels.OrderBy(level => level.Elevation).FirstOrDefault();
+        foreach (var floor in document.All<Floor>())
+        {
+            if (document.FindType<SlabType>(floor.TypeId) is not { } type) continue;
+            var gross = Polygon2D.Area(floor.Boundary);
+            var net = Math.Min(gross, Shafts.NetArea(document, floor));
+            var level = document.FindLevel(floor.LevelId);
+            var onGround = level is not null && lowest is not null && level.Id == lowest.Id;
+            var below = level is null ? null : document.Levels.Where(each => each.Elevation < level.Elevation - 1).OrderByDescending(each => each.Elevation).FirstOrDefault();
+            foreach (var layer in type.Structure.Layers)
+            {
+                var name = document.FindMaterial(layer.MaterialId)?.Name ?? "Material";
+                var t = layer.Thickness;
+                switch (StuffOf(name))
+                {
+                    case Stuff.Concrete:
+                        var reinforced = Concrete(document, floor);
+                        take.Add($"11.2.{(t <= 300 ? 1 : 2)}.2{(onGround ? ".1" : string.Empty)}",
+                            $"{reinforced} in-situ concrete; horizontal work, {(t <= 300 ? "≤ 300mm" : "> 300mm")} thick; in structures (slabs){(onGround ? "; poured on or against earth or unblinded hardcore" : string.Empty)}", "m3", net * t, floor.Id);
+                        take.Add("11.15.1", $"Formwork; edges of horizontal work; plain formwork; ≤ 500mm high, {Size(type.Thickness)}mm wide", "m", floor.Perimeter, floor.Id);
+                        if (!onGround && below is not null && level is not null)
+                        {
+                            var prop = level.Elevation - type.Thickness - below.Elevation;
+                            take.Add($"11.16.{(t <= 300 ? 1 : t <= 450 ? 2 : 3)}.{PropBand(prop)}",
+                                $"Formwork; soffits of horizontal work; plain formwork; for concrete {(t <= 300 ? "≤ 300mm" : t <= 450 ? "300 to 450mm" : "> 450mm")} thick; propping {(prop <= 3000 ? "≤ 3m" : prop <= 4500 ? "over 3m but not exceeding 4.5m" : "over 4.5m")} high",
+                                "m2", Net(gross, new[] { gross - net }, 5e6), floor.Id);
+                        }
+                        break;
+                    case Stuff.Screed or Stuff.Plaster when layer.Function == Materials.LayerFunction.Finish1:
+                        take.Add("28.1.2.1", $"Screeds, beds and toppings, {Size(t)}mm thick, one coat; {name}; over 600mm wide; level and to falls only ≤ 15° from horizontal", "m2", Net(gross, new[] { gross - net }, 1e6), floor.Id);
+                        break;
+                    case Stuff.Insulation:
+                        take.Add("31.1.1.1.1", $"Boards, {Size(t)}mm thick; {name}; plain areas; horizontal", "m2", Net(gross, new[] { gross - net }, 1e6), floor.Id);
+                        break;
+                    case Stuff.Sheathing or Stuff.Board when layer.Function == Materials.LayerFunction.Finish1:
+                        take.Add("16.4.2.1", $"Flooring; {name}, {Size(t)}mm finished thickness; over 600mm wide; horizontal", "m2", Net(gross, new[] { gross - net }, 1e6), floor.Id);
+                        break;
+                    case Stuff.Board:
+                        take.Add("20.13.1", $"Proprietary linings to ceilings; {name}, {Size(t)}mm; over 300mm wide on face", "m2", Net(gross, new[] { gross - net }, 1e6), floor.Id);
+                        break;
+                    case Stuff.Air when layer.Function == Materials.LayerFunction.Structure:
+                        if (!document.All<BeamSystem>().Any(system => system.LevelId == floor.LevelId))
+                            take.NotMeasured.Add($"{type.Name}: its joists are not modelled - lay them out with Beam System to measure them as floor joists (16.1.1.4)");
+                        break;
+                }
+            }
+        }
+
+        // Joist layouts: each joist and trimmer as a floor joist by its nominal size.
+        foreach (var system in document.All<BeamSystem>())
+            foreach (var joist in BeamSystems.Members(document, system))
+            {
+                var joistType = Beams.TypeOf(document, joist);
+                take.Add("16.1.1.4", $"Primary or structural timbers; {Size(joistType.Width)} x {Size(joistType.Depth)}mm nominal; roof and floor joists", "m", joist.Length, system.Id);
+            }
+    }
+
+    private static double Pitch(Roof roof) =>
+        roof.Form == RoofForm.Flat ? 0 : roof.Edges.Where(edge => edge.DefinesSlope).Select(edge => edge.SlopeDegrees).DefaultIfEmpty(0).Max();
+
+    private static void Roofs(BimDocument document, Takeoff take)
+    {
+        foreach (var roof in document.All<Roof>())
+        {
+            if (document.FindType<SlabType>(roof.TypeId) is not { } type) continue;
+            var gross = roof.SlopingArea(document);
+            var windows = document.All<RoofWindow>().Where(window => window.RoofId == roof.Id).Select(window =>
+            {
+                var windowType = document.FindType<RoofWindowType>(window.TypeId);
+                return (window.Width ?? windowType?.Width ?? 0) * (window.Height ?? windowType?.Height ?? 0);
+            }).ToList();
+            var pitch = Pitch(roof);
+            var sloping = pitch > 15;
+            foreach (var layer in type.Structure.Layers)
+            {
+                var name = document.FindMaterial(layer.MaterialId)?.Name ?? "Material";
+                var t = layer.Thickness;
+                switch (StuffOf(name))
+                {
+                    case Stuff.Tiles or Stuff.Thatch:
+                        take.Add("18.1.1.1", $"Roof coverings; {name}; pitch {pitch:0}°; with underlays and battens", "m2", Net(gross, windows, 1e6), roof.Id);
+                        break;
+                    case Stuff.Sheet:
+                        take.Add("17.1.2.1", $"Coverings over 500mm wide; {name}; sloping, pitch {pitch:0}°; with underlays", "m2", Net(gross, windows, 1e6), roof.Id);
+                        break;
+                    case Stuff.Concrete:
+                        take.Add($"11.{(sloping ? 4 : 2)}.{(t <= 300 ? 1 : 2)}.2", $"{Concrete(document, roof)} in-situ concrete; {(sloping ? "sloping work > 15°" : "horizontal work")}, {(t <= 300 ? "≤ 300mm" : "> 300mm")} thick; in structures (roof slabs)", "m3", gross * t, roof.Id);
+                        break;
+                    case Stuff.Plaster or Stuff.Screed when layer.Function == Materials.LayerFunction.Finish1:
+                        take.Add("28.6.2.1", $"Finish to roofs; {name}, {Size(t)}mm overall thickness; over 600mm wide; level and to falls only ≤ 15° from horizontal", "m2", Net(gross, windows, 1e6), roof.Id);
+                        break;
+                    case Stuff.Insulation:
+                        take.Add($"31.1.1.1.{(sloping ? 3 : 1)}", $"Boards, {Size(t)}mm thick; {name}; plain areas; {(sloping ? "sloping" : "horizontal")}", "m2", Net(gross, windows, 1e6), roof.Id);
+                        break;
+                    case Stuff.Sheathing:
+                        take.Add("16.4.2.2", $"Sarking; {name}, {Size(t)}mm finished thickness; over 600mm wide; sloping", "m2", Net(gross, windows, 1e6), roof.Id);
+                        break;
+                    case Stuff.Board:
+                        take.Add("20.13.1.6", $"Proprietary linings to ceilings; {name}, {Size(t)}mm; over 300mm wide on face; sloping", "m2", Net(gross, windows, 1e6), roof.Id);
+                        break;
+                    case Stuff.Timber or Stuff.Rafters:
+                        take.NotMeasured.Add($"{type.Name}: its rafters are drawn as a layer, not laid out - measure them as rafters (16.1.1.1){(StuffOf(name) == Stuff.Rafters ? " and the insulation between them (31.1.1.3.3)" : string.Empty)}");
+                        break;
+                    case Stuff.Glass:
+                        take.NotMeasured.Add($"{type.Name}: sloped glazing - measure it as patent glazing in cladding and covering (WS21)");
+                        break;
+                }
+            }
+        }
+    }
+
+    private static void Ceilings(BimDocument document, Takeoff take)
+    {
+        foreach (var ceiling in document.All<Ceiling>())
+        {
+            if (document.FindType<SlabType>(ceiling.TypeId) is not { } type) continue;
+            var area = Math.Max(0, ceiling.Area);
+            var level = document.FindLevel(ceiling.LevelId);
+            var above = level is null ? null : document.Levels.Where(each => each.Elevation > level.Elevation + 1).OrderBy(each => each.Elevation).FirstOrDefault();
+            foreach (var layer in type.Structure.Layers)
+            {
+                var name = document.FindMaterial(layer.MaterialId)?.Name ?? "Material";
+                switch (StuffOf(name))
+                {
+                    case Stuff.CeilingTile:
+                    {
+                        // Its depth of suspension: from the ceiling up to the next storey's level, the floor over it taken out where the type is known.
+                        var depth = above is null || level is null ? 0 : above.Elevation - level.Elevation - ceiling.HeightOffset
+                            - (document.All<Floor>().Where(floor => floor.LevelId == above.Id).Select(floor => document.FindType<SlabType>(floor.TypeId)?.Thickness ?? 0).DefaultIfEmpty(0).Max());
+                        var band = depth <= 150 ? "≤ 150mm" : depth <= 500 ? "150-500mm" : $"{500 * Math.Floor((depth - 1) / 500)}-{500 * Math.Ceiling(depth / 500)}mm";
+                        take.Add($"30.1.{(depth <= 150 ? 1 : depth <= 500 ? 2 : 3)}.1", $"Ceilings; depth of suspension {band}; {name}, {Size(layer.Thickness)}mm lining", "m2", area, ceiling.Id);
+                        break;
+                    }
+                    case Stuff.Board:
+                        take.Add("20.13.1", $"Proprietary linings to ceilings; {name}, {Size(layer.Thickness)}mm; over 300mm wide on face", "m2", area, ceiling.Id);
+                        break;
+                    case Stuff.Insulation:
+                        take.Add("31.3.1.3.1", $"Quilts, {Size(layer.Thickness)}mm thick; {name}; laid between joists; horizontal", "m2", area, ceiling.Id);
+                        break;
+                    default:
+                        take.NotMeasured.Add($"{type.Name}: {name} - not a lining NRM2 measures as a ceiling; measure it as described");
+                        break;
+                }
+            }
+        }
+    }
+
+    // ---- windows, doors, stairs ------------------------------------------------------------------------
+
+    private static void Openings(BimDocument document, Takeoff take)
+    {
+        foreach (var opening in document.All<Opening>().Where(each => each.Category is BuiltInCategory.Doors or BuiltInCategory.Windows))
+        {
+            if (document.FindType<OpeningType>(opening.TypeId) is not { } type) continue;
+            var size = $"{Size(opening.WidthOf(type))} x {Size(opening.HeightOf(type))}mm";
+            var wall = document.Find<Wall>(opening.HostWallId);
+            if (opening.Category == BuiltInCategory.Doors)
+            {
+                var fire = FireRatings.IsNotRated(type.FireRating) || string.IsNullOrWhiteSpace(type.FireRating) ? string.Empty : $"; fire stops, {type.FireRating}";
+                take.Add("24.1.1.1", $"Door sets; {type.Name}; structural opening {size}; background: {Background(document, wall)}{fire}", "nr", 1, opening.Id);
+            }
+            else
+                take.Add("23.1.1", $"Windows and window frames; {type.Name}; {size}; factory glazed", "nr", 1, opening.Id);
+        }
+
+        foreach (var window in document.All<RoofWindow>())
+        {
+            var type = document.FindType<RoofWindowType>(window.TypeId);
+            take.Add("23.1.1", $"Windows and window frames; roof window, {type?.Name ?? "roof window"}; {Size(window.Width ?? type?.Width ?? 0)} x {Size(window.Height ?? type?.Height ?? 0)}mm; factory glazed", "nr", 1, window.Id);
+        }
+    }
+
+    private static void Stairs(BimDocument document, Takeoff take)
+    {
+        foreach (var stair in document.All<Stair>())
+        {
+            var type = document.FindType<StairType>(stair.TypeId);
+            var layout = Architecture.Stairs.Layout(document, stair);
+            if (type?.Construction == StairConstruction.Concrete)
+            {
+                var volume = BaseQuantities.Volume(StairModel.Meshes(document, stair));
+                take.Add("11.4.1.3", "Reinforced in-situ concrete; sloping work > 15°, ≤ 300mm thick; in staircases", "m3", volume, stair.Id);
+                take.Add("11.18.1.1", "Formwork; soffits of sloping work; plain formwork; for concrete ≤ 300mm thick; propping ≤ 3m high", "m2",
+                    layout.Width * Math.Sqrt(Math.Pow(layout.Going * Math.Max(0, layout.Risers - 1), 2) + Math.Pow(layout.Top - layout.Bottom, 2)), stair.Id);
+            }
+            else
+                take.Add("25.1.1", $"Staircase, {type?.Name ?? "staircase"}; {Size(layout.Width)}mm wide, {layout.Risers} risers of {layout.Rise:0}mm, rising {Mm(layout.Top - layout.Bottom)}mm; with its balustrades", "nr", 1, stair.Id);
+        }
+
+        foreach (var railing in document.All<Railing>())
+        {
+            var type = document.FindType<RailingType>(railing.TypeId);
+            take.Add("25.7.1", $"Balustrades; {type?.Name ?? "balustrade"}, {Size(type?.Height ?? 1100)}mm high", "m", Railings.Length(railing), railing.Id);
+        }
+    }
+
+    // ---- frames and foundations -------------------------------------------------------------------------
+
+    /// <summary>Structural steelwork's bands (WS15 item 1): its length, 1 m and 9 m; its weight a metre, 25, 50, 100, then each 50 kg/m.</summary>
+    private static (string Rule, string Said) SteelBands(double length, double kilogramsPerMetre, int use, string useSaid)
+    {
+        var (lengthLevel, lengthSaid) = length <= 1000 ? (1, "lengths not exceeding 1m") : length <= 9000 ? (2, "lengths over 1m but not exceeding 9m") : (3, "lengths exceeding 9m");
+        int weightLevel;
+        string weightSaid;
+        if (kilogramsPerMetre <= 25) (weightLevel, weightSaid) = (1, "weight ≤ 25kg/m");
+        else if (kilogramsPerMetre <= 50) (weightLevel, weightSaid) = (2, "weight 25-50kg/m");
+        else if (kilogramsPerMetre <= 100) (weightLevel, weightSaid) = (3, "weight 50-100kg/m");
+        else
+        {
+            var top = 100 + 50 * Math.Ceiling((kilogramsPerMetre - 100) / 50);
+            (weightLevel, weightSaid) = (4, $"weight {top - 50:0}-{top:0}kg/m");
+        }
+
+        return ($"{lengthLevel}.{weightLevel}.{use}", $"{lengthSaid}; {weightSaid}; {useSaid}");
+    }
+
+    private static void Members(BimDocument document, Takeoff take)
+    {
+        foreach (var column in document.All<Column>())
+        {
+            if (document.FindType<ColumnType>(column.TypeId) is not { Structural: true } type) continue;
+            var length = Math.Max(0, column.GetHeight(document));
+            switch (type.StructuralMaterial)
+            {
+                case BeamMaterial.Steel:
+                {
+                    var mass = type.SectionArea / 1e6 * BeamType.Density(BeamMaterial.Steel);
+                    var (rule, said) = SteelBands(length, mass, 1, "columns");
+                    take.Add($"15.1.{rule}", $"Framed members, framing and fabrication; {said}", "t", mass * length / 1000, column.Id);
+                    take.Add("15.2", "Framed members, permanent erection on site", "t", mass * length / 1000, column.Id);
+                    break;
+                }
+                case BeamMaterial.Concrete:
+                {
+                    var t = Math.Min(type.Width, type.Depth);
+                    take.Add($"11.5.{(t <= 300 ? 1 : 2)}.1", $"{Concrete(document, column)} in-situ concrete; vertical work, {(t <= 300 ? "≤ 300mm" : "> 300mm")} thick; in structures (columns)", "m3", type.SectionArea * length, column.Id);
+                    var girth = type.Profile is { } profile ? Polygon2D.Perimeter(profile.Outer) : 2 * (type.Width + type.Depth);
+                    take.Add("11.22.1", $"Formwork; sides of isolated columns; plain formwork; regular, {type.Shape.ToString().ToLowerInvariant()}", "m2", girth * length, column.Id);
+                    break;
+                }
+                case BeamMaterial.Glulam:
+                    take.Add("16.2.1.7", $"Engineered or prefabricated members; posts or columns, {Size(type.Width)} x {Size(type.Depth)}mm, {Mm(length)}mm long; glulam", "nr", 1, column.Id);
+                    break;
+                default:
+                    take.Add("16.1.1.6", $"Primary or structural timbers; {Size(type.Width)} x {Size(type.Depth)}mm nominal; posts or columns", "m", length, column.Id);
+                    break;
+            }
+        }
+
+        foreach (var beam in document.All<Beam>())
+        {
+            var type = Beams.TypeOf(document, beam);
+            var rise = Beams.Top(document, beam, 1) - Beams.Top(document, beam, 0);
+            var length = Math.Sqrt(beam.Length * beam.Length + rise * rise);
+            switch (type.Material)
+            {
+                case BeamMaterial.Steel:
+                {
+                    var (rule, said) = SteelBands(length, type.MassPerMetre, 2, "beams");
+                    take.Add($"15.1.{rule}", $"Framed members, framing and fabrication; {said}", "t", type.MassPerMetre * length / 1000, beam.Id);
+                    take.Add("15.2", "Framed members, permanent erection on site", "t", type.MassPerMetre * length / 1000, beam.Id);
+                    break;
+                }
+                case BeamMaterial.Concrete:
+                    take.Add($"11.2.{(type.Depth <= 300 ? 1 : 2)}.2", $"{Concrete(document, beam)} in-situ concrete; horizontal work, {(type.Depth <= 300 ? "≤ 300mm" : "> 300mm")} thick; in structures (beams)", "m3", type.SectionArea * length, beam.Id);
+                    take.Add("11.19.1", "Formwork; sides and soffits of isolated beams; plain formwork; regular, rectangular", "m2", (2 * type.Depth + type.Width) * length, beam.Id);
+                    break;
+                case BeamMaterial.Glulam:
+                    take.Add("16.2.1.5", $"Engineered or prefabricated members; beams, {Size(type.Width)} x {Size(type.Depth)}mm, {Mm(length)}mm long; glulam", "nr", 1, beam.Id);
+                    break;
+                default:
+                    take.Add("16.1.1.5", $"Primary or structural timbers; {Size(type.Width)} x {Size(type.Depth)}mm nominal; beams", "m", length, beam.Id);
+                    break;
+            }
+        }
+    }
+
+    private static void Foundations(BimDocument document, Takeoff take)
+    {
+        void Pour(Element footing, double thickness, double volume, string what) =>
+            take.Add($"11.2.{(thickness <= 300 ? 1 : 2)}.2.1", $"{Concrete(document, footing)} in-situ concrete; horizontal work, {(thickness <= 300 ? "≤ 300mm" : "> 300mm")} thick; in structures ({what}); poured on or against earth or unblinded hardcore", "m3", volume, footing.Id);
+
+        foreach (var footing in document.All<PadFooting>().Cast<Element>().Concat(document.All<WallFooting>()))
+        {
+            var set = BaseQuantities.Footing(document, footing);
+            Pour(footing, Value(set, "Height"), Value(set, "NetVolume"), footing is PadFooting ? "pad foundations" : "strip foundations");
+        }
+
+        foreach (var beam in document.All<GroundBeam>())
+        {
+            var set = BaseQuantities.Footing(document, beam);
+            Pour(beam, beam.Depth, Value(set, "NetVolume"), "ground beams");
+            take.Add(beam.Depth <= 500 ? "11.14.1" : "11.14.2", beam.Depth <= 500
+                ? $"Formwork; sides of foundations and bases; plain formwork; ≤ 500mm high, {Size(beam.Depth)}mm wide"
+                : "Formwork; sides of foundations and bases; plain formwork; > 500mm high", beam.Depth <= 500 ? "m" : "m2",
+                beam.Depth <= 500 ? 2 * Value(set, "Length") : 2 * Value(set, "Length") * beam.Depth, beam.Id);
+        }
+
+        foreach (var raft in document.All<RaftFoundation>())
+        {
+            var set = BaseQuantities.Raft(document, raft);
+            Pour(raft, raft.Thickness, Value(set, "NetVolume"), "raft");
+            take.Add("11.15.1", $"Formwork; edges of horizontal work; plain formwork; ≤ 500mm high, {Size(raft.Thickness)}mm wide", "m", Polygon2D.Perimeter(raft.Outline), raft.Id);
+        }
+
+        // Bored piles (WS7 item 2): their total concreted length, each group by diameter with its number and longest.
+        foreach (var group in document.All<Pile>().GroupBy(pile => Nearest10(pile.Diameter)))
+            foreach (var pile in group)
+                take.Add("7.2.2", $"Bored piles; {group.Key:0}mm diameter; total number {group.Count()}; maximum length {Mm(group.Max(each => each.Length))}mm", "m", pile.Length, pile.Id);
+    }
+
+    /// <summary>Whether a member is reinforced: bars scheduled for it, or mesh in it - "reinforced" or "plain" in-situ concrete as WS11's headings have it.</summary>
+    private static bool Reinforced(BimDocument document, Element element) =>
+        Reinforcement.LinesOf(document, element, () => string.Empty).Count > 0 || Reinforcement.FabricMass(document, element) > 0
+        || element is RaftFoundation raft && (!string.IsNullOrWhiteSpace(raft.TopReinforcement) || !string.IsNullOrWhiteSpace(raft.BottomReinforcement));
+
+    private static string Concrete(BimDocument document, Element element) => Reinforced(document, element) ? "Reinforced" : "Plain";
+
+    /// <summary>A pipe's size by its nominal size: "22 x 1.0" is a 22mm, "DN 15" and 1/2" are as they are.</summary>
+    private static string Nominal(string size)
+    {
+        var name = size.IndexOf(" x ", StringComparison.Ordinal) is var at and > 0 ? size[..at] : size;
+        return double.TryParse(name, NumberStyles.Float, CultureInfo.InvariantCulture, out _) ? $"{name}mm" : name;
+    }
+
+    private static double Value(QuantitySet set, string name) => set.Quantities.FirstOrDefault(quantity => quantity.Name == name)?.Value ?? 0;
+
+    // ---- bars and mesh; steel joints ------------------------------------------------------------------
+
+    private static void Bars(BimDocument document, Takeoff take)
+    {
+        // Each member's bar lines: straight (shape code 00), links (51 and 99, a column's ties), and bent; high yield, B500 or Grade 60.
+        var mark = 0;
+        foreach (var element in document.Elements.ToList())
+            foreach (var line in Reinforcement.LinesOf(document, element, () => (++mark).ToString("00", CultureInfo.InvariantCulture)))
+            {
+                var (level, said) = line.Shape switch
+                {
+                    "00" or "01" => (1, "straight"),
+                    "51" or "99" => (4, "links"),
+                    _ => (2, "bent")
+                };
+                take.Add($"11.34.1.{level}", $"High yield steel bars; {line.Size} nominal size; {said}", "t", Reinforcement.Mass(new[] { line }), element.Id);
+            }
+
+        foreach (var (member, fabric, area, _) in Reinforcement.FabricOf(document))
+            take.Add("11.37.2", $"Mesh; fabric reference {fabric}; minimum laps as specified", "m2", area,
+                document.All<RaftFoundation>().FirstOrDefault(raft => member.StartsWith(Footings.MemberName(document, raft), StringComparison.Ordinal))?.Id ?? Guid.Empty);
+    }
+
+    private static void Joints(BimDocument document, Takeoff take)
+    {
+        foreach (var laid in SteelJoints.All(document))
+        {
+            var joint = laid.Joint;
+            var plate = Value(BaseQuantities.Plate(joint), "NetWeight");
+            take.Add("15.5.1.1", "Allowance for fittings; calculated weight; to framed members", "t", plate, laid.Member.Id);
+            if (laid.Field == SteelJoints.BaseField)
+                take.Add("15.10.1", $"Holding down bolts or assemblies; {joint.BoltName}", "nr", joint.Bolts, laid.Member.Id);
+            else if (joint.BoltGrade != "4.6")
+                take.Add("15.11.1", $"Special bolts; {joint.BoltName}; structural steel background", "nr", joint.Bolts, laid.Member.Id);
+        }
+    }
+
+    // ---- fixtures, equipment ---------------------------------------------------------------------------
+
+    private static void Components(BimDocument document, Takeoff take)
+    {
+        var systems = document.All<MepSystem>().ToList();
+        var sources = systems.Select(system => system.SourceId).OfType<Guid>().ToHashSet();
+
+        // Its system, as WS38 and WS39 state at level one: what the systems it feeds or is on carry.
+        string System(Component component)
+        {
+            var kinds = systems.Where(system => system.SourceId == component.Id || system.Members.Contains(component.Id)).Select(system => system.Kind.Title().ToLowerInvariant()).Distinct().ToList();
+            return kinds.Count == 0 ? "system not stated" : string.Join(" and ", kinds);
+        }
+
+        foreach (var component in document.All<Component>())
+        {
+            if (document.FindType<ComponentType>(component.TypeId) is not { } type || !ComponentMaterials.IsProduct(type.Form)) continue;
+            var primary = sources.Contains(component.Id);
+            switch (type.Kind)
+            {
+                case BuiltInCategory.Drainage:
+                    var (rule, what) = type.Form switch
+                    {
+                        ComponentForm.DrainAccess => type.Access switch
+                        {
+                            DrainAccessKind.Manhole => ("34.6", "Manholes"),
+                            DrainAccessKind.InspectionChamber => ("34.7", "Inspection chambers"),
+                            _ => ("34.4", "Accessories")
+                        },
+                        ComponentForm.Soakaway => ("34.8", "Soakaways"),
+                        ComponentForm.PumpingStation => ("34.5", "Pumps"),
+                        ComponentForm.GreaseSeparator => ("34.11", "Other tanks and pits"),
+                        _ => ("34.4", "Accessories")
+                    };
+                    take.Add(rule, $"{what}; {type.Name}", "nr", 1, component.Id);
+                    break;
+                case BuiltInCategory.MechanicalEquipment or BuiltInCategory.AirTerminals or BuiltInCategory.Sprinklers:
+                    take.Add(primary ? "38.1.1" : "38.2.1", $"{(primary ? "Primary equipment" : "Terminal equipment and fittings")}; {System(component)}; {type.Name}", "nr", 1, component.Id);
+                    break;
+                case BuiltInCategory.ElectricalEquipment or BuiltInCategory.LightingFixtures or BuiltInCategory.LightingDevices or BuiltInCategory.ElectricalFixtures or BuiltInCategory.FireAlarmDevices:
+                    take.Add(primary || type.Kind == BuiltInCategory.ElectricalEquipment ? "39.1.1" : "39.2.1",
+                        $"{(primary || type.Kind == BuiltInCategory.ElectricalEquipment ? "Primary equipment" : "Terminal equipment and fittings")}; {System(component)}; {type.Name}", "nr", 1, component.Id);
+                    break;
+                case BuiltInCategory.Entourage or BuiltInCategory.Planting or BuiltInCategory.Parking:
+                    break;
+                default:
+                    var services = MepSystems.IsFitting(document, component);
+                    take.Add(services ? "32.2.3" : "32.1.3", $"Fixtures, fittings or equipment {(services ? "with" : "without")} services; {type.Name}", "nr", 1, component.Id);
+                    break;
+            }
+        }
+    }
+
+    // ---- pipes and their fittings ----------------------------------------------------------------------
+
+    private static void Pipework(BimDocument document, Takeoff take)
+    {
+        var fittings = ServiceFittings.Of(document);
+        var ground = Escape.Ground(document) - 150;
+        foreach (var pipe in document.All<Pipe>())
+        {
+            var type = document.FindType<PipeType>(pipe.TypeId);
+            var material = type?.Name ?? "Pipe";
+            var size = Nominal(pipe.SizeName(type));
+            if (Drainage.IsDrainage(pipe.Kind) && Drainage.BelowGround(document, pipe))
+            {
+                // A drain run's trench, cover level to invert, averaged over its length, in 500 mm increments (WS34 item 1).
+                var (start, end) = pipe.Ends(document);
+                var depth = ground - ((start.Z + end.Z) / 2 - pipe.Diameter / 2);
+                var top = 500 * Math.Max(1, Math.Ceiling(depth / 500 - 1e-9));
+                take.Add("34.1.1", $"Drain runs; average trench depth {top - 500:0}-{top:0}mm; {material}, {size} nominal diameter", "m", pipe.Length, pipe.Id);
+            }
+            else if (Drainage.IsDrainage(pipe.Kind))
+                take.Add("33.1.1", $"Pipework; {material}, {size} nominal diameter; measured over all fittings", "m", pipe.Length, pipe.Id);
+            else
+            {
+                take.Add("38.3.1", $"Pipework; {pipe.Kind.Title().ToLowerInvariant()}; {material}, {size} nominal diameter; fittings measured separately", "m", pipe.Length, pipe.Id);
+                if (pipe.Insulation > 0)
+                    take.Add("38.9.2", $"Insulation and fire protection to pipework; {Size(pipe.Insulation)}mm thick; to {size} pipe", "m", pipe.Length, pipe.Id);
+            }
+        }
+
+        foreach (var fitting in fittings.Where(fitting => !fitting.Ducted))
+        {
+            var largest = fitting.Legs.OrderByDescending(leg => leg.Width).First();
+            var pipe = (Pipe)largest.Run;
+            var ends = fitting.Legs.Count switch { 2 => "two ends", 3 => "three ends", _ => $"other: {fitting.Legs.Count} ends" };
+            var endsLevel = fitting.Legs.Count switch { 2 => 2, 3 => 3, _ => 4 };
+            if (Drainage.IsDrainage(pipe.Kind) && Drainage.BelowGround(document, pipe))
+                take.Add("34.3.1", $"Pipe fittings; {fitting.Name.ToLowerInvariant()}, {fitting.SizeName}", "nr", 1, fitting.Owner.Id);
+            else if (Drainage.IsDrainage(pipe.Kind))
+            {
+                // Above the ground, extra over the pipe they occur in - a reducing one over the largest (WS33 item 3).
+                var big = largest.Width > 65;
+                take.Add($"33.3.{(big ? 2 : 1)}.{endsLevel}", $"Items extra over the pipe in which they occur; fittings, nominal pipe size {(big ? "> 65mm" : "≤ 65mm")}; {ends} ({fitting.Name.ToLowerInvariant()} {fitting.SizeName})", "nr", 1, fitting.Owner.Id);
+            }
+            else
+                take.Add("38.4.1", $"Alternative - pipe fittings; {fitting.Name.ToLowerInvariant()}, {document.FindType<PipeType>(pipe.TypeId)?.Name ?? "pipe"}, {fitting.SizeName}", "nr", 1, fitting.Owner.Id);
+        }
+
+        foreach (var valve in document.All<PipeValve>())
+            if (document.Find<Pipe>(valve.PipeId) is { } pipe)
+                take.Add("38.5.1", $"Pipe ancillaries; {valve.Kind.Title().ToLowerInvariant()}, {Nominal(pipe.SizeName(document.FindType<PipeType>(pipe.TypeId)))}", "nr", 1, valve.Id);
+    }
+
+    private static void Ductwork(BimDocument document, Takeoff take)
+    {
+        foreach (var duct in document.All<Duct>())
+        {
+            var type = document.FindType<DuctType>(duct.TypeId);
+            var size = duct.Size(document);
+            take.Add("38.6.1", $"Ventilation ducts; {type?.Name ?? "duct"}, {size.Shape.ToString().ToLowerInvariant()} {size.Name}; fittings measured separately", "m", duct.Length, duct.Id);
+            if (duct.Insulation > 0)
+                take.Add("38.9.2", $"Insulation and fire protection to ductwork; {Size(duct.Insulation)}mm thick; to {size.Name} duct", "m", duct.Length, duct.Id);
+            if (duct.FireProtection is FireProtection.FireDamper or FireProtection.FireAndSmokeDamper)
+            {
+                var dampers = DuctNetworks.Crossings(document, duct).Count(crossing => document.GetWallType(crossing.Wall)?.Separating == true) + DuctNetworks.FloorCrossings(document, duct).Count();
+                take.Add("38.8.1", $"Duct ancillaries; {Duct.Describe(duct.FireProtection).ToLowerInvariant()}, {size.Name}, {duct.DamperRating} minutes", "nr", dampers, duct.Id);
+            }
+        }
+
+        foreach (var fitting in ServiceFittings.Of(document).Where(fitting => fitting.Ducted))
+        {
+            var type = document.FindType<DuctType>(fitting.Owner.TypeId);
+            take.Add("38.7.1", $"Alternative - duct fittings; {fitting.Name.ToLowerInvariant()}, {type?.Name ?? "duct"}, {fitting.SizeName}", "nr", 1, fitting.Owner.Id);
+        }
+    }
+
+    // ---- electrical ---------------------------------------------------------------------------------------
+
+    private static void Electrical(BimDocument document, Takeoff take)
+    {
+        foreach (var tray in document.All<CableTray>())
+        {
+            var type = document.FindType<CableTrayType>(tray.TypeId);
+            take.Add("39.3.1", $"Cable containment; {type?.Name ?? "cable tray"}, {tray.Size(document).Name}; inclusive of all fittings", "m", tray.Length, tray.Id);
+        }
+
+        foreach (var circuit in document.All<MepSystem>().Where(system => system.Kind == SystemKind.Power))
+        {
+            if (Circuits.Design(document, circuit) is not { } design) continue;
+            var points = circuit.Members.Count;
+            take.Add("39.7.1", $"Final circuits; {design.Cable.Name}, {design.Breaker:0}A; {circuit.Use.Title().ToLowerInvariant()}, {points} point{(points == 1 ? string.Empty : "s")}", "nr", 1, circuit.Id);
+        }
+    }
+
+    private static void RainwaterGoods(BimDocument document, Takeoff take)
+    {
+        foreach (var gutter in document.All<Gutter>())
+            take.Add("33.5.1", $"Gutters; {document.FindType<ElementType>(gutter.TypeId)?.Name ?? "gutter"}; measured over all fittings", "m", gutter.Length(document), gutter.Id);
+        foreach (var downpipe in document.All<Downpipe>())
+            if (Downpipes.Path(document, downpipe) is { } path)
+                take.Add("33.1.1", $"Pipework; rainwater, {document.FindType<ElementType>(downpipe.TypeId)?.Name ?? "downpipe"}; measured over all fittings", "m", path.Length, downpipe.Id);
+    }
+}

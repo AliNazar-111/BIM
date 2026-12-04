@@ -30,6 +30,18 @@ public partial class MainWindow
         return window;
     }
 
+    private BillWindow? _billWindow;
+
+    private void OnBillOfQuantities(object sender, RoutedEventArgs e) => OpenBill();
+
+    /// <summary>The Bill of Quantities window, opened or brought forward, the model measured by NRM2 as it now stands (round 188).</summary>
+    internal BillWindow OpenBill()
+    {
+        var window = Open(ref _billWindow, () => new BillWindow(this), this);
+        window.Refresh();
+        return window;
+    }
+
     /// <summary>The Warnings window, opened or brought forward.</summary>
     internal WarningsWindow OpenWarnings() => Open(ref _warningsWindow, () => new WarningsWindow(this), this);
 

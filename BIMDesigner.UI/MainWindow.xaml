@@ -1355,6 +1355,10 @@
                                 <Button Style="{StaticResource RibbonButton}" Tag="{StaticResource Icon.CostPlan}"
                                         Content="Cost Plan" Click="OnCostPlan"
                                         ToolTip="The model measured and costed at its types' rates, set out by NRM1 in England or UniFormat II in the US, with preliminaries, overheads and profit, fees, risk and inflation - and its spend over the programme"/>
+                                <StackPanel>
+                                    <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.Schedule}" Content="Bill of Quantities" Click="OnBillOfQuantities"
+                                            ToolTip="The bill of quantities: the model measured by NRM 2 work section by work section - concrete, masonry, steel, timber, roofs, linings, finishes, doors and windows, fittings, drainage and the services - each item by its rule, unpriced for tender, and what could not be measured; exported as a workbook"/>
+                                </StackPanel>
                             </StackPanel>
                         </HeaderedContentControl>
 
