@@ -75,6 +75,16 @@ public static class Circulation
         return ModelCache.Of(document) is { } cache ? cache.Keep("circulation: plan", document, null, null, Work) : Work();
     }
 
+    /// <summary>A room's doors, each with the room beyond it; null for a room not enclosed.</summary>
+    internal static IReadOnlyList<(Door Door, Room? Other)>? DoorsOf(BimDocument document, Room room) => Plan(document).Doors.TryGetValue(room, out var doors) ? doors : null;
+
+    /// <summary>How wide a room beside a door is straight across from it, mm: from the door's face to the far side.</summary>
+    internal static double? AcrossFrom(BimDocument document, Door door, DoorType type, Room room)
+    {
+        if (!Plan(document).Outlines.TryGetValue(room, out var outline) || Place(document, door, type) is not (var middle, _, var into, var half, _, _)) return null;
+        return Across(outline, middle, Architecture.Doors.RoomsBeside(document, door).Swing == room ? into : -into, half);
+    }
+
     /// <summary>Whether a room is a corridor or passageway: called one, or a hall or landing more than three times as long as it is wide.</summary>
     public static bool IsCorridor(Room room, IReadOnlyList<Point2D> outline) =>
         Named(room, "corridor", "passage", "hallway")
@@ -143,13 +153,18 @@ public static class Circulation
                     $"Approved Document M Volume 2 ({(external ? "2.13b" : "3.10b")}, Table 2, Diagram 9) asks {asked:0} effective clear width through a door of a new building approached {how}{(pair ? ", through one of its leaves" : string.Empty)}.");
 
             // Room beside its leading edge to reach the handle and pull it open (3.10c, 2.17b).
-            if (swings && !pair && Architecture.Doors.Nib(document, door, type) is { } nib && nib < Edge - 0.5)
-                yield return ($"its leading edge is {nib:0} from the wall beside it, on the side it opens to.",
-                    $"Approved Document M Volume 2 ({(external ? "2.17b" : "3.10c")}, Diagram 9) asks {Edge:0} clear on a door's pull side between its leading edge and a return wall, unless it opens by power.");
+            var health = HealthCirculation.Applies(document);
+            if (swings && !pair && !type.Automatic && Architecture.Doors.Nib(document, door, type) is { } nib && nib < (health ? HealthCirculation.Latch : Edge) - 0.5)
+                yield return ($"its leading edge is {nib:0} from the wall beside it, on the side it opens to.", health
+                    ? HealthCirculation.LatchRule(external)
+                    : $"Approved Document M Volume 2 ({(external ? "2.17b" : "3.10c")}, Diagram 9) asks {Edge:0} clear on a door's pull side between its leading edge and a return wall, unless it opens by power.");
         }
 
-        // Open into a corridor: recessed so that it does not stand into it (3.14g).
-        if (!swings || swing is null || !outlines.TryGetValue(swing, out var corridor) || !IsCorridor(swing, corridor) || other is not null && Utility(other)) yield break;
+        // Open into a corridor: recessed so that it does not stand into it (3.14g) - a door across a corridor, a corridor on both its sides, is the corridor's own.
+        var healthcare = HealthCirculation.Applies(document);
+        if (!swings || swing is null || !outlines.TryGetValue(swing, out var corridor) || !IsCorridor(swing, corridor)
+            || other is not null && (healthcare ? HealthCirculation.Service(other) : Utility(other))
+            || other is not null && outlines.TryGetValue(other, out var beyond) && IsCorridor(other, beyond)) yield break;
         var leaf = (type.Width - 2 * Architecture.Doors.Frame) / (pair ? 2 : 1);
         double Recess(Point2D jamb)
         {
@@ -161,6 +176,12 @@ public static class Circulation
         if (stands <= 25) yield break;
         var width = Across(corridor, middle, into, half) ?? 0;
         var toilet = other is not null && Toilets.Plan(document).TryGetValue(other, out var fitted) && fitted.Accessible && fitted.Wcs > 0;
+        if (healthcare)
+        {
+            yield return ($"it opens into the {swing.Name}, standing {stands:0} into it when fully open.", HealthCirculation.IntoCorridorRule);
+            yield break;
+        }
+
         if (toilet && width >= Passing - 0.5) yield break;
         yield return ($"it opens into the {swing.Name}, standing {stands:0} into it when fully open{(toilet ? $", the corridor {width:0} wide there" : string.Empty)}.",
             "Approved Document M Volume 2 (3.14g) asks a door opening towards a corridor that is a major access route or an escape route to be recessed so that, fully open, it does not stand into the corridor - a small store's or a locked duct cupboard's excepted; an accessible unisex toilet's door may open into a corridor 1800 wide at least that is neither (3.14h).");
@@ -315,6 +336,7 @@ public static class Circulation
         if (measured.Width < Passing - 0.5 && !measured.Passing && !doors[room].Any(each => each.Other is { } other && Passes(other)))
             wanting.Add($"no passing place 1800 long and 1800 wide in it, nor in a corridor or hall its doors open into - Approved Document M Volume 2 (3.14c) asks them where a corridor is narrower than {Passing:0}, at junctions or reasonable intervals, for wheelchair users to pass");
 
+        wanting.AddRange(HealthCirculation.CorridorWanting(document, room, measured, doors[room]));
         var said = $"Corridor: {measured.Width / 1000:0.00} m clear at its narrowest, {measured.Length / 1000:0.0} m long{(measured.Passing ? ", a passing place in it" : string.Empty)}";
         return wanting.Count == 0 ? said : $"{said}; {string.Join("; ", wanting)}";
     }
@@ -369,7 +391,9 @@ public static class Circulation
         }
 
         var space = Math.Min(Beside(0), Beside(1));
-        var off = doubled ? 0 : Math.Min(600, Math.Max(0, Math.Floor((space - Edge + 0.5) / 100) * 100));
+        var health = HealthCirculation.Applies(document);
+        var off = doubled || health ? 0 : Math.Min(600, Math.Max(0, Math.Floor((space - Edge + 0.5) / 100) * 100));
+        double? inLine = null;
         var wanting = new List<string>();
         string said;
         double width;
@@ -377,6 +401,7 @@ public static class Circulation
         {
             // In line: the length between the two door faces.
             var length = placed[0].In.Dot(placed[1].Middle - placed[0].Middle) - placed[0].Half - placed[1].Half;
+            inLine = length;
             var asked = placed[0].Projects + placed[1].Projects + Wheelchair - off;
             width = outline.Max(p => placed[0].Along.Dot(p - placed[0].Middle)) - outline.Min(p => placed[0].Along.Dot(p - placed[0].Middle));
             said = $"Lobby: {length / 1000:0.00} m long between its doors in line, {width / 1000:0.00} m wide";
@@ -407,6 +432,8 @@ public static class Circulation
         var widthAsked = doubled ? Passing : Math.Max(Corridor, Math.Max(placed[0].Leaf, placed[1].Leaf) + Edge);
         if (width < widthAsked - 0.5)
             wanting.Add($"{width:0} wide - Approved Document M Volume 2 ({paragraph}c) asks {widthAsked:0}: {(doubled ? "1800 with double leaf doors" : "1200, or the wider door leaf and 300, whichever is more")}");
+        if (health)
+            wanting.AddRange(HealthCirculation.LobbyWanting(document, room, placed.Select((each, k) => (each.Type, doors[k].Other, each.Projects)).ToList(), width, inLine));
         return wanting.Count == 0 ? said : $"{said}; {string.Join("; ", wanting)}";
     }
 

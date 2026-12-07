@@ -442,6 +442,11 @@ public static class Doors
         if (!standard.IsUs())
             foreach (var (said, rule) in EscapeRoutes.Problems(document, door, type)) Add(said, rule);
 
+        // In healthcare premises: a bed's door from a corridor, a vision panel across a corridor (Health Building Note 00-04 8.19, 8.56, round 201).
+        foreach (var (said, rule) in HealthCirculation.Problems(document, door, type))
+            if (!said.EndsWith("no vision panel.", StringComparison.Ordinal) || !problems.Any(problem => problem.Said.Contains("vision panel", StringComparison.Ordinal)))
+                Add(said, rule);
+
         // A flat's entrance door from the common parts: sealed, and Rw 29 dB (Approved Document E 2.26, round 99).
         if (SoundInsulation.Problem(document, door, type) is var (heard, asked)) Add(heard, asked);
 

@@ -1137,6 +1137,29 @@ public sealed class BimDocument
             HardwareSet = "Overhead closer, intumescent strips and smoke seals", Cost = 780m,
             Description = "A fire door E 60 Sa, into a firefighting lobby from the accommodation: Approved Document B Volume 2 Diagram 17.1"
         };
+        // Healthcare premises' (Health Building Note 00-04, round 201): a general traffic lift's landing door 1100 clear and 2000 high (6.29), a
+        // trolley or bed lift's 1370 and 2100 (6.30); a pair of fire doors into a ward, 1620 clear with both leaves open for a bed turning in off a
+        // corridor (8.19), glazed to see who comes the other way (8.56).
+        var hbnLiftDoor = new DoorType("Lift Landing Door - Sliding 1200 x 2100, HBN 00-04", 1200, 2100)
+        {
+            TypeMark = "D23", AssemblyCode = "D1010", Operation = DoorOperation.Sliding, LeafCount = 1, LeafDesign = DoorLeafDesign.Flush, Automatic = true,
+            PanelMaterial = "Stainless Steel", FrameMaterial = "Steel", FireRating = "E 30", Cost = 2900m,
+            Description = "A general traffic lift's landing door in healthcare premises, power-operated and sliding, 1100 clear and 2050 high: Health Building Note 00-04 6.29"
+        };
+        var bedLiftDoor = new DoorType("Lift Landing Door - Sliding 1500 x 2200, Bed Lift", 1500, 2200)
+        {
+            TypeMark = "D24", AssemblyCode = "D1010", Operation = DoorOperation.Sliding, LeafCount = 1, LeafDesign = DoorLeafDesign.Flush, Automatic = true,
+            PanelMaterial = "Stainless Steel", FrameMaterial = "Steel", FireRating = "E 30", Cost = 3600m,
+            Description = "A trolley or bed lift's landing door, power-operated and sliding, 1400 clear and 2150 high: Health Building Note 00-04 6.30"
+        };
+        var bedDoor = new DoorType("Bed Door - Double 1800 x 2100, FD30S Vision Panels", 1800, 2100)
+        {
+            TypeMark = "D25", AssemblyCode = "C1020", Operation = DoorOperation.Swing, LeafCount = 2, LeafDesign = DoorLeafDesign.HalfGlazed,
+            PanelMaterial = "Timber, Painted", FrameMaterial = "Hardwood", FireRating = "30 min (FD30S)", SelfClosing = true,
+            HardwareSet = "Swing-free closers on the fire alarm, intumescent strips and smoke seals, fire-resisting glass, kick plates", Cost = 1450m,
+            Description = "A pair of fire doors into a ward or bedroom, 1620 clear with both leaves open for a bed turning in off a corridor: Health Building Note 00-04 8.19, 8.26, 8.56"
+        };
+
         var garageDoor = new DoorType("Garage Door - Sectional 2400 x 2100", 2400, 2100)
         { FireRating = FireRatings.NotRated,
             TypeMark = "D12", AssemblyCode = "C1020", Operation = DoorOperation.Overhead, LeafDesign = DoorLeafDesign.Flush,
@@ -1170,7 +1193,7 @@ public sealed class BimDocument
         };
 
         // Glass in a door is safety glass, as it is sold: Approved Document K and the IRC ask it.
-        foreach (var door in new[] { singleDoor, doubleDoor, twinSlider, singleSlider, frenchDoor, glazedDoor, bifold, entrance, curtainSingle, curtainDouble, curtainSlider, frontDoor, usExterior, usInterior30, usInterior32, usGarageEntry, panicDoor, autoEntrance, visionDoor })
+        foreach (var door in new[] { singleDoor, doubleDoor, twinSlider, singleSlider, frenchDoor, glazedDoor, bifold, entrance, curtainSingle, curtainDouble, curtainSlider, frontDoor, usExterior, usInterior30, usInterior32, usGarageEntry, panicDoor, autoEntrance, visionDoor, bedDoor })
             door.SafetyGlazing = Doors.Glazed(door);
 
         var casement = new WindowType("Casement - 1200 x 1200", 1200, 1200)
@@ -3695,7 +3718,7 @@ public sealed class BimDocument
                      mullions[0], mullions[1], mullions[2], mullions[3], mullions[4], mullions[5], mullions[6], mullions[7], mullions[8],
                      mullions[9], mullions[10], stickSystem,
                      singleDoor, doubleDoor, twinSlider, singleSlider, frenchDoor, glazedDoor, bifold, entrance,
-                     curtainSingle, curtainDouble, curtainSlider, frontDoor, fireDoor, wideDoor, liftDoor, panicDoor, autoEntrance, visionDoor, fd60, garageDoor, usExterior, usInterior30, usInterior32, usGarageEntry,
+                     curtainSingle, curtainDouble, curtainSlider, frontDoor, fireDoor, wideDoor, liftDoor, panicDoor, autoEntrance, visionDoor, fd60, hbnLiftDoor, bedLiftDoor, bedDoor, garageDoor, usExterior, usInterior30, usInterior32, usGarageEntry,
                      casement, picture, casementDouble, georgian, awning, hopper, slidingWindow,
                      tiltAndTurn, doubleHung, louvred, bay, rooflight, threeLight, fanlights, fixedFanlight, twinDoubleHung, usDoubleHung, usCasement, usEgressCasement,
                      screedFloor, timberFloor, plasterboardCeiling, flatRoof, pitchedRoof,

@@ -348,6 +348,13 @@ public sealed class StairType : ElementType
             TypeMark = "ST3", Cost = 3200m
         },
         new StairType("Stair - Timber, Cut String") { FireRating = FireRatings.NotRated, Support = StairSupport.CutStrings, TypeMark = "ST4", Cost = 2300m },
+        // Healthcare premises' (round 201): risers 170 at most and goings of 300 (Health Building Note 00-04 5.11, 5.13), round handrails 44
+        // across and 60 off the wall (7.5, 7.8), a second rail at 600 for semi-ambulant users and children (7.11).
+        new StairType("Stair - Concrete, Healthcare 170 Rise, 300 Going")
+        { FireRating = FireRatings.NotRated,
+            Construction = StairConstruction.Concrete, MaxRiser = 170, Going = 300, Nosing = 0, LowerRail = true, HandrailExtension = 300, Colour = new ColourRgb(0xB5, 0xB3, 0xAE),
+            TypeMark = "ST10", Cost = 3600m
+        },
         new StairType("Stair - Oak Treads on a Steel Spine")
         { FireRating = FireRatings.NotRated,
             Support = StairSupport.MonoStringer, OpenRisers = true, RiserBars = true, TreadThickness = 60, Balustrade = StairBalustrade.Glass,
@@ -2312,6 +2319,11 @@ public static class Stairs
             if (Stairs.UseOf(document, stair) != StairUse.Private) problems.AddRange(PublicProblems(document, stair, type, layout));
             if (external) problems.AddRange(ExternalProblems(layout));
         }
+
+        // In healthcare premises: goings of 280, no spirals, handrails 40 to 45 across and 60 to 75 off the wall (Health Building Note 00-04, round 201).
+        if (!standard.IsUs() && Stairs.UseOf(document, stair) != StairUse.Private && !External(document, stair) && layout.Shape is not (StairShape.AlternatingTread or StairShape.Ladder))
+            problems.AddRange(HealthCirculation.StairWanting(document, stair, type, layout, MeasuredGoings(layout, standard),
+                StairModel.Railings(document, stair, layout).Any(railing => railing.OnWall)));
 
         if (standard.IsUs() && layout.Shape is StairShape.AlternatingTread or StairShape.Ladder)
         {

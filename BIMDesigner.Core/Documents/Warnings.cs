@@ -394,6 +394,6 @@ public static class Warnings
         }
     }
 
-    /// <summary>Whether a clause cites what a rule asks: how every shortfall is said, and nothing that is met.</summary>
-    private static bool Asks(string clause) => clause.Contains(" asks", StringComparison.Ordinal);
+    /// <summary>Whether a clause cites what a rule asks - or a guide recommends, as Health Building Note 00-04 does (round 201): how every shortfall is said, and nothing that is met.</summary>
+    private static bool Asks(string clause) => clause.Contains(" asks", StringComparison.Ordinal) || clause.Contains(" recommends", StringComparison.Ordinal);
 }

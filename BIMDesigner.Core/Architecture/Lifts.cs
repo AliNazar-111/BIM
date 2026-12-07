@@ -195,6 +195,9 @@ public static class Lifts
                     $"Approved Document M Volume 2 (3.28a) asks an unobstructed space of {Landing:0} by {Landing:0} in front of a {what}'s landing door - or a straight route 900 wide to it - clear of walls, fittings and doors' swings.", space.Outline);
         }
 
+        // In healthcare premises: a general traffic lift's car and doors, a trolley or bed lift's doors (Health Building Note 00-04 6.9, 6.29, 6.30, round 201).
+        foreach (var (said, rule) in HealthCirculation.LiftProblems(document, lift)) Add(said, rule);
+
         // Its well: enclosed, a protected shaft through compartment floors, lobbied in a basement (Approved Document B Volume 2 5.34 to 5.40, round 114).
         if (!standard.IsUs())
             foreach (var (said, rule) in EscapeRoutes.LiftProblems(document, lift)) Add(said, rule);

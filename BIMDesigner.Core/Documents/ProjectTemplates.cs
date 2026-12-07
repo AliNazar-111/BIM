@@ -154,7 +154,10 @@ public static class ProjectTemplates
         // A school's, sized and cited for England's (round 194).
         "Pupil Desk - Double 1200 x 600", "Pupil Chair - 380 Seat", "Teacher's Desk - 1400 x 700", "Interactive Whiteboard - 1900 x 1200", "Medical Couch - 1850 x 600",
         // A hospital's (round 199).
-        "Hospital Bed - 1000 x 2370", "Bed Passenger Lift - Car 1800 x 2700, HTM 08-02"
+        "Hospital Bed - 1000 x 2370", "Bed Passenger Lift - Car 1800 x 2700, HTM 08-02",
+        // Healthcare premises' circulation (round 201).
+        "Lift Landing Door - Sliding 1200 x 2100, HBN 00-04", "Lift Landing Door - Sliding 1500 x 2200, Bed Lift", "Bed Door - Double 1800 x 2100, FD30S Vision Panels",
+        "Stair - Concrete, Healthcare 170 Rise, 300 Going"
     };
 
     /// <summary>
