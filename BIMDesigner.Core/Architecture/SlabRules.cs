@@ -192,11 +192,13 @@ public static class SlabRules
                 var lowest = document.Levels.Select(each => each.Elevation).DefaultIfEmpty(0).Min();
                 var level = document.FindLevel(storey.LevelId)?.Elevation ?? 0;
                 if (level <= ground + 100 && lowest < ground - Escape.Basement - 0.5)
-                    asked = Math.Max(asked, FireDesign.BasementPeriod(group, (ground - lowest) / 1000, document.ProjectInformation.Sprinklered));
+                    asked = Math.Max(asked, Hospitals.Applies(document) ? Hospitals.BasementPeriod((ground - lowest) / 1000, document.ProjectInformation.Sprinklered)
+                        : FireDesign.BasementPeriod(group, (ground - lowest) / 1000, document.ProjectInformation.Sprinklered));
                 var compartment = FireCompartments.CompartmentFloor(document, storey);
                 if (asked > 0 && Doors.FireMinutes(type.FireRating) < asked)
-                    Add($"it resists fire for {(Doors.FireMinutes(type.FireRating) is > 0 and var minutes ? $"{minutes} minutes" : "no time stated")}.",
-                        $"Approved Document B Volume 2 (Tables B1, B2{(compartment is null ? string.Empty : ", Section 8")}) asks REI {asked} of a floor of {HorizontalEscape.Said(group)}{(compartment is null ? string.Empty : $" - {compartment}")}.");
+                    Add($"it resists fire for {(Doors.FireMinutes(type.FireRating) is > 0 and var minutes ? $"{minutes} minutes" : "no time stated")}.", Hospitals.Applies(document)
+                        ? $"Health Technical Memorandum 05-02 (5.9, 5.13, Table 5) asks every floor of a healthcare building of more than one storey a compartment floor of REI {asked}, the elements of structure's period."
+                        : $"Approved Document B Volume 2 (Tables B1, B2{(compartment is null ? string.Empty : ", Section 8")}) asks REI {asked} of a floor of {HorizontalEscape.Said(group)}{(compartment is null ? string.Empty : $" - {compartment}")}.");
             }
             else if (Doors.FireMinutes(type.FireRating) < 30)
                 Add($"it resists fire for {(Doors.FireMinutes(type.FireRating) is > 0 and var minutes ? $"{minutes} minutes" : "no time stated")}.",

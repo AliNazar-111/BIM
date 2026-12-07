@@ -417,6 +417,8 @@ public static class FireDesign
         var (storeys, top) = HeightOf(document);
 
         // A building other than a dwelling: Volume 2's Table B2 by its purpose group (round 112).
+        // A hospital: Firecode's Table 5, which Approved Document B (0.10) has it follow (round 199).
+        if (Hospitals.Applies(document)) return Hospitals.Period(storeys, top, document.ProjectInformation.Sprinklered);
         if (HorizontalEscape.Applies(document)) return Period(HorizontalEscape.Purpose(document), storeys, top, document.ProjectInformation.Sprinklered);
         return Period(UseOf(document), storeys, top, document.ProjectInformation.Sprinklered);
     }

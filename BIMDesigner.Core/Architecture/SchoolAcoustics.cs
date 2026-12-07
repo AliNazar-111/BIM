@@ -49,9 +49,14 @@ public sealed record SchoolRoomKind(string Name, ActivityNoise Activity, NoiseTo
 /// music room, a drama room, a hall or a control room for recording - and each door in it Rw 30, or 35. A corridor's, entrance hall's and
 /// stairwell's absorption by Approved Document E's Method A, as section 1.7 asks (SoundInsulation).
 ///
-/// Not done: indoor ambient noise (Table 1's limits - its sources outside and its ventilation not modelled); impact sound (Table 5) and sound
-/// through floors; open plan spaces' speech transmission (1.8); refurbishment's figures (Tables 3b, 4b); rooms for pupils with special hearing or
-/// communication needs (their alternative performance standards, 0.4).
+/// Through a floor (round 198): between a room and the one over it, Table 3a each way by the floor's Rw and the area of the one over the other;
+/// and Table 5's most impact sound into the room under it - L'nT,w 55 dB under a music room's, 60 under a teaching or activity room's, 65 under
+/// any other - against the floor type's Impact Sound, its maker's or acoustician's figure as built, which BB 93 (1.4.3) lets a school's fixed
+/// finishes count towards.
+///
+/// Not done: indoor ambient noise (Table 1's limits - its sources outside and its ventilation not modelled); open plan spaces' speech
+/// transmission (1.8); refurbishment's figures (Tables 3b, 4b); rooms for pupils with special hearing or communication needs (their alternative
+/// performance standards, 0.4).
 /// </summary>
 public static class SchoolAcoustics
 {
@@ -133,6 +138,15 @@ public static class SchoolAcoustics
         _ => 55
     };
 
+    /// <summary>Table 5: the most impact sound a floor may let into a room under it in a new building, L'nT,w dB - 55 a music room, 60 a teaching or activity room, 65 any other.</summary>
+    public static double ImpactLimit(SchoolRoomKind kind) => kind.Name switch
+    {
+        "secondary music classroom" or "practice room" or "ensemble room" or "performance or recital room" or "control room" => 55,
+        "atrium, foyer or entrance hall" or "swimming pool" or "dining room" or "kitchen" or "office, medical room or staff room" or "corridor or stairwell"
+            or "coats and locker area" or "changing area" or "toilet" => 65,
+        _ => 60
+    };
+
     /// <summary>Table 7: a sports hall's most Tmf, s, by its floor area, m²: 1.5 under 280, 2.0 over 530, and between, 2.0 less the area short of 530 over 500.</summary>
     public static double SportsHall(double area) => area < 280 ? 1.5 : area > 530 ? 2.0 : 2.0 - (530 - area) / 500;
 
@@ -185,21 +199,67 @@ public static class SchoolAcoustics
     }
 
     /// <summary>Each pair of rooms either side of a wall, and how much of its length they share, mm - a corridor's wall past two classrooms twice.</summary>
-    private static IReadOnlyList<(Room One, Room Other, double Length)> Between(BimDocument document, Wall wall, WallType type)
+    private static IReadOnlyList<(Room One, Room Other, double Length)> Between(BimDocument document, Wall wall, WallType type) => WallRules.Pairs(document, wall, type);
+
+    /// <summary>
+    /// Each room over another on the storey under it: the area of the one over the other, m², and the floor between - the floor of the upper
+    /// room's storey drawn over the middle of where they overlap.
+    /// </summary>
+    private static IEnumerable<(Room Upper, Room Lower, double Area, Floor Floor)> Stacked(BimDocument document, IReadOnlyList<Room> rooms)
     {
-        var reach = type.Structure.TotalWidth / 2 + 150;
-        var pairs = new Dictionary<(Room, Room), int>();
-        var steps = Math.Clamp((int)(wall.Length / 250), 12, 200);
-        for (var i = 0; i < steps; i++)
+        var levels = rooms.Select(room => document.FindLevel(room.LevelId)).OfType<Datums.Level>().Distinct().OrderBy(level => level.Elevation).ToList();
+        for (var i = 1; i < levels.Count; i++)
         {
-            var along = wall.Length * (i + 0.5) / steps;
-            if (RoomsOf.Containing(document, wall.LevelId, wall.PointAt(type.Structure, along, reach)) is not { } one
-                || RoomsOf.Containing(document, wall.LevelId, wall.PointAt(type.Structure, along, -reach)) is not { } other || one == other) continue;
-            var key = string.CompareOrdinal(one.Id.ToString(), other.Id.ToString()) < 0 ? (one, other) : (other, one);
-            pairs[key] = pairs.GetValueOrDefault(key) + 1;
+            var below = rooms.Where(room => room.LevelId == levels[i - 1].Id).ToList();
+            foreach (var upper in rooms.Where(room => room.LevelId == levels[i].Id))
+            {
+                var outline = upper.GetBoundary(document).Polygon;
+                foreach (var lower in below)
+                {
+                    var overlap = PolygonBoolean.Combine(outline, lower.GetBoundary(document).Polygon, BooleanOperation.Intersection);
+                    var area = overlap.Sum(region => region.Area) / 1e6;
+                    if (area < 1) continue;
+                    var biggest = overlap.MaxBy(region => region.Area).Outer;
+                    var middle = new Point2D(biggest.Average(point => point.X), biggest.Average(point => point.Y));
+                    if (document.All<Floor>().FirstOrDefault(floor => floor.LevelId == upper.LevelId && floor.Contains(middle)) is { } floor)
+                        yield return (upper, lower, area, floor);
+                }
+            }
+        }
+    }
+
+    /// <summary>What a floor between a room and the one under it falls short of: Table 3a each way, and Table 5's impact sound into the one under it.</summary>
+    private static IEnumerable<(Element Element, string Said)> Through(BimDocument document, Floor floor, double area, (Room Room, SchoolRoomKind Kind) upper, (Room Room, SchoolRoomKind Kind) lower)
+    {
+        if (document.FindType<FloorType>(floor.TypeId) is not { } type) yield break;
+
+        // Table 5: footsteps and furniture into the room under it.
+        var most = ImpactLimit(lower.Kind);
+        if (type.ImpactRating <= 0)
+            yield return (floor, $"it is the {upper.Room.Name}'s floor over the {lower.Room.Name}, its impact sound not given - Building Bulletin 93 (Table 5) asks L'nT,w {most:0} dB at most into a {lower.Kind.Name} in a new building: set its type's Impact Sound (L'nT,w), the figure for the floor as built, its fixed finish counted (1.4.3)");
+        else if (type.ImpactRating > most + 0.05)
+            yield return (floor, $"it lets L'nT,w {type.ImpactRating:0} dB of impact sound into the {lower.Room.Name} under the {upper.Room.Name} - Building Bulletin 93 (Table 5) asks {most:0} dB at most into a {lower.Kind.Name} in a new building: a resilient finish or a floating floor over it");
+
+        // Table 3a: airborne each way, by the receiving room's volume and the area of the one over the other.
+        var each = new[] { (From: upper, Into: lower), (From: lower, Into: upper) }
+            .Select(way => (way.From, way.Into, Asked: Asked(way.From.Kind.Activity, way.Into.Kind.Tolerance))).Where(way => way.Asked is not null).ToList();
+        if (each.Count == 0) yield break;
+        if (type.AcousticRating <= 0)
+        {
+            yield return (floor, $"it divides the {upper.Room.Name} from the {lower.Room.Name} under it, its sound reduction not given - Building Bulletin 93 (Table 3a) asks DnT,w {each.Max(way => way.Asked!.Value):0} dB between them in a new building: set its type's Acoustic Rating (Rw)");
+            yield break;
         }
 
-        return pairs.Select(pair => (pair.Key.Item1, pair.Key.Item2, wall.Length * pair.Value / steps)).ToList();
+        foreach (var (from, into, asked) in each)
+        {
+            if (RoomHeadroom.Measure(document, into.Room) is not { Volume: > 0 } space) continue;
+            var dnt = type.AcousticRating + 10 * Math.Log10(0.32 * space.Volume / 1e9 / area);
+            if (dnt < asked!.Value - 0.05)
+            {
+                yield return (floor, $"from the {from.Room.Name} into the {into.Room.Name} {(from.Room == upper.Room ? "under" : "over")} it, it gives DnT,w about {dnt:0} dB - Rw {type.AcousticRating:0} with 10 lg(0.32 V / S) for {space.Volume / 1e9:0} m³ beyond {area:0.0} m² of floor, flanking not counted - and Building Bulletin 93 (Table 3a) asks {asked:0} dB of a {from.Kind.Name}'s noise into a {into.Kind.Name} in a new building");
+                yield break;
+            }
+        }
     }
 
     /// <summary>The rooms either side of a door or a window where it is in its wall.</summary>
@@ -301,6 +361,10 @@ public static class SchoolAcoustics
                 if (kinds.TryGetValue(one, out var first) && kinds.TryGetValue(other, out var second))
                     found.AddRange(Divides(document, wall, type.AcousticRating, length, (one, first), (other, second)));
         }
+
+        // Tables 3a and 5 through the floors: each room over another, the floor between them.
+        foreach (var (upper, lower, area, floor) in Stacked(document, kinds.Keys.ToList()))
+            found.AddRange(Through(document, floor, area, (upper, kinds[upper]), (lower, kinds[lower])));
 
         return found;
     }

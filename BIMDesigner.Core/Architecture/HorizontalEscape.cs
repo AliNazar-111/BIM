@@ -109,11 +109,14 @@ public static class HorizontalEscape
         if (Named(room, "stair", "lift", "shaft", "corridor", "landing", "lobby", "porch", "passage", "toilet", "wc", "w.c", "washroom", "lavatory", "shower", "bathroom", "en-suite",
                 "ensuite", "cupboard", "riser", "duct", "plant", "boiler", "switch", "transformer", "meter", "cleaner", "void") || FireSeparation.Refuse(room))
             return null;
-        if (Named(room, "entrance hall", "reception hall") || FireSeparation.Circulation(room) && !Named(room, "assembly", "dance", "sports", "function", "village", "church", "concert", "main hall", "bingo"))
+        if (Named(room, "entrance hall", "reception hall") || FireSeparation.Circulation(room) && !Named(room, "assembly", "dance", "sports", "function", "village", "church", "concert", "main hall", "bingo", "dining", "school hall", "multi-purpose", "multipurpose"))
             return null;
         if (Toilets.Plan(document).TryGetValue(room, out var fitted) && (fitted.Wcs + fitted.Urinals + fitted.Showers + fitted.Baths > 0 || fitted.Changing)) return null;
         if (Lodging.Suites(document).TryGetValue(room, out var suite) && Lodging.Called(room) != suite) return null;
 
+        // A school's rooms by Building Bulletin 100's Table 2 (round 197): a classroom, lecture or study room its design capacity - its occupant
+        // count, or 30 pupils and their teacher - a dining room 0.9, an assembly hall 0.45, a sports hall 5, a store 30, an office 6, a staff room 1.
+        if (Schools.Is(document) && Schools.FloorSpace(document, room) is { } school) return school;
         if (Named(room, "bed-sit", "bedsit", "bed sit", "billiard", "snooker")) return (10, "a bed-sitting room or billiard room");
         if (Named(room, "bedroom") || Lodging.Suites(document).ContainsKey(room)) return (8, "a bedroom");
         if (Named(room, "dormitory")) return (5, "a dormitory");
@@ -267,6 +270,9 @@ public static class HorizontalEscape
 
         /// <summary>In a care home, how much of that walk is one way, mm; NaN elsewhere.</summary>
         public double AreaOneWay { get; init; } = double.NaN;
+
+        /// <summary>In a hospital, the farthest walk to the second of two adjoining compartments, or of one and a storey exit, mm (Firecode 3.34); NaN elsewhere.</summary>
+        public double Second { get; init; } = double.NaN;
     }
 
     /// <summary>
@@ -297,6 +303,37 @@ public static class HorizontalEscape
 
         /// <summary>The points with two ways out, their first steps 45 degrees or more apart (Diagram 2.2) (round 131).</summary>
         public IReadOnlySet<int> TwoWay { get; init; } = new HashSet<int>();
+
+        /// <summary>Each point's neighbours, and how far to each, mm (round 200).</summary>
+        public IReadOnlyList<List<(int To, double Length)>> Edges { get; init; } = Array.Empty<List<(int, double)>>();
+
+        /// <summary>Each door's point on each side walked, by the door and the room it is in (round 200).</summary>
+        public IReadOnlyDictionary<(Door Door, Room Room), int> Sides { get; init; } = new Dictionary<(Door, Room), int>();
+    }
+
+    /// <summary>A storey walked from some of its points - through those a test lets in alone, where one is given: how far each point is, mm (round 200).</summary>
+    internal static double[] Field(Storey storey, IEnumerable<int> sources, Func<int, bool>? within = null)
+    {
+        var distance = Enumerable.Repeat(double.PositiveInfinity, storey.Points.Count).ToArray();
+        var queue = new PriorityQueue<int, double>();
+        foreach (var source in sources.Where(source => within is null || within(source)))
+        {
+            distance[source] = 0;
+            queue.Enqueue(source, 0);
+        }
+
+        while (queue.TryDequeue(out var node, out var at))
+        {
+            if (at > distance[node] + 1e-6) continue;
+            foreach (var (to, length) in storey.Edges[node])
+                if ((within is null || within(to)) && at + length < distance[to] - 1e-6)
+                {
+                    distance[to] = at + length;
+                    queue.Enqueue(to, distance[to]);
+                }
+        }
+
+        return distance;
     }
 
     /// <summary>How far an escape route keeps from an opening between floors unless it leads away from it or another does, mm (2.13).</summary>
@@ -537,10 +574,13 @@ public static class HorizontalEscape
 
         // A care home: progressive horizontal evacuation (2.35 to 2.37) - each point walked to the nearest door into an adjoining protected area,
         // or a storey exit, and how much of it is one way (round 129).
-        double[]? toArea = null, areaOneWay = null;
-        if (CareHomes.Applies(document))
+        // A hospital likewise by Firecode (round 199): to the nearest door into an adjoining sub-compartment or compartment, or a storey exit
+        // (3.30, 3.35); and to the second of two adjoining compartments, or of one and a storey exit (3.34).
+        double[]? toArea = null, areaOneWay = null, toSecond = null;
+        var hospital = Hospitals.Applies(document);
+        if (CareHomes.Applies(document) || hospital)
         {
-            var areas = CareHomes.Areas(document, level);
+            var areas = hospital ? Hospitals.SubCompartments(document, level) : CareHomes.Areas(document, level);
             var areaOf = new Dictionary<Room, int>();
             for (var i = 0; i < areas.Count; i++)
                 foreach (var room in areas[i]) areaOf[room] = i;
@@ -560,13 +600,35 @@ public static class HorizontalEscape
                 }).ToList();
                 areaOneWay = From(areaTwo.Concat(targets)).Distance;
             }
+
+            if (hospital)
+            {
+                var compartments = Hospitals.Compartments(document, level);
+                var compartmentOf = new Dictionary<Room, int>();
+                for (var i = 0; i < compartments.Count; i++)
+                    foreach (var room in compartments[i]) compartmentOf[room] = i;
+                var entering = sides.Select(side => (side, Into: compartmentOf.ContainsKey(side.Key.Item2)
+                                                                  && links.FirstOrDefault(link => link.Door == side.Key.Item1 && link.Room == side.Key.Item2) is { Other: { } beyond }
+                                                                  && compartmentOf.TryGetValue(beyond, out var theirs) && theirs != compartmentOf[side.Key.Item2] ? theirs : -1))
+                    .Where(entry => entry.Into >= 0).GroupBy(entry => entry.Into).ToDictionary(group => group.Key, group => From(group.Select(entry => entry.side.Value)).Distance);
+                var exitField = exits.Count > 0 ? From(exits.Select(exit => exit.Node)).Distance : null;
+                toSecond = new double[count];
+                for (var node = 0; node < count; node++)
+                {
+                    var own = compartmentOf.TryGetValue(nodes[node].Room, out var mine) ? mine : -1;
+                    var reach = entering.Where(entry => entry.Key != own).Select(entry => entry.Value[node]).ToList();
+                    if (exitField is not null) reach.Add(exitField[node]);
+                    reach.Sort();
+                    toSecond[node] = reach.Count >= 2 ? reach[1] : double.PositiveInfinity;
+                }
+            }
         }
 
         // Within a room: to its own doors - a place of special fire hazard's, a plant room's, a hotel bedroom's with its en-suite.
         var suites = Lodging.Suites(document);
         var corridors = walked.Where(room => FireSeparation.Circulation(room) && links.Any(link => link.Room == room && link.Other is { } other && suites.ContainsKey(other))).ToHashSet();
         Kind KindOf(Room room) =>
-            FireSeparation.Special(room) ? Kind.SpecialHazard
+            FireSeparation.Special(document, room) ? Kind.SpecialHazard
             : Named(room, "plant") ? Kind.Plant
             : suites.ContainsKey(room) && group == PurposeGroup.ResidentialOther ? Kind.Bedroom
             : corridors.Contains(room) && group == PurposeGroup.ResidentialOther ? Kind.BedroomCorridor
@@ -615,7 +677,8 @@ public static class HorizontalEscape
                 points.Any(twoWay.Contains))
             {
                 Area = toArea is null ? double.NaN : points.Max(node => toArea[node]),
-                AreaOneWay = areaOneWay is null ? double.NaN : points.Max(node => areaOneWay[node])
+                AreaOneWay = areaOneWay is null ? double.NaN : points.Max(node => areaOneWay[node]),
+                Second = toSecond is null ? double.NaN : points.Max(node => toSecond[node])
             };
         }
 
@@ -697,7 +760,7 @@ public static class HorizontalEscape
                     near[room] = Math.Min(near.GetValueOrDefault(room, double.PositiveInfinity), gap[node]);
         }
 
-        return new Storey(level, travel, exits, uses) { Passes = passes, Near = near, Points = nodes, Nearest = nearest, Toward = toward, TwoWay = twoWay };
+        return new Storey(level, travel, exits, uses) { Passes = passes, Near = near, Points = nodes, Nearest = nearest, Toward = toward, TwoWay = twoWay, Edges = edges, Sides = sides };
     }
 
     // --- What a room and a storey come to ------------------------------------------------
@@ -751,6 +814,23 @@ public static class HorizontalEscape
         var to = travel.Within ? "from its door" : "from a storey exit";
         if (!travel.Reached)
             wanting.Add(travel.Within ? "no door out of it" : "no way from it to a storey exit, walked through the doors - Approved Document B Volume 2 (2.1) asks means of escape from every point of a storey to a storey exit: a final exit or a door into a protected stair");
+        else if (!double.IsNaN(travel.Area) && Hospitals.Applies(document))
+        {
+            // A hospital, by Firecode (round 199): 30 m to the next sub-compartment, compartment, stair or final exit (3.35), 15 m of it one way in
+            // in-patient accommodation and 18 elsewhere (3.30); 60 m to two adjoining compartments, or one and a stair or final exit (3.34).
+            const string htm = "Health Technical Memorandum 05-02";
+            var one = Hospitals.OneWay(room);
+            said.Add($"{travel.Area / 1000:0.0} m from the next sub-compartment, compartment, stair or final exit at most{(travel.AreaOneWay > 0.5 ? $", {travel.AreaOneWay / 1000:0.0} m one way" : string.Empty)}"
+                     + (double.IsPositiveInfinity(travel.Second) ? string.Empty : $"; {travel.Second / 1000:0.0} m from a second compartment, stair or final exit"));
+            if (travel.AreaOneWay > one + 0.5)
+                wanting.Add($"{travel.AreaOneWay / 1000:0.0} m in one direction only, walked - {htm} (3.30) allows {one / 1000:0} m before there is a choice of escape routes {(Hospitals.InPatient(room) ? "in in-patient accommodation" : "in a healthcare building other than its in-patient accommodation")}");
+            if (travel.Area > Hospitals.SubTravel + 0.5)
+                wanting.Add($"{travel.Area / 1000:0.0} m from the next sub-compartment, compartment, stair or final exit, walked - {htm} (3.35, Figure 6) allows 30 m from any point of a sub-compartment to an adjoining compartment or sub-compartment, or to a stair or final exit");
+            if (double.IsPositiveInfinity(travel.Second))
+                wanting.Add($"no second compartment, stair or final exit to walk to - {htm} (3.34, Figure 5) asks a way from any point of a compartment to each of two adjoining compartments, or to one and a stair or final exit");
+            else if (travel.Second > Hospitals.CompartmentTravel + 0.5)
+                wanting.Add($"{travel.Second / 1000:0.0} m from a second compartment, stair or final exit, walked - {htm} (3.34, Figure 5) allows 60 m from any point of a compartment to each of two adjoining compartments, or to one and a stair or final exit");
+        }
         else if (!double.IsNaN(travel.Area))
         {
             // A care home, planned for progressive horizontal evacuation: Table 2.1 to the exit into the next protected area, 64 m to a storey exit (2.37).
@@ -825,7 +905,7 @@ public static class HorizontalEscape
         if (people > most) yield return $"{what}, for {people} people - Approved Document B Volume 2 (2.11a) allows {most} at most in one";
         if (Named(room, "bedroom") || suites.ContainsKey(room)) yield return $"{what}, a bedroom - Approved Document B Volume 2 (2.11b) allows no bedroom to be an inner room";
         if (AccessRoom(access, links) is { } beyond) yield return $"{what}, itself reached only through the {beyond.Name} - Approved Document B Volume 2 (2.11d) allows escape through one access room only";
-        if (FireSeparation.Special(access)) yield return $"{what}, a place of special fire hazard - Approved Document B Volume 2 (2.11f) asks the access room not to be one";
+        if (FireSeparation.Special(document, access)) yield return $"{what}, a place of special fire hazard - Approved Document B Volume 2 (2.11f) asks the access room not to be one";
         var panel = links.Where(link => link.Room == room && link.Other == access)
             .Any(link => document.FindType<DoorType>(link.Door.TypeId)?.LeafDesign is DoorLeafDesign.Glazed or DoorLeafDesign.HalfGlazed or DoorLeafDesign.FrenchGlazed or DoorLeafDesign.FullGlass);
         var detected = access.GetBoundary(document) is { IsEnclosed: true } accessBoundary && document.All<Component>().Any(piece => piece.LevelId == access.LevelId
@@ -842,6 +922,23 @@ public static class HorizontalEscape
     private static IEnumerable<string> Corridor(BimDocument document, Room room, IReadOnlyList<Point2D> outline, Travel travel, Storey storey, List<Escape.Link> links)
     {
         var (bedrooms, deadEnd) = Protection(document, room, travel, links);
+
+        // A hospital by Firecode (round 199): no protected corridors (5.40) - only a stub corridor, one way for more than 4.5 m, enclosed in 30
+        // minutes (3.31); its sub-compartments divide it in place of 2.26 and 2.28.
+        if (Hospitals.Applies(document))
+        {
+            if (!deadEnd) yield break;
+            var stubWalls = document.Walls.Where(wall => wall.LevelId == room.LevelId && document.GetWallType(wall) is { Function: WallFunction.Interior } type && Doors.FireMinutes(type.FireRating) < 30
+                                                         && WallRules.Pairs(document, wall, type).Any(pair => pair.One == room || pair.Other == room))
+                .Select(wall => document.GetWallType(wall)!.Name).Distinct().ToList();
+            var stubDoors = links.Where(link => link.Room == room && link.Other is { } other && !Named(other, "stair"))
+                .Where(link => document.FindType<DoorType>(link.Door.TypeId) is not { } type || Doors.FireMinutes(type.FireRating) < 30)
+                .Select(link => $"the {link.Other!.Name}'s").Distinct().ToList();
+            if (stubWalls.Count > 0 || stubDoors.Count > 0)
+                yield return $"a stub corridor, one way for {travel.AreaOneWay / 1000:0.0} m: {string.Join(" and ", new[] { stubWalls.Count > 0 ? $"its walls {string.Join(", ", stubWalls)} less than 30 minutes" : null, stubDoors.Count > 0 ? $"{string.Join(", ", stubDoors)} door{(stubDoors.Count == 1 ? string.Empty : "s")} not 30 minute fire doors" : null }.OfType<string>())} - Health Technical Memorandum 05-02 (3.31) asks any part of an enclosed escape route with a single direction of escape more than 4.5 m long protected by 30-minute fire-resisting construction, integrity and insulation";
+            yield break;
+        }
+
         var (_, length) = Toilets.Size(outline);
 
         if (bedrooms || deadEnd)
@@ -867,6 +964,8 @@ public static class HorizontalEscape
     /// <summary>Why a corridor is a protected corridor (2.24): it serves bedrooms, or it is a dead end more than 2 m long.</summary>
     private static (bool Bedrooms, bool DeadEnd) Protection(BimDocument document, Room room, Travel travel, List<Escape.Link> links)
     {
+        // A hospital's: only a stub corridor, one way for more than 4.5 m (Firecode 3.31, 5.40).
+        if (Hospitals.Applies(document)) return (false, !travel.Within && travel.Reached && travel.AreaOneWay > 4500 + 0.5);
         var suites = Lodging.Suites(document);
         return (links.Any(link => link.Room == room && link.Other is { } other && (suites.ContainsKey(other) || Named(other, "bedroom"))),
             !travel.Within && travel.Reached && travel.OneWay > 2000 + 0.5);

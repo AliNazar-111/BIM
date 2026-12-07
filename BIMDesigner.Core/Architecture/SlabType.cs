@@ -50,6 +50,12 @@ public abstract class SlabType : ElementType
     /// <summary>Weighted sound reduction index Rw, in decibels.</summary>
     public double AcousticRating { get; set; }
 
+    /// <summary>
+    /// A floor's impact sound: the weighted standardised impact sound pressure level it lets into the room under it, L'nT,w, dB - its maker's or
+    /// acoustician's figure for it as built; none where not given (round 198).
+    /// </summary>
+    public double ImpactRating { get; set; }
+
     /// <summary>Heat transfer coefficient U, in W/m²K.</summary>
     public double HeatTransferCoefficient { get; set; }
 
@@ -85,6 +91,8 @@ public abstract class SlabType : ElementType
             }
         }
         yield return ParameterValue.Bind(SlabTypeParameters.AcousticRating, () => AcousticRating, v => AcousticRating = v);
+        if (this is FloorType)
+            yield return ParameterValue.BindValidated(SlabTypeParameters.ImpactRating, () => ImpactRating, v => { if (v < 0 || v > 120) return false; ImpactRating = v; return true; });
         yield return ParameterValue.BindScaled(SlabTypeParameters.HeatTransferCoefficient, OpeningTypeParameters.UFactor, Units.UFactorPerUValue, 3,
             () => HeatTransferCoefficient, v => { HeatTransferCoefficient = v; return true; });
     }
@@ -239,6 +247,9 @@ public static class SlabTypeParameters
 
     public static readonly ParameterDefinition AcousticRating =
         new("Acoustic Rating (Rw)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Analytical);
+
+    public static readonly ParameterDefinition ImpactRating =
+        new("Impact Sound (L'nT,w)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Analytical);
 
     public static readonly ParameterDefinition HeatTransferCoefficient =
         new("Heat Transfer Coefficient (U)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Analytical);

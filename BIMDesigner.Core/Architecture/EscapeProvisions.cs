@@ -36,7 +36,7 @@ public static partial class EscapeRoutes
     public const double WalkInArea = 2;
 
     /// <summary>A room whose openings final exits are kept clear of: a refuse store, a place of special fire hazard.</summary>
-    private static bool Hazard(Room room) => FireSeparation.Refuse(room) || FireSeparation.Special(room);
+    private static bool Hazard(BimDocument document, Room room) => FireSeparation.Refuse(room) || FireSeparation.Special(document, room);
 
     /// <summary>What final exits are kept clear of: each basement smoke outlet, and each door or opening window of a hazard room to the outside - where, how wide, said.</summary>
     private static IReadOnlyList<(Guid? Level, Point2D At, double Width, string Said, bool Refuse)> Risks(BimDocument document)
@@ -61,7 +61,7 @@ public static partial class EscapeRoutes
                 var one = RoomsOf.Containing(document, wall.LevelId, wall.PointAt(wallType.Structure, opening.DistanceAlongWall, reach));
                 var other = RoomsOf.Containing(document, wall.LevelId, wall.PointAt(wallType.Structure, opening.DistanceAlongWall, -reach));
                 var room = one is not null && other is null ? one : other is not null && one is null ? other : null;
-                if (room is not null && Hazard(room))
+                if (room is not null && Hazard(document, room))
                     risks.Add((wall.LevelId, wall.PointAt(wallType.Structure, opening.DistanceAlongWall, 0), width, $"the {room.Name}'s {what}", FireSeparation.Refuse(room)));
             }
 
@@ -77,7 +77,7 @@ public static partial class EscapeRoutes
         if (!Doors.External(document, door, type) || !ExternalStairs.AtGrade(document, door)) return null;
         var (one, other) = Doors.RoomsBeside(document, door);
         var inside = one is not null && other is null ? one : other is not null && one is null ? other : null;
-        return inside is null || Hazard(inside) || Named(inside, "plant") ? null : inside;
+        return inside is null || Hazard(document, inside) || Named(inside, "plant") ? null : inside;
     }
 
     /// <summary>What a final exit falls short of: sited clear of a basement's smoke outlets and the openings of refuse stores and places of special fire hazard (5.24, 5.45).</summary>

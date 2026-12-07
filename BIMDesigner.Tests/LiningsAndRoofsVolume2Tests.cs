@@ -246,7 +246,9 @@ public class LiningsAndRoofsVolume2Tests
             ["Place of worship"] = PurposeGroup.AssemblyAndRecreation,
             // Round 194: schools by their ages, and a nursery, educational buildings - assembly and recreation, group 5; a student hall residential (other).
             ["Nursery"] = PurposeGroup.AssemblyAndRecreation, ["Primary school"] = PurposeGroup.AssemblyAndRecreation, ["Secondary school"] = PurposeGroup.AssemblyAndRecreation,
-            ["All-through school"] = PurposeGroup.AssemblyAndRecreation, ["Student accommodation"] = PurposeGroup.ResidentialOther
+            ["All-through school"] = PurposeGroup.AssemblyAndRecreation, ["Student accommodation"] = PurposeGroup.ResidentialOther,
+            // Round 199: a hospice cares for in-patients, residential (institutional) as a hospital; a health centre and a GP's surgery assembly, group 5 (Firecode 2.21, 2.33).
+            ["Hospice"] = PurposeGroup.ResidentialInstitutional, ["Health centre"] = PurposeGroup.AssemblyAndRecreation, ["GP surgery"] = PurposeGroup.AssemblyAndRecreation
         };
         Assert.Equal(expected.Keys.Order(), BIMDesigner.UI.StartUp.NewProjectSteps.BuildingTypes.Order());
 

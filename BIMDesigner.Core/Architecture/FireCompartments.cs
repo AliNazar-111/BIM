@@ -47,6 +47,9 @@ public static class FireCompartments
         _ => null
     };
 
+    /// <summary>Building Bulletin 100's Table 9: a school's largest storey of a compartment, m² - 800 without sprinklers, single storey or more; 2000 with them, none on a single storey.</summary>
+    public static double? SchoolLargest(bool single, bool sprinklered) => sprinklered ? single ? null : 2000 : 800;
+
     /// <summary>The period a building's elements of structure stand by Table B2, minutes - the floor over a basement the more of its two.</summary>
     public static int Minutes(BimDocument document) => FireDesign.PeriodOf(document).Minutes;
 
@@ -143,10 +146,15 @@ public static class FireCompartments
         else
         foreach (var level in storeys)
         {
-            if (Largest(group, storeys.Count == 1 || ancillary && Math.Abs(level.Elevation - ground) <= 100, sprinklered, level.Elevation - ground) is not { } largest) continue;
+            // A school by Building Bulletin 100's Table 9, which Approved Document B (0.14) has a school designed by: 800 m² a storey of a compartment
+            // without sprinklers; with them 2000, or no limit on one storey (round 197).
+            var school = Schools.Is(document);
+            var single = storeys.Count == 1 || ancillary && Math.Abs(level.Elevation - ground) <= 100;
+            if ((school ? SchoolLargest(single, sprinklered) : Largest(group, single, sprinklered, level.Elevation - ground)) is not { } largest) continue;
             foreach (var (rooms, area) in Compartments(document, level.Id, minutes).Where(compartment => compartment.Area > largest + 0.5))
-                yield return new EscapeProblem(First(rooms),
-                    $"the {level.Name} is {area:0} m² in one compartment - {rooms.Count} room{(rooms.Count == 1 ? string.Empty : "s")} joined through walls, doors or room separators of less than {minutes} minutes - Approved Document B Volume 2 (8.11a, Table 8.1) allows {largest:0} m² a storey of a compartment for {HorizontalEscape.Said(group)}{(sprinklered ? " with sprinklers" : " without sprinklers")}: divide it by compartment walls of {minutes} minutes, their doors the same{(sprinklered ? string.Empty : ", or fit sprinklers throughout")}");
+                yield return new EscapeProblem(First(rooms), school
+                    ? $"the {level.Name} is {area:0} m² in one compartment - {rooms.Count} room{(rooms.Count == 1 ? string.Empty : "s")} joined through walls, doors or room separators of less than {minutes} minutes - Building Bulletin 100 (6.3.2, Table 9), which Approved Document B (0.14) has a school designed by, allows {largest:0} m² a storey of a compartment in a {(single ? "single storey" : "multi-storey")} school{(sprinklered ? " with sprinklers" : " without sprinklers")}: divide it by compartment walls of {minutes} minutes, their doors the same{(sprinklered ? string.Empty : ", or fit sprinklers throughout")}"
+                    : $"the {level.Name} is {area:0} m² in one compartment - {rooms.Count} room{(rooms.Count == 1 ? string.Empty : "s")} joined through walls, doors or room separators of less than {minutes} minutes - Approved Document B Volume 2 (8.11a, Table 8.1) allows {largest:0} m² a storey of a compartment for {HorizontalEscape.Said(group)}{(sprinklered ? " with sprinklers" : " without sprinklers")}: divide it by compartment walls of {minutes} minutes, their doors the same{(sprinklered ? string.Empty : ", or fit sprinklers throughout")}");
         }
 
         // Sprinklers: purpose groups 3 to 7 with a top storey more than 30 m up (Table B2 note 6), and care homes (2.46).
@@ -423,7 +431,7 @@ public static class FireCompartments
         if (!HorizontalEscape.Applies(document) || type.Function != WallFunction.Interior) return null;
         var (one, other) = WallRules.RoomsBeside(document, wall);
         if (one is null || other is null || one == other) return null;
-        return FireSeparation.Special(one) && !FireSeparation.Special(other) ? one : FireSeparation.Special(other) && !FireSeparation.Special(one) ? other : null;
+        return FireSeparation.Special(document, one) && !FireSeparation.Special(document, other) ? one : FireSeparation.Special(document, other) && !FireSeparation.Special(document, one) ? other : null;
     }
 
     /// <summary>What a wall falls short of enclosing a place of special fire hazard: REI 30 (8.7).</summary>
@@ -438,8 +446,8 @@ public static class FireCompartments
     {
         if (!HorizontalEscape.Applies(document) || Doors.FireMinutes(type.FireRating) >= 30) return null;
         var (one, other) = Doors.RoomsBeside(document, door);
-        var room = one is not null && FireSeparation.Special(one) && (other is null || !FireSeparation.Special(other)) ? one
-            : other is not null && FireSeparation.Special(other) && (one is null || !FireSeparation.Special(one)) ? other : null;
+        var room = one is not null && FireSeparation.Special(document, one) && (other is null || !FireSeparation.Special(document, other)) ? one
+            : other is not null && FireSeparation.Special(document, other) && (one is null || !FireSeparation.Special(document, one)) ? other : null;
         return room is null ? null
             : ($"it opens into the {room.Name}, a place of special fire hazard, {(Doors.FireMinutes(type.FireRating) is > 0 and var rated ? $"rated {rated} minutes" : "not fire-rated")}.",
                 "Approved Document B Volume 2 (Table C1 item 10a) asks a door in the enclosure of a place of special fire hazard for E 30 - FD 30.");

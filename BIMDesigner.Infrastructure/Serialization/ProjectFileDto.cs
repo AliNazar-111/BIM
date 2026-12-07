@@ -904,6 +904,9 @@ internal sealed class SlabTypeDto
     /// <summary>The Robust Detail a separating floor is built to - none in older files.</summary>
     public string? RobustDetail { get; set; }
     public double AcousticRating { get; set; }
+
+    /// <summary>A floor's impact sound, L'nT,w, dB; none in older files.</summary>
+    public double ImpactRating { get; set; }
     public double HeatTransferCoefficient { get; set; }
     public string CoarseScaleFillColour { get; set; } = "#7A828E";
 

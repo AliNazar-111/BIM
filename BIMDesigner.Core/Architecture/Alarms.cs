@@ -293,6 +293,10 @@ public static class Alarms
             && !detectors.Any(entry => entry.Piece.LevelId == room.LevelId && Polygon2D.Contains(outline, entry.Piece.Location)))
             wanting.Add($"no automatic fire detector in it - Approved Document B Volume 2 (3.21e) asks a building designed for phased evacuation a fire warning system to L3 of BS 5839-1 at least: detection on the escape routes and in the rooms opening onto them, {(FireSeparation.Circulation(room) ? "this one an escape route" : "this one opening onto one")}");
 
+        // A school, by Building Bulletin 100 (round 197): call points on every floor, within 45 m of every part, in the assembly hall and in or near
+        // each place of special fire hazard (4.2.1.1); heat detection in a boiler or plant room, linked to the alarm (3.1.8).
+        if (Schools.Is(document)) wanting.AddRange(School(document, room, outline, parts));
+
         var automaticVents = Kept(document, "automatic smoke vents", () =>
             document.All<Window>().Select(window => SmokeVents.Of(document, window)).Concat(document.All<RoofWindow>().Select(window => SmokeVents.Of(document, window)))
                 .Count(vent => vent is { Kind: SmokeVentKind.Automatic }));
@@ -301,6 +305,40 @@ public static class Alarms
                         "Approved Document B Volume 2 (1.6) asks automatic fire detection where fire protection systems are to work automatically");
 
         return wanting.Count == 0 ? null : $"Alarms: {string.Join("; ", wanting)}";
+    }
+
+    /// <summary>How near a call point is to a place of special fire hazard to be near it, mm - taken so.</summary>
+    public const double NearHazard = 5000;
+
+    /// <summary>
+    /// What a school's room lacks of Building Bulletin 100's call points and heat detection: a call point on its storey - said on the storey's
+    /// largest room - and within 45 m of every part of it, measured straight, so if anything short of the travel distance (4.2.1.1); one in it, if
+    /// it is the assembly hall; one in it or within 5 m of it - taken so for "in or near" - if it is a place of special fire hazard; a heat
+    /// detector in it, if it is a boiler or plant room (3.1.8).
+    /// </summary>
+    private static IEnumerable<string> School(BimDocument document, Room room, IReadOnlyList<Point2D> outline, IReadOnlyList<(Component Piece, ComponentType Type)> parts)
+    {
+        var points = parts.Where(entry => entry.Type.Form == ComponentForm.FireAlarmCallPoint && entry.Piece.LevelId == room.LevelId).Select(entry => entry.Piece.Location).ToList();
+        if (points.Count == 0)
+        {
+            if (Largest(document, room.LevelId) == room && parts.Count > 0)
+                yield return "no call point on this storey - Building Bulletin 100 (4.2.1.1) asks at least one call point a floor in a school";
+        }
+        else
+        {
+            var far = outline.Max(corner => points.Min(point => point.DistanceTo(corner)));
+            if (far > 45000 + 0.5)
+                yield return $"part of it is {far / 1000:0.0} m from the nearest call point, measured straight - Building Bulletin 100 (4.2.1.1) asks the travel distance from any part of a school to the nearest one no more than 45 m";
+        }
+
+        bool Near(double reach) => points.Any(point => Polygon2D.Contains(outline, point)
+            || reach > 0 && Enumerable.Range(0, outline.Count).Any(i => Line2D.DistanceFromSegment(point, outline[i], outline[(i + 1) % outline.Count]) <= reach + 0.5));
+        if (SchoolAcoustics.KindOf(document, room) is { Name: "assembly or multi-purpose hall" } && !Near(0))
+            yield return "no call point in it - Building Bulletin 100 (4.2.1.1) asks a call point in a school's assembly hall";
+        if (FireSeparation.Special(document, room) && !Near(NearHazard))
+            yield return $"no call point in it or within {NearHazard / 1000:0} m of it - Building Bulletin 100 (4.2.1.1) asks a call point in or near each place of high hazard in a school, as this {room.Name.ToLowerInvariant()} is (3.1)";
+        if (Named(room, "boiler", "plant") && !parts.Any(entry => entry.Type.Form == ComponentForm.HeatDetector && entry.Piece.LevelId == room.LevelId && Polygon2D.Contains(outline, entry.Piece.Location)))
+            yield return "no heat detector in it - Building Bulletin 100 (3.1.8) asks a new school's boiler or plant room heat detection linked to the fire alarm system, heat rather than smoke to keep false alarms down";
     }
 
     /// <summary>

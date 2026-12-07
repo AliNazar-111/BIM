@@ -133,4 +133,49 @@ public class SchoolAcousticsTests
         Assert.Contains(SoundInsulation.Reverberation(document), problem => problem.Room == rooms[0] && problem.Said.StartsWith("it is a corridor of a school", StringComparison.Ordinal)
                                                                              && problem.Said.Contains("Building Bulletin 93 (1.7)"));
     }
+
+    [Fact]
+    public void AFloorBetweenTwoRoomsIsHeldToTables3aAnd5()
+    {
+        // A secondary classroom on the ground, a music room over it on the first floor, a concrete floor between of Rw 45 and no impact figure.
+        var document = BimDocument.CreateDefault();
+        document.ProjectInformation.BuildingType = "Secondary School";
+        var (ground, first) = (document.Levels[0], document.Levels.First(level => level.Elevation > 0));
+        var outside = document.TypesOf<WallType>().First(type => type.Name.StartsWith("Exterior - Brick", StringComparison.Ordinal));
+        var corners = new[] { new Point2D(0, 0), new Point2D(7000, 0), new Point2D(7000, 10000), new Point2D(0, 10000) };
+        foreach (var level in new[] { ground, first })
+            for (var i = 0; i < 4; i++) document.Add(new Wall { Start = corners[i], End = corners[(i + 1) % 4], TypeId = outside.Id, LevelId = level.Id, UnconnectedHeight = 3000 });
+        var classroom = new Room { LevelId = ground.Id, Location = new Point2D(3500, 5000), Name = "Classroom 1" };
+        var music = new Room { LevelId = first.Id, Location = new Point2D(3500, 5000), Name = "Music Room" };
+        document.Add(classroom);
+        document.Add(music);
+        var type = document.TypesOf<FloorType>().First(each => each.Name == "Floor - Screed on Slab 250mm");
+        type.AcousticRating = 45;
+        type.ImpactRating = 0;
+        var floor = new Floor { LevelId = first.Id, TypeId = type.Id };
+        floor.SetBoundary(corners);
+        document.Add(floor);
+        List<string> Said() => SchoolAcoustics.Problems(document).Where(problem => problem.Element == floor).Select(problem => problem.Said).ToList();
+
+        // Table 5: no impact figure, and 60 asked into a secondary classroom. Table 3a: a music room's very high noise into a classroom's medium
+        // tolerance, 55 - Rw 45 with 10 lg(0.32 V / S) falls short.
+        Assert.Contains(Said(), said => said.StartsWith("it is the Music Room's floor over the Classroom 1, its impact sound not given", StringComparison.Ordinal) && said.Contains("L'nT,w 60 dB at most into a secondary classroom"));
+        var space = RoomHeadroom.Measure(document, classroom)!;
+        var area = Math.Min(classroom.GetBoundary(document).Area, music.GetBoundary(document).Area) / 1e6;
+        var dnt = 45 + 10 * Math.Log10(0.32 * space.Volume / 1e9 / area);
+        Assert.Contains(Said(), said => said.StartsWith($"from the Music Room into the Classroom 1 under it, it gives DnT,w about {dnt:0} dB", StringComparison.Ordinal) && said.Contains("asks 55 dB"));
+
+        // Rw 60 and L'nT,w 58: met.
+        type.AcousticRating = 60;
+        type.ImpactRating = 58;
+        Assert.Empty(Said());
+
+        // The music room under the classroom instead: 58 into a music room, where Table 5 asks 55.
+        (classroom.Name, music.Name) = ("Music Room", "Classroom 1");
+        Assert.Contains(Said(), said => said.StartsWith("it lets L'nT,w 58 dB of impact sound into the Music Room under the Classroom 1", StringComparison.Ordinal) && said.Contains("asks 55 dB"));
+
+        // Table 5's rows.
+        Assert.Equal(55, SchoolAcoustics.ImpactLimit(new SchoolRoomKind("practice room", ActivityNoise.VeryHigh, NoiseTolerance.Low, 35, null)));
+        Assert.Equal(65, SchoolAcoustics.ImpactLimit(new SchoolRoomKind("toilet", ActivityNoise.Average, NoiseTolerance.High, 50, 1.5)));
+    }
 }

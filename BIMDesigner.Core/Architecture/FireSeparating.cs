@@ -35,7 +35,7 @@ public static class FireSeparating
         if (one is null || other is null || one == other) return null;
         if (ServiceShaft(one) != ServiceShaft(other)) return ("enclosure of a protected shaft", true);
         if (ProtectedStair(document, one) != ProtectedStair(document, other)) return ("enclosure of a protected stairway", false);
-        if (FireSeparation.Special(one) != FireSeparation.Special(other)) return ("enclosure of a place of special fire hazard", false);
+        if (FireSeparation.Special(document, one) != FireSeparation.Special(document, other)) return ("enclosure of a place of special fire hazard", false);
         var minutes = Math.Max(30, FireCompartments.Minutes(document));
         IReadOnlyList<(List<Room> Rooms, double Area)> Work() => FireCompartments.Compartments(document, wall.LevelId, minutes);
         var compartments = ModelCache.Of(document) is { } cache ? cache.Keep("fire separating: compartments", document, wall.LevelId, minutes, Work) : Work();

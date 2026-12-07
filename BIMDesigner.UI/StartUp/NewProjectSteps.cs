@@ -29,7 +29,7 @@ public sealed class NewProjectSteps : Grid
     public static readonly string[] BuildingTypes =
     {
         "Detached house", "Semi-detached house", "Terraced house", "Bungalow", "Townhouse", "Duplex", "Flat", "Apartments", "Extension", "Office", "Bank", "Shop", "Supermarket",
-        "Shopping centre", "Restaurant", "Cafe", "Hotel", "Hostel", "Care home", "Student accommodation", "Hospital", "Nursery", "Primary school", "Secondary school", "All-through school", "School", "Library", "Theatre", "Cinema", "Sports centre", "Gym", "Place of worship",
+        "Shopping centre", "Restaurant", "Cafe", "Hotel", "Hostel", "Care home", "Student accommodation", "Hospital", "Hospice", "Health centre", "GP surgery", "Nursery", "Primary school", "Secondary school", "All-through school", "School", "Library", "Theatre", "Cinema", "Sports centre", "Gym", "Place of worship",
         "Factory", "Warehouse", "Other"
     };
 

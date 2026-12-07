@@ -17,6 +17,27 @@ public static class WallRules
         type.Log is null && Thermal.UValue(document, type.Structure) is { } worked ? worked
         : type.HeatTransferCoefficient > 0 ? type.HeatTransferCoefficient : null;
 
+    /// <summary>
+    /// Each pair of rooms either side of a wall, and how much of its length they share, mm - a corridor's wall past two classrooms twice; sampled
+    /// along it, so a junction at its middle hides none (round 195, made common in round 199).
+    /// </summary>
+    internal static IReadOnlyList<(Room One, Room Other, double Length)> Pairs(BimDocument document, Wall wall, WallType type)
+    {
+        var reach = type.Structure.TotalWidth / 2 + 150;
+        var pairs = new Dictionary<(Room, Room), int>();
+        var steps = Math.Clamp((int)(wall.Length / 250), 12, 200);
+        for (var i = 0; i < steps; i++)
+        {
+            var along = wall.Length * (i + 0.5) / steps;
+            if (RoomsOf.Containing(document, wall.LevelId, wall.PointAt(type.Structure, along, reach)) is not { } one
+                || RoomsOf.Containing(document, wall.LevelId, wall.PointAt(type.Structure, along, -reach)) is not { } other || one == other) continue;
+            var key = string.CompareOrdinal(one.Id.ToString(), other.Id.ToString()) < 0 ? (one, other) : (other, one);
+            pairs[key] = pairs.GetValueOrDefault(key) + 1;
+        }
+
+        return pairs.Select(pair => (pair.Key.Item1, pair.Key.Item2, wall.Length * pair.Value / steps)).ToList();
+    }
+
     /// <summary>The rooms either side of a wall, at its middle.</summary>
     public static (Room? One, Room? Other) RoomsBeside(BimDocument document, Wall wall)
     {
@@ -287,6 +308,9 @@ public static class WallRules
 
         // A care home's bedroom or ancillary accommodation enclosed in REI 30 (Approved Document B Volume 2 2.42, 2.44, round 129).
         foreach (var (said, rule) in CareHomes.Problems(document, wall, type)) Add(said, rule);
+
+        // A hospital's: beside a Table 1 department, round a fire hazard room, a compartment wall (Firecode 2.61, 5.12, 5.42, round 199).
+        foreach (var (said, rule) in Hospitals.Problems(document, wall, type)) Add(said, rule);
 
         // Its cavity closed at its edges, and the cavity over it where it stops short of the floor or roof (Approved Document B 5.18, 8.5, 9.4, 9.5, round 127).
         foreach (var (said, rule) in Cavities.Problems(document, wall, type)) Add(said, rule);

@@ -152,7 +152,9 @@ public static class ProjectTemplates
         "Cavity Wall - Brick on Medium Dense Block 315mm", "Firefighting Shaft - Reinforced Concrete 200mm", "Ceiling - Two Layers Plasterboard under 200mm Mineral Wool", "Roof - Water Reed Thatch 300mm on Insulated Rafters",
         "Stone Wall - Rubble 500mm, Insulated Lining",
         // A school's, sized and cited for England's (round 194).
-        "Pupil Desk - Double 1200 x 600", "Pupil Chair - 380 Seat", "Teacher's Desk - 1400 x 700", "Interactive Whiteboard - 1900 x 1200", "Medical Couch - 1850 x 600"
+        "Pupil Desk - Double 1200 x 600", "Pupil Chair - 380 Seat", "Teacher's Desk - 1400 x 700", "Interactive Whiteboard - 1900 x 1200", "Medical Couch - 1850 x 600",
+        // A hospital's (round 199).
+        "Hospital Bed - 1000 x 2370", "Bed Passenger Lift - Car 1800 x 2700, HTM 08-02"
     };
 
     /// <summary>

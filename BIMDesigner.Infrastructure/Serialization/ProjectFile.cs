@@ -1160,6 +1160,7 @@ public static partial class ProjectFile
                 Separating = type.Separating ? true : null,
                 RobustDetail = type.RobustDetail.Length == 0 ? null : type.RobustDetail,
                 AcousticRating = type.AcousticRating,
+                ImpactRating = type.ImpactRating,
                 HeatTransferCoefficient = type.HeatTransferCoefficient,
                 CoarseScaleFillColour = type.CoarseScaleFillColour.ToString(),
                 SlopedGlazing = type is RoofType { SlopedGlazing: true } ? true : null,
@@ -2690,6 +2691,7 @@ public static partial class ProjectFile
             slabType.Separating = type.Separating == true;
             slabType.RobustDetail = type.RobustDetail?.Trim() ?? string.Empty;
             slabType.AcousticRating = type.AcousticRating;
+            slabType.ImpactRating = double.IsFinite(type.ImpactRating) && type.ImpactRating > 0 ? type.ImpactRating : 0;
             slabType.HeatTransferCoefficient = type.HeatTransferCoefficient;
             slabType.CoarseScaleFillColour = ParseColour(type.CoarseScaleFillColour, new ColourRgb(0x7A, 0x82, 0x8E));
             if (slabType is RoofType roofType && type.SlopedGlazing == true)

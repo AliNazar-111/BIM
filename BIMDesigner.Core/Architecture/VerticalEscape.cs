@@ -438,9 +438,9 @@ public static class VerticalEscape
         foreach (var link in links.Where(link => stairRooms.Contains(link.Room) && link.Other is { } beyond && !stairRooms.Contains(beyond)))
         {
             var beyond = link.Other!;
-            if (FireSeparation.Special(beyond))
+            if (FireSeparation.Special(document, beyond))
                 hazards.Add($"it opens straight into the {beyond.Name}, a place of special fire hazard, on the {Called(beyond.LevelId)}");
-            else if (Circulation.IsLobby(beyond) && links.FirstOrDefault(next => next.Room == beyond && next.Other is { } hazard && FireSeparation.Special(hazard)) is { } through
+            else if (Circulation.IsLobby(beyond) && links.FirstOrDefault(next => next.Room == beyond && next.Other is { } hazard && FireSeparation.Special(document, hazard)) is { } through
                      && PermanentVentilation(document, beyond) is var vent && vent < HazardLobbyVent - 0.005)
                 hazards.Add($"its lobby to the {through.Other!.Name}, the {beyond.Name} on the {Called(beyond.LevelId)}, has {(vent > 0.005 ? $"{vent:0.00} m² of" : "no")} permanent ventilation");
         }

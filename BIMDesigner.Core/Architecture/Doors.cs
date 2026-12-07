@@ -434,6 +434,9 @@ public static class Doors
         // In a care home: between protected areas, a bedroom's, ancillary accommodation's (Approved Document B Volume 2 2.42, 2.44, Table C1, round 129).
         foreach (var (said, rule) in CareHomes.Problems(document, door, type)) Add(said, rule);
 
+        // In a hospital: in a compartment or sub-compartment wall, a fire hazard room's (Firecode 5.17a, 5.22, 5.42, round 199).
+        foreach (var (said, rule) in Hospitals.Problems(document, door, type)) Add(said, rule);
+
         // On an escape route of a building other than a dwelling: its direction of opening, its fastening, its vision panel, its exit sign
         // (Approved Document B Volume 2 Section 5, round 113).
         if (!standard.IsUs())

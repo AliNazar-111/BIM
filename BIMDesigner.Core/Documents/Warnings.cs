@@ -326,6 +326,9 @@ public static class Warnings
         // A school's acoustics: reverberation, the walls between rooms and onto corridors, their doors (Building Bulletin 93, E4, round 195).
         foreach (var problem in SchoolAcoustics.Problems(document))
             yield return For(problem.Element, Named(problem.Element, problem.Said));
+        // A school's ventilation: summertime openings, mechanical outdoor air, practical spaces' extract (Building Bulletin 101, round 196).
+        foreach (var problem in SchoolVentilation.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
         // A block's flats entered on storeys no lift stops at (Approved Document M 2.6, 3.7, round 163).
         foreach (var problem in Entrances.Problems(document))
             yield return For(problem.Element, Named(problem.Element, problem.Said));
@@ -339,7 +342,7 @@ public static class Warnings
         foreach (var problem in SoundInsulation.Reverberation(document))
             yield return For(problem.Room, Named(problem.Room, problem.Said));
         // A storey of a building other than a dwelling: its storey exits' number and width (Approved Document B Volume 2, round 109).
-        foreach (var problem in HorizontalEscape.Problems(document).Concat(VerticalEscape.Problems(document)).Concat(FireCompartments.Problems(document)).Concat(EscapeRoutes.Problems(document)).Concat(FirefightingShafts.Problems(document)).Concat(CareHomes.Problems(document)).Concat(StoreyPlanning.Problems(document)))
+        foreach (var problem in HorizontalEscape.Problems(document).Concat(VerticalEscape.Problems(document)).Concat(FireCompartments.Problems(document)).Concat(EscapeRoutes.Problems(document)).Concat(FirefightingShafts.Problems(document)).Concat(CareHomes.Problems(document)).Concat(Hospitals.Problems(document)).Concat(StoreyPlanning.Problems(document)))
             yield return For(problem.Room, Named(problem.Room, problem.Said));
         // A building other than a dwelling on two storeys or more with no lift (Approved Document M Volume 2 3.24a, round 107).
         foreach (var problem in Lifts.Missing(document))

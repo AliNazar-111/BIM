@@ -33,10 +33,13 @@ public enum SchoolPhase
 /// 4 year olds, as the Early Years Foundation Stage's statutory framework asks.
 ///
 /// Staff are not pupils: the Workplace Regulations' toilets are counted in the rooms named for staff, and a classroom's desks are the pupils'.
-/// Acoustics by BB 93 (regulation 7, Part E's E4) are SchoolAcoustics' (round 195).
-/// Not done: BB 103's zones for groups other than 30 (its formulae not read); fire safety by Building Bulletin 100 (Approved Document B 0.14)
-/// and ventilation by BB 101 - Approved Document B Volume 2 and the rest are asked as of any building of purpose group 5; hot water at 43 °C at
-/// most at a primary school's washbasins (good practice); outdoor space (regulation 10).
+/// Acoustics by BB 93 (regulation 7, Part E's E4) are SchoolAcoustics' (round 195), ventilation by BB 101 SchoolVentilation's (round 196).
+/// Fire safety by Building Bulletin 100 (2007), as Approved Document B (0.14) asks (round 197): Approved Document B Volume 2's checks for purpose
+/// group 5, its travel distances and exits the same as BB 100's Tables 1 and 3, with BB 100's own where it differs - its rooms' occupants by
+/// Table 2 (FloorSpace), compartments of 800 m² without sprinklers by Table 9 (FireCompartments), laboratories, kitchens and stores of
+/// chemicals or PE mats places of special fire hazard (3.1, Hazard), call points and a boiler room's heat detection (4.2.1.1, 3.1.8, Alarms).
+/// Not done: BB 103's zones for groups other than 30 (its formulae not read); BB 100's property protection, sprinkler risk assessment and
+/// arson measures; hot water at 43 °C at most at a primary school's washbasins (good practice); outdoor space (regulation 10).
 /// </summary>
 public static class Schools
 {
@@ -77,6 +80,35 @@ public static class Schools
     public static bool Teaching(Room room) =>
         Classroom(room) || Playroom(room) || Named(room, "teaching", "laboratory", "science", "studio", "workshop", "art room", "music", "drama", "seminar", "group room", "library", "hall")
         || Toilets.WordsOf(room.Name).Overlaps(new[] { "lab", "labs", "ict" });
+
+    /// <summary>
+    /// Whether a room is a place of special fire hazard Building Bulletin 100 adds for a school (3.1): a laboratory, a kitchen or a food technology
+    /// room - its heat - or a store of fuel, chemicals, flammable substances or PE mats.
+    /// </summary>
+    public static bool Hazard(Room room) =>
+        Named(room, "laboratory", "science", "kitchen", "food technology", "food room", "chemical", "flammable", "mat store", "pe store", "p.e. store")
+        || Toilets.WordsOf(room.Name).Overlaps(new[] { "lab", "labs" });
+
+    /// <summary>
+    /// Building Bulletin 100's Table 2: a school room's floor space factor, m² a person, or its design capacity as a factor of its own - a
+    /// classroom, lecture or study room its occupant count, or a class of 30 and its teacher - and what it is taken as; none for a room it does not list.
+    /// </summary>
+    public static (double Factor, string Said)? FloorSpace(BimDocument document, Room room)
+    {
+        if (Classroom(room) || Named(room, "lecture", "study", "seminar", "teaching", "group room"))
+        {
+            var people = room.OccupantCount > 0 ? room.OccupantCount : Class + 1;
+            return (Math.Max(0.01, room.GetBoundary(document).Area / 1e6 / people), room.OccupantCount > 0 ? "a classroom at its design capacity" : $"a classroom at its design capacity, {Class} pupils and a teacher");
+        }
+
+        if (Named(room, "dining", "canteen")) return (0.9, "a school's dining room (Building Bulletin 100, Table 2)");
+        if (Named(room, "sports hall")) return (5.0, "a sports hall not used for assembly or examinations (Building Bulletin 100, Table 2)");
+        if (Named(room, "assembly", "multi-purpose", "multipurpose", "dual purpose", "hall")) return (0.45, "a school's assembly hall or dual purpose area (Building Bulletin 100, Table 2)");
+        if (Named(room, "staff room", "staffroom", "common room")) return (1.0, "a staff common room (Building Bulletin 100, Table 2)");
+        if (Named(room, "store")) return (30, "a store room (Building Bulletin 100, Table 2)");
+        if (Named(room, "office")) return (6, "an office (Building Bulletin 100, Table 2)");
+        return null;
+    }
 
     /// <summary>Whether a room's toilets are for staff or visitors rather than pupils.</summary>
     public static bool Staff(Room room) => Named(room, "staff", "visitor", "adult", "teacher");

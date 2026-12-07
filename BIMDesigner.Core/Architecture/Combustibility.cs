@@ -45,7 +45,8 @@ public static class Combustibility
     /// Table 4.1; any other room by Volume 2's Table 6.1 (round 120): 4 m² or less in residential accommodation, 30 m² or less in any other,
     /// D-s3, d2; a circulation space B-s3, d2 - or a wallcovering to BS EN 15102 of C-s3, d2 bonded to A2-s3, d2 (note 1); any other room, a
     /// garage too, C-s3, d2; parts of its walls lower but no worse than D-s3, d2, less than half its floor, 20 m² at most in residential
-    /// accommodation and 60 m² in any other (6.4). Null where they are not asked - under the US's codes.
+    /// accommodation and 60 m² in any other (6.4). A hospital's by Health Technical Memorandum 05-02's Table 4 instead (round 200): a room of 4 m²
+    /// or less C-s3, d2, any other room and a circulation space B-s3, d2, no part lower (4.3). Null where they are not asked - under the US's codes.
     /// </summary>
     public static string? LiningVerdict(BimDocument document, Room room)
     {
@@ -58,10 +59,19 @@ public static class Combustibility
 
         var area = boundary.Area / 1e6;
         var circulation = Lighting.KindOf(document, room, boundary.Polygon) is LitRoom.Hall or LitRoom.Stairs;
+        var hospital = !home && Hospitals.Applies(document);
         Euroclass asked;
         string what, table, lowerClause;
         double allowed;
-        if (home)
+        if (hospital)
+        {
+            // A hospital's by Firecode's Table 4 (round 200): a room of 4 m² or less C-s3, d2, any other room and a circulation space B-s3, d2 -
+            // no part of the walls lower.
+            circulation = circulation || FireSeparation.Circulation(room) || Hospitals.Street(room);
+            (asked, what) = area <= SmallResidentialRoom + 1e-6 ? (Euroclass.Cs3d2, "a room of 4 m² or less") : (Euroclass.Bs3d2, circulation ? "a circulation space" : "a room");
+            (table, lowerClause, allowed) = ("Health Technical Memorandum 05-02 (Table 4", string.Empty, 0);
+        }
+        else if (home)
         {
             var common = named && Dwellings.Of(room).Length == 0;
             (asked, what) = common && circulation ? (Euroclass.Bs3d2, "a circulation space of the common parts")
@@ -112,7 +122,7 @@ public static class Combustibility
 
         // Volume 2's note 1: in a circulation space, a wallcovering to BS EN 15102 of C-s3, d2 bonded to a substrate of A2-s3, d2.
         bool Wallcovering(Material material, Euroclass fire) =>
-            !home && circulation && fire.AtLeast(Euroclass.Cs3d2)
+            !home && !hospital && circulation && fire.AtLeast(Euroclass.Cs3d2)
             && new[] { "wallcovering", "wall covering", "wallpaper" }.Any(word => material.Name.Contains(word, StringComparison.OrdinalIgnoreCase))
             && backed.GetValueOrDefault(material) is { } substrate && Euroclass.Of(substrate) is { } under && under.Class.AtLeast(Euroclass.A2s3d2);
 
@@ -136,6 +146,12 @@ public static class Combustibility
 
             said.Add($"{material.Name} {fire.Class}");
             if (fire.Class.AtLeast(asked)) continue;
+            if (hospital)
+            {
+                wanting.Add($"the {material.Name} on its walls is {fire.Class} - {table}, 4.3) asks {asked} of {what}'s walls and ceiling in a hospital, no part of them lower");
+                continue;
+            }
+
             if (!fire.Class.AtLeast(Euroclass.Ds3d2))
             {
                 wanting.Add($"the {material.Name} on its walls is {fire.Class} - {table}, {(home ? "4.4" : "6.4")}) asks {asked} of {what}'s linings, and no part of them worse than D-s3, d2");

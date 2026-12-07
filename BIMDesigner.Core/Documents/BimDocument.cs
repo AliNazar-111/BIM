@@ -2293,6 +2293,11 @@ public sealed class BimDocument
             {
                 TypeMark = "L2", Description = "A car a wheelchair user can turn round in, with other passengers (Approved Document M Volume 2 3.29)", Cost = 52000m
             },
+            // A hospital's escape lift (round 200): a bed passenger lift's car, a patient's bed in it with its equipment and attendants (HTM 05-02 3.50, Figure 9).
+            new ComponentType("Bed Passenger Lift - Car 1800 x 2700, HTM 08-02", BuiltInCategory.GenericModels, ComponentForm.Lift, 1800, 2700, 2300)
+            {
+                TypeMark = "L5", Description = "An escape lift for a hospital: a car 1800 wide and 2700 deep takes a patient's bed, its equipment and attendants (HTM 05-02 3.49, 3.50, Figure 9; HTM 08-02)", Cost = 98000m
+            },
             new ComponentType("Firefighting Lift - Car 1100 x 1400, BS EN 81-72", BuiltInCategory.GenericModels, ComponentForm.Lift, 1100, 1400, 2200)
             {
                 TypeMark = "L4", Description = "A firefighting lift to BS EN 81-72 and BS EN 81-20, in a firefighting shaft (Approved Document B Volume 2 17.2, 17.11)", Cost = 85000m
@@ -2856,6 +2861,10 @@ public sealed class BimDocument
             },
             new ComponentType("Medical Couch - 1850 x 600", BuiltInCategory.Furniture, ComponentForm.Box, 1850, 600, 750)
                 { TypeMark = "SC5", Colour = new ColourRgb(0x3A, 0x6E, 0x8F), Cost = 420m, Description = "A couch for a medical room, to examine, treat and lie a sick or injured pupil down on (School Premises Regulations 5(1))" },
+
+            // A hospital's (round 199): a patient's bed, as long as Firecode's Figure 9 draws one in an escape lift - its beds counted for 3.8, 3.9 and Table 2.
+            new ComponentType("Hospital Bed - 1000 x 2370", BuiltInCategory.Furniture, ComponentForm.Bed, 1000, 2370, 1000)
+                { TypeMark = "HB1", Colour = new ColourRgb(0xE4, 0xE8, 0xEC), Cost = 2400m, Description = "A patient's profiling bed on castors, 2370 long as Health Technical Memorandum 05-02's Figure 9 has it, moved with its patient in a fire (2.6)" },
 
             // An office's and a bank's (round 174): a workstation, a meeting table, a filing cabinet, a copier, a server rack, a supply diffuser
             // rated for an office's outdoor air, a safe, a queue barrier, and a bank's counters - at a standing height, and lowered with a knee recess.

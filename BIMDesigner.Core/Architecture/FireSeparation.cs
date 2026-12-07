@@ -85,6 +85,9 @@ public static class FireSeparation
     /// <summary>A place of special fire hazard (Appendix A): a boiler room, an oil-filled transformer or switch gear room, fuel stored, an engine.</summary>
     internal static bool Special(Room room) => Named(room, "boiler", "transformer", "switch", "fuel", "generator", "engine");
 
+    /// <summary>A place of special fire hazard in a building: those of Appendix A, and in a school those Building Bulletin 100 adds (3.1) - its laboratories, kitchens and food technology rooms, and its stores of chemicals, flammable substances or PE mats (round 197).</summary>
+    internal static bool Special(BimDocument document, Room room) => Special(room) || Schools.Is(document) && Schools.Hazard(room);
+
     /// <summary>A cupboard or a duct kept locked, whose fire door needs no closer (C5 a, b).</summary>
     private static bool Cupboard(Room room) => Named(room, "cupboard", "riser", "duct", "meter");
 
