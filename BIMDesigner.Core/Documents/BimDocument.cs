@@ -597,7 +597,7 @@ public sealed class BimDocument
                      ColumnType column => !columnTypes.Contains(column.Name),
                      FasciaType or GutterType or SoffitType or EaveType => !roofEdgeTypes.Contains(type.Name),
                      RoofType => !roofTypes.Contains(type.Name),
-                     CeilingType { Name: "Ceiling - Plasterboard under 270mm Mineral Wool" or "Ceiling - Soffit Board, uPVC 10mm" or "Ceiling - Acoustic Mineral Fibre Tile 15mm" or "Ceiling - Two Layers Plasterboard under 200mm Mineral Wool" } => !_types.Values.Any(own => string.Equals(own.Name, type.Name, StringComparison.OrdinalIgnoreCase)),
+                     CeilingType { Name: "Ceiling - Plasterboard under 270mm Mineral Wool" or "Ceiling - Soffit Board, uPVC 10mm" or "Ceiling - Acoustic Mineral Fibre Tile 15mm" or "Ceiling - Acoustic Tile Class A 20mm" or "Ceiling - Two Layers Plasterboard under 200mm Mineral Wool" } => !_types.Values.Any(own => string.Equals(own.Name, type.Name, StringComparison.OrdinalIgnoreCase)),
                      WallType { Log: not null } or WallType { Name: "Stud Wall - Acoustic 125mm" or "Timber Frame - Brick Clad 315mm" or "Timber Frame - Siding 183mm" or "Party Wall - Cavity Blockwork 300mm" or "Party Wall - Dense Cavity Blockwork 300mm" or "Separating Wall - Dense Blockwork 215mm"
                          or "Townhouse Area Separation Wall - 2 hr Gypsum Liner Panels" or "Unit Separation Wall - 2x4 Studs, 5/8 in Type X Each Side, 1 hr"
                          or "Wood Frame 2x6 - Board and Batten" or "Wood Frame 2x6 - Cedar Shingles" or "Wood Frame 2x6 - Stucco"
@@ -3333,7 +3333,13 @@ public sealed class BimDocument
             Density = 300, ThermalConductivity = 0.052, SurfaceColour = ColourRgb.FromHex("F0EEE8"), CutColour = ColourRgb.FromHex("E0DED8"), CostPerCubicMetre = 900m,
             SoundAbsorption = "Class C"
         };
-        foreach (var material in new[] { denseBlock, screed, resilientWool, ceilingTile }) document.AddMaterial(material);
+        // A Class A tile for a school's classrooms, whose reverberation Building Bulletin 93 holds to 0.6 or 0.8 s (round 195).
+        var classATile = new Material("Acoustic Ceiling Tile, Class A")
+        {
+            Density = 110, ThermalConductivity = 0.040, SurfaceColour = ColourRgb.FromHex("F4F3EF"), CutColour = ColourRgb.FromHex("E4E3DF"), CostPerCubicMetre = 1400m,
+            SoundAbsorption = "Class A"
+        };
+        foreach (var material in new[] { denseBlock, screed, resilientWool, ceilingTile, classATile }) document.AddMaterial(material);
         var densePartyWall = new WallType("Party Wall - Dense Cavity Blockwork 300mm", new CompoundStructure(
             new MaterialLayer(LayerFunction.Finish2, plaster.Id, 13),
             new MaterialLayer(LayerFunction.Structure, denseBlock.Id, 100),
@@ -3353,6 +3359,13 @@ public sealed class BimDocument
         {
             TypeMark = "F3", AssemblyCode = "B1010", Function = SlabFunction.Structural, FireRating = "60 min", Separating = true, Cost = 168m,
             CoarseScaleFillColour = ColourRgb.FromHex("8E8E8E")
+        };
+        var classACeiling = new CeilingType("Ceiling - Acoustic Tile Class A 20mm", new CompoundStructure(
+            new MaterialLayer(LayerFunction.Finish2, classATile.Id, 20)))
+        { FireRating = FireRatings.NotRated,
+            TypeMark = "C6", AssemblyCode = "C3030", Function = SlabFunction.Architectural, Cost = 52m,
+            Description = "Class A absorber by BS EN ISO 11654, αw 0.90 at least, on a suspended grid - a classroom's ceiling, its reverberation kept to Building Bulletin 93's Table 6",
+            CoarseScaleFillColour = ColourRgb.FromHex("F4F3EF")
         };
         var acousticCeiling = new CeilingType("Ceiling - Acoustic Mineral Fibre Tile 15mm", new CompoundStructure(
             new MaterialLayer(LayerFunction.Finish2, ceilingTile.Id, 15)))
@@ -3678,7 +3691,7 @@ public sealed class BimDocument
                      tiltAndTurn, doubleHung, louvred, bay, rooflight, threeLight, fanlights, fixedFanlight, twinDoubleHung, usDoubleHung, usCasement, usEgressCasement,
                      screedFloor, timberFloor, plasterboardCeiling, flatRoof, pitchedRoof,
                      logRound, logD, logSquare, acousticPartition, timberFrame, sidedFrame, warmRoof, loftCeiling, plainTileRoof, interlockingRoof, slopedGlazing,
-                     thickenedEdge, edgeBeam, kerb, partyWall, soffitCeiling, densePartyWall, separatingFloor, acousticCeiling, solidSeparating, doubleBoardCeiling, shaftWall,
+                     thickenedEdge, edgeBeam, kerb, partyWall, soffitCeiling, densePartyWall, separatingFloor, acousticCeiling, classACeiling, solidSeparating, doubleBoardCeiling, shaftWall,
                      areaSeparationWall, unitSeparationWall, unitSeparationFloor, shingleRoof, metalRoof, frtShingleRoof, battenWall, shingleWall, stuccoWall,
                      halfTimberedWall, barrelRoof, thatchRoof, shutteredDoubleHung, demisingWall, stoneWall, linedStoneWall, blockPartition, flatsExterior
                  })

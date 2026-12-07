@@ -33,9 +33,10 @@ public enum SchoolPhase
 /// 4 year olds, as the Early Years Foundation Stage's statutory framework asks.
 ///
 /// Staff are not pupils: the Workplace Regulations' toilets are counted in the rooms named for staff, and a classroom's desks are the pupils'.
-/// Not done: BB 103's zones for groups other than 30 (its formulae not read); fire safety by Building Bulletin 100 (Approved Document B 0.14),
-/// acoustics by BB 93 (regulation 7, Part E's E4) and ventilation by BB 101 - Approved Document B Volume 2 and the rest are asked as of any
-/// building of purpose group 5; hot water at 43 °C at most at a primary school's washbasins (good practice); outdoor space (regulation 10).
+/// Acoustics by BB 93 (regulation 7, Part E's E4) are SchoolAcoustics' (round 195).
+/// Not done: BB 103's zones for groups other than 30 (its formulae not read); fire safety by Building Bulletin 100 (Approved Document B 0.14)
+/// and ventilation by BB 101 - Approved Document B Volume 2 and the rest are asked as of any building of purpose group 5; hot water at 43 °C at
+/// most at a primary school's washbasins (good practice); outdoor space (regulation 10).
 /// </summary>
 public static class Schools
 {

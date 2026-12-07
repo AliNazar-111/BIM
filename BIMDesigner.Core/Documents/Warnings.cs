@@ -323,6 +323,9 @@ public static class Warnings
         // A school's premises: its pupils' toilets, changing rooms and showers, medical room and classrooms (School Premises Regulations 2012, BB 103, round 194).
         foreach (var problem in Schools.Problems(document))
             yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // A school's acoustics: reverberation, the walls between rooms and onto corridors, their doors (Building Bulletin 93, E4, round 195).
+        foreach (var problem in SchoolAcoustics.Problems(document))
+            yield return For(problem.Element, Named(problem.Element, problem.Said));
         // A block's flats entered on storeys no lift stops at (Approved Document M 2.6, 3.7, round 163).
         foreach (var problem in Entrances.Problems(document))
             yield return For(problem.Element, Named(problem.Element, problem.Said));

@@ -1071,6 +1071,20 @@ public static class SoundInsulation
             return (block.Outlines, block.Common.Where(room => FireSeparation.Circulation(room) && !stacked.Contains(room) && !block.Stairs.Contains(room)).ToList(), block.Stacks, "a block of flats");
         }
 
+        // A school's corridors, entrance halls and stairwells: Building Bulletin 93 (1.7) asks their absorption by Method A or B (round 195).
+        if (Schools.Is(document))
+        {
+            var rooms = document.All<Room>().Select(room => (Room: room, Boundary: room.GetBoundary(document)))
+                .Where(entry => entry.Boundary.IsEnclosed && entry.Boundary.Polygon.Count >= 3)
+                .ToDictionary(entry => entry.Room, entry => (IReadOnlyList<Point2D>)entry.Boundary.Polygon);
+            var climbs = Escape.Flights(document, rooms).Where(flight => flight.Foot is not null && flight.Head is not null).ToList();
+            var stairsOf = climbs.Count == 0 ? new List<List<Room>>() : Escape.Stacks(climbs);
+            var stairRooms = stairsOf.SelectMany(stack => stack).ToHashSet();
+            var halls = rooms.Keys.Where(room => !stairRooms.Contains(room) && SchoolAcoustics.KindOf(document, room) is { Circulation: true } kind && kind.Name != "coats and locker area")
+                .OrderBy(room => room.Number, StringComparer.Ordinal).ToList();
+            return (rooms, halls, stairsOf, "a school");
+        }
+
         var suites = Lodging.Suites(document);
         if (suites.Count == 0) return null;
         var plan = Toilets.Plan(document);
@@ -1109,7 +1123,7 @@ public static class SoundInsulation
             if (atC >= area - 0.05) continue;
             var corridor = Corridor(outlines[room]);
             yield return new EscapeProblem(room,
-                $"it is {(corridor ? "a common corridor" : "an entrance hall")} of {what}, {area:0.0} m² of floor with {atC:0.0} m² of a Class C absorber or better over it - Approved Document E (E3, {(corridor ? "7.2" : "7.3")}, 7.10) asks an area as large as its floor covered with one, a ceiling of acoustic tiles or the like: draw a ceiling of a type whose lowest layer's material has its class in the Materials window. Method B (7.13 to 7.21), worked by hand, may ask less.");
+                $"it is {(corridor ? what == "a school" ? "a corridor" : "a common corridor" : "an entrance hall")} of {what}, {area:0.0} m² of floor with {atC:0.0} m² of a Class C absorber or better over it - {(what == "a school" ? "Building Bulletin 93 (1.7) asks its absorption by Approved Document E's Method A or B, and Method A (" : "Approved Document E (E3, ")}{(corridor ? "7.2" : "7.3")}, 7.10) asks an area as large as its floor covered with one, a ceiling of acoustic tiles or the like: draw a ceiling of a type whose lowest layer's material has its class in the Materials window. Method B (7.13 to 7.21), worked by hand, may ask less.");
         }
 
         foreach (var stack in stacks.Where(stack => stack.Count > 0))
@@ -1119,7 +1133,7 @@ public static class SoundInsulation
             var (atC, atD) = ordered.Aggregate((C: 0.0, D: 0.0), (sum, room) => Absorbing(document, room, outlines[room]) is var (c, d) ? (sum.C + c, sum.D + d) : sum);
             if (atD >= asked - 0.05 || atC >= asked / 2 - 0.05) continue;
             yield return new EscapeProblem(ordered[^1],
-                $"it is the head of a common stair of {what}, its treads, landings above the ground and top ceiling taken as {asked:0.0} m² - its floor on each storey but the lowest and its ceiling at the top - with {atD:0.0} m² of a Class D absorber or better and {atC:0.0} m² of Class C - Approved Document E (E3, 7.11) asks that area covered with Class D, or half of it with Class C or better, shared between its storeys: under its landings and on its top ceiling.");
+                $"it is the head of a {(what == "a school" ? "stairwell" : "common stair")} of {what}, its treads, landings above the ground and top ceiling taken as {asked:0.0} m² - its floor on each storey but the lowest and its ceiling at the top - with {atD:0.0} m² of a Class D absorber or better and {atC:0.0} m² of Class C - {(what == "a school" ? "Building Bulletin 93 (1.7) asks it absorbed by Approved Document E's Method A (7.11), which asks" : "Approved Document E (E3, 7.11) asks")} that area covered with Class D, or half of it with Class C or better, shared between its storeys: under its landings and on its top ceiling.");
         }
     }
 }
