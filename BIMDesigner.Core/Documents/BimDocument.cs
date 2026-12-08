@@ -2394,6 +2394,13 @@ public sealed class BimDocument
                 { TypeMark = "P4", Colour = white, Cost = 340m, Capacity = 180 },
             new ComponentType("Bath - 1800 x 800", BuiltInCategory.PlumbingFixtures, ComponentForm.Bath, 1800, 800, 560)
                 { TypeMark = "P13", Colour = white, Cost = 480m, Capacity = 230 },
+            // Healthcare's assisted bathroom (round 208): a variable-height bath, 800 by 2400 with the space behind for its fittings, set in the
+            // middle of the room for a hoist on one side and staff on the other (Health Building Note 00-02 2.18 to 2.20, Figure 9).
+            new ComponentType("Bath - Assisted, Variable Height 2400 x 800", BuiltInCategory.PlumbingFixtures, ComponentForm.Bath, 2400, 800, 700)
+            {
+                TypeMark = "P25", Colour = white, Cost = 9800m, Capacity = 250,
+                Description = "A height-adjustable bath for an assisted bathroom, reached from both sides, a hoist transferring to it: Health Building Note 00-02 2.18 to 2.26"
+            },
 
             // The US's: a 60 x 30 in alcove tub, and a 36 in square shower at the federal 2.5 gpm.
             new ComponentType("Bathtub - 60 x 30 in", BuiltInCategory.PlumbingFixtures, ComponentForm.Bath, 1524, 762, 508)
@@ -2923,6 +2930,14 @@ public sealed class BimDocument
                 TypeMark = "EG1", Colour = new ColourRgb(0xF4, 0xF5, 0xF6), Cost = 120m, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2700,
                 PressureLoss = 20, RatedAirflow = 80,
                 Description = "A square ceiling extract grille, 80 l/s: a sluice's, a toilet's or an isolation room's extract (Health Technical Memorandum 03-01 Appendix 2)"
+            },
+
+            // A nursery's (round 207): a changing unit for children in nappies, with steps up so they can climb rather than be lifted (the early
+            // years foundation stage's statutory framework 3.88).
+            new ComponentType("Nappy Changing Unit - 1200 x 700, with Steps", BuiltInCategory.Furniture, ComponentForm.Box, 1200, 700, 900)
+            {
+                TypeMark = "EY1", Colour = new ColourRgb(0xE8, 0xE2, 0xD4), Cost = 1100m,
+                Description = "A nappy changing unit with a wipe-clean mat, storage under and pull-out steps, for children in nappies: the early years foundation stage's statutory framework 3.88"
             },
 
             // Healthcare premises' clinical rooms (round 206): the standard three-section couch of Health Building Note 00-03's consulting,

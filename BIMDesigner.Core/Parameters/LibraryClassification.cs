@@ -144,6 +144,13 @@ public static class LibraryClassification
         ["Pr_40_50_21"] = "Desks and tables",
         ["Pr_40_50_21_14"] = "Coffee tables",
         ["Pr_40_50_21_32"] = "Food preparation tables",
+        ["Pr_40_50_31_71"] = "Restaurant booths",
+        ["Pr_40_50_51"] = "Medical chairs and couches",
+        ["Pr_40_50_51_28"] = "Examination and treatment couches",
+        ["Pr_40_30_25_42"] = "Interactive whiteboards",
+        ["Pr_40_70_22_05"] = "Automated teller machines",
+        ["Pr_70_75_15_14"] = "Combined photocopier-printer-scanners",
+        ["Pr_80_77_27_42"] = "IT and telecommunications equipment racks",
         ["Pr_40_70_84"] = "Sports equipment",
         ["Pr_40_70_84_27"] = "Exercise bikes",
         ["Pr_40_70_84_91"] = "Treadmills",
@@ -162,6 +169,7 @@ public static class LibraryClassification
         ["Pr_40_20_93_82"] = "Wall-hung urinals",
         ["Pr_40_20_93_94"] = "WC pans",
         ["Pr_40_20_93_97"] = "WC suites",
+        ["Pr_40_20_76_06"] = "Baby changing units",
         ["Pr_40_20_96"] = "Washbasins, sinks and troughs",
         ["Pr_40_20_96_45"] = "Kitchen sinks",
         ["Pr_65_54_24_02"] = "Air admittance valves",
@@ -443,6 +451,12 @@ public static class LibraryClassification
         ComponentForm.FireMainOutlet => "Pr_65_54_30_24",
         ComponentForm.Sprinkler => "Pr_70_55_97_84",
         ComponentForm.SprinklerValve => "Pr_65_54_30_85",
+        ComponentForm.Booth => "Pr_40_50_31_71",
+        ComponentForm.CashMachine => "Pr_40_70_22_05",
+        ComponentForm.Copier => "Pr_70_75_15_14",
+        ComponentForm.ServerRack => "Pr_80_77_27_42",
+        ComponentForm.Box => Is(name, "Nappy|Baby Chang") ? "Pr_40_20_76_06" : Is(name, "Examination Couch") ? "Pr_40_50_51_28"
+            : Is(name, "Couch") ? "Pr_40_50_51" : Is(name, "Interactive Whiteboard") ? "Pr_40_30_25_42" : null,
         _ => null
     };
 }

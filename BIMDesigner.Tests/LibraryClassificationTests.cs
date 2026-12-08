@@ -43,6 +43,12 @@ public class LibraryClassificationTests
         Assert.Equal("Pr_40_20_93_97", document.TypesOf<ComponentType>().First(type => type.Form == ComponentForm.Toilet).ClassificationCode);
         Assert.Equal("Pr_75_80_30_80", document.TypesOf<ComponentType>().First(type => type.Form == ComponentForm.SmokeAlarm).ClassificationCode);
 
+        // Plain boxes by their names: a nappy changing unit, an examination couch, a medical couch (round 207).
+        Assert.Equal("Pr_40_20_76_06", Code("Nappy Changing Unit - 1200 x 700, with Steps"));
+        Assert.Equal("Pr_40_50_51_28", Code("Examination Couch - Three-Section 1950 x 700"));
+        Assert.Equal("Pr_40_50_51", Code("Medical Couch - 1850 x 600"));
+        Assert.Equal("Pr_80_77_27_42", Code("Server Rack - 42U 600 x 1000"));
+
         // A gas combi boiler is a combination gas-fired condensing boiler - not an oil-fired one for the "oil" in "boiler".
         Assert.Equal("Pr_60_60_08_15", Code("Boiler - Gas Combi"));
         Assert.All(document.TypesOf<ComponentType>().Where(type => type.Form == ComponentForm.Boiler && !type.Name.Contains("Oil")),

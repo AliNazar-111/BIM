@@ -210,7 +210,7 @@ public static class Schools
                 found.Add((room, m2 < 50 - 0.05
                     ? $"{m2:0.0} m² for a class of {Class} - Building Bulletin 103 recommends 55 to 62 m² (zone C), 50 to 55 only as a semi-open classbase onto a shared teaching area (zone B): smaller is restrictive, not recommended for a new building"
                     : $"{m2:0.0} m² for a class of {Class} - Building Bulletin 103 recommends 55 to 62 m² for a classroom (zone C); 50 to 55 is a semi-open classbase's (zone B), restrictive unless it opens onto a shared teaching area"));
-            if (Playroom(room))
+            if (Playroom(room) && EarlyYears.AgeOf(room) is not (EarlyAge.UnderTwo or EarlyAge.Two))
             {
                 var places = room.OccupantCount > 0 ? room.OccupantCount : NurseryPlaces;
                 if (m2 < NurseryPlace * places - 0.05)

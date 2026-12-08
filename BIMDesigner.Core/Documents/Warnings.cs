@@ -344,6 +344,12 @@ public static class Warnings
         // Healthcare premises' generic clinical and support spaces: consulting, examination, waiting, recovery, meeting rooms (Health Building Note 00-03, round 206).
         foreach (var problem in ClinicalSpaces.Problems(document))
             yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // A nursery's premises: floor space by age, a baby room, sleeping children seen, adults' toilets, nappy changing (the EYFS framework, round 207).
+        foreach (var problem in EarlyYears.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // Healthcare's sanitary spaces: wheelchair and assisted WCs, assisted baths, nappy changing, level showers, staff changing (HBN 00-02, round 208).
+        foreach (var problem in SanitarySpaces.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
         // A block's flats entered on storeys no lift stops at (Approved Document M 2.6, 3.7, round 163).
         foreach (var problem in Entrances.Problems(document))
             yield return For(problem.Element, Named(problem.Element, problem.Said));

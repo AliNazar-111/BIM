@@ -167,7 +167,11 @@ public static class ProjectTemplates
         // A hospital's critical care unit (round 205).
         "Isolation Door - Unequal Pair 1500 x 2100, FD30S Sealed",
         // Healthcare premises' clinical rooms (round 206).
-        "Examination Couch - Three-Section 1950 x 700"
+        "Examination Couch - Three-Section 1950 x 700",
+        // A nursery's (round 207).
+        "Nappy Changing Unit - 1200 x 700, with Steps",
+        // Healthcare's assisted bathroom (round 208).
+        "Bath - Assisted, Variable Height 2400 x 800"
     };
 
     /// <summary>
