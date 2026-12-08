@@ -133,6 +133,9 @@ public static class SoundInsulation
             return new Piece(layer, material, part, part == Part.Masonry ? UnitOf(material) : Unit.None, MassOf(layer, material));
         }).ToList();
 
+    /// <summary>Whether a build-up is masonry or concrete - a layer of it dense enough - rather than lightweight board on a frame (Health Technical Memorandum 08-01 2.59, 2.60).</summary>
+    internal static bool Masonry(BimDocument document, CompoundStructure structure) => Pieces(document, structure).Any(piece => piece.Part == Part.Masonry);
+
     /// <summary>A build-up's mass per unit area by Annex A, its finishes with it (A2.4), kg/m².</summary>
     public static double Mass(BimDocument document, CompoundStructure structure) => Pieces(document, structure).Sum(piece => piece.Mass);
 

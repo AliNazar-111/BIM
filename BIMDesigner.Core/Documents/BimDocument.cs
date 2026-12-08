@@ -603,7 +603,7 @@ public sealed class BimDocument
                          or "Wood Frame 2x6 - Board and Batten" or "Wood Frame 2x6 - Cedar Shingles" or "Wood Frame 2x6 - Stucco"
                          or "Half-Timbered - Render on Block 330mm" or "Demising Wall - Staggered Studs, 5/8 in Type X Each Side, 1 hr, STC 51"
                          or "Stone Wall - Rubble 500mm" or "Stone Wall - Rubble 500mm, Insulated Lining" or "Block Wall - Dense 100mm"
-                         or "Cavity Wall - Brick on Medium Dense Block 315mm" } => !wallTypeNames.Contains(type.Name),
+                         or "Cavity Wall - Brick on Medium Dense Block 315mm" or "Stud Wall - Two Layers Each Side 130mm, Rw 56" } => !wallTypeNames.Contains(type.Name),
                      StairType { Name: "Stair - Wood, 7 3/4 in Rise, 10 in Tread" or "Stair - Concrete Pan, 7 in Rise, 11 in Tread" } => !_types.Values.Any(own => string.Equals(own.Name, type.Name, StringComparison.OrdinalIgnoreCase)),
                      FloorType { Name: "Floor - Separating Slab, Floating 278mm" or "Floor - 2x10 Joists, 5/8 in Type X Ceiling, 1 hr" } => !_types.Values.Any(own => string.Equals(own.Name, type.Name, StringComparison.OrdinalIgnoreCase)),
                      RoofWindowType => !roofWindowTypes.Contains(type.Name),
@@ -1156,8 +1156,18 @@ public sealed class BimDocument
         {
             TypeMark = "D25", AssemblyCode = "C1020", Operation = DoorOperation.Swing, LeafCount = 2, LeafDesign = DoorLeafDesign.HalfGlazed,
             PanelMaterial = "Timber, Painted", FrameMaterial = "Hardwood", FireRating = "30 min (FD30S)", SelfClosing = true,
-            HardwareSet = "Swing-free closers on the fire alarm, intumescent strips and smoke seals, fire-resisting glass, kick plates", Cost = 1450m,
+            HardwareSet = "Swing-free closers on the fire alarm, intumescent strips and smoke seals, acoustic seals round the leaves and a drop seal, fire-resisting glass, kick plates",
+            AcousticRating = 32, Cost = 1450m,
             Description = "A pair of fire doors into a ward or bedroom, 1620 clear with both leaves open for a bed turning in off a corridor: Health Building Note 00-04 8.19, 8.26, 8.56"
+        };
+        // Into a consulting, examination or treatment room, an office or a bedroom off a corridor (Health Technical Memorandum 08-01, round 202): a
+        // solid-core leaf, 21 kg/m² at least, sealed all round, a drop seal at its threshold - Rw 35 (2.73, 2.75); no vision panel, for privacy.
+        var acousticDoor = new DoorType("Acoustic Door - 1000 x 2100, FD30S Rw 35 Seals", 1000, 2100)
+        {
+            TypeMark = "D26", AssemblyCode = "C1020", Operation = DoorOperation.Swing, LeafDesign = DoorLeafDesign.Flush,
+            PanelMaterial = "Timber, Solid Core", FrameMaterial = "Hardwood", FireRating = "30 min (FD30S)", SelfClosing = true, AcousticRating = 35,
+            HardwareSet = "Overhead closer, intumescent strips and smoke seals, acoustic perimeter seals, a drop seal at the threshold", Cost = 860m,
+            Description = "A solid-core doorset sealed all round, into a consulting room, an office or a bedroom off a corridor: Health Technical Memorandum 08-01 2.73, 2.75"
         };
 
         var garageDoor = new DoorType("Garage Door - Sectional 2400 x 2100", 2400, 2100)
@@ -3443,6 +3453,19 @@ public sealed class BimDocument
             HeatTransferCoefficient = 0.24, Cost = 170m, Cavity = CavityClosing.Closers, CoarseScaleFillColour = ColourRgb.FromHex("A8846E"), WrapAtEnds = WallWrapping.Exterior,
             Description = "An outside cavity wall of brick and 1400 kg/m³ block for a block of flats: its inner leaf 140 kg/m², as Approved Document E asks where separating walls and floors meet it (2.39, 3.70)"
         };
+        // Healthcare premises' partition (Health Technical Memorandum 08-01, round 202): two layers of 15 plasterboard each side of 70 studs
+        // filled with mineral wool - Rw 56, what 2.61 asks between two consulting rooms of 34 m³ sharing 11 m² of it (9.4).
+        var healthPartition = new WallType("Stud Wall - Two Layers Each Side 130mm, Rw 56", new CompoundStructure(
+            new MaterialLayer(LayerFunction.Finish2, plasterboard.Id, 15),
+            new MaterialLayer(LayerFunction.Finish2, plasterboard.Id, 15),
+            new MaterialLayer(LayerFunction.Structure, mineralWool.Id, 70),
+            new MaterialLayer(LayerFunction.Finish2, plasterboard.Id, 15),
+            new MaterialLayer(LayerFunction.Finish2, plasterboard.Id, 15)))
+        {
+            Function = WallFunction.Interior, TypeMark = "P4", AssemblyCode = "C1010", FireRating = "60 min", AcousticRating = 56, Cost = 96m,
+            Description = "A lightweight partition between confidential rooms - consulting, examination, treatment rooms, bedrooms: Health Technical Memorandum 08-01 2.61, 9.4",
+            CoarseScaleFillColour = ColourRgb.FromHex("C9C1A8"), WrapAtEnds = WallWrapping.Exterior
+        };
         // A firefighting shaft's enclosure (Approved Document B Volume 2 Diagram 17.1, round 116): reinforced concrete 200 plastered, REI 120.
         var shaftWall = new WallType("Firefighting Shaft - Reinforced Concrete 200mm", new CompoundStructure(
             new MaterialLayer(LayerFunction.Finish2, plaster.Id, 13),
@@ -3718,14 +3741,14 @@ public sealed class BimDocument
                      mullions[0], mullions[1], mullions[2], mullions[3], mullions[4], mullions[5], mullions[6], mullions[7], mullions[8],
                      mullions[9], mullions[10], stickSystem,
                      singleDoor, doubleDoor, twinSlider, singleSlider, frenchDoor, glazedDoor, bifold, entrance,
-                     curtainSingle, curtainDouble, curtainSlider, frontDoor, fireDoor, wideDoor, liftDoor, panicDoor, autoEntrance, visionDoor, fd60, hbnLiftDoor, bedLiftDoor, bedDoor, garageDoor, usExterior, usInterior30, usInterior32, usGarageEntry,
+                     curtainSingle, curtainDouble, curtainSlider, frontDoor, fireDoor, wideDoor, liftDoor, panicDoor, autoEntrance, visionDoor, fd60, hbnLiftDoor, bedLiftDoor, bedDoor, acousticDoor, garageDoor, usExterior, usInterior30, usInterior32, usGarageEntry,
                      casement, picture, casementDouble, georgian, awning, hopper, slidingWindow,
                      tiltAndTurn, doubleHung, louvred, bay, rooflight, threeLight, fanlights, fixedFanlight, twinDoubleHung, usDoubleHung, usCasement, usEgressCasement,
                      screedFloor, timberFloor, plasterboardCeiling, flatRoof, pitchedRoof,
                      logRound, logD, logSquare, acousticPartition, timberFrame, sidedFrame, warmRoof, loftCeiling, plainTileRoof, interlockingRoof, slopedGlazing,
                      thickenedEdge, edgeBeam, kerb, partyWall, soffitCeiling, densePartyWall, separatingFloor, acousticCeiling, classACeiling, solidSeparating, doubleBoardCeiling, shaftWall,
                      areaSeparationWall, unitSeparationWall, unitSeparationFloor, shingleRoof, metalRoof, frtShingleRoof, battenWall, shingleWall, stuccoWall,
-                     halfTimberedWall, barrelRoof, thatchRoof, shutteredDoubleHung, demisingWall, stoneWall, linedStoneWall, blockPartition, flatsExterior
+                     halfTimberedWall, barrelRoof, thatchRoof, shutteredDoubleHung, demisingWall, stoneWall, linedStoneWall, blockPartition, flatsExterior, healthPartition
                  })
         {
             document.AddType(type);

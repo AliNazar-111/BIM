@@ -168,21 +168,35 @@ public static class SchoolAcoustics
         var walls = boundary.Perimeter / 1000 * height;
 
         // The ceiling: its finish's class where it names one, else the ceilings drawn over it, point by point, each by its lowest layer's class.
-        var ceiling = AlphaOf(document, room.CeilingFinish) is { } finish ? finish * area : CeilingAbsorption(document, room, boundary.Polygon, area);
+        var ceiling = AlphaOf(document, room.CeilingFinish) is { } finish ? finish * area : CeilingAbsorption(document, room, boundary.Polygon, area, Hard);
         var floor = (AlphaOf(document, room.FloorFinish) ?? Hard) * area;
         var sides = (AlphaOf(document, room.WallFinish) ?? Hard) * walls;
         var total = ceiling + floor + sides;
         return (0.161 * volume / Math.Max(total, 1e-9), volume, ceiling, floor, sides);
     }
 
-    /// <summary>A room's ceiling's absorption, m²: its plan sampled on a grid, each point under the best absorber drawn over it - at hard where there is none.</summary>
-    private static double CeilingAbsorption(BimDocument document, Room room, IReadOnlyList<Point2D> outline, double area)
+    /// <summary>
+    /// What a room's absorbers give, m²: the surfaces of it given a class - its ceiling, its floor and its walls - by their class's least αw,
+    /// nothing for the plaster, concrete, glass and vinyl no class is given to (Health Technical Memorandum 08-01 2.110, round 202); none where
+    /// the room is not enclosed or not measured.
+    /// </summary>
+    internal static (double Absorbers, double Floor)? Absorbers(BimDocument document, Room room)
+    {
+        if (room.GetBoundary(document) is not { IsEnclosed: true } boundary || boundary.Polygon.Count < 3 || RoomHeadroom.Measure(document, room) is not { Volume: > 0 } space) return null;
+        var area = boundary.Area / 1e6;
+        var walls = boundary.Perimeter / 1000 * (space.Volume / 1e9 / Math.Max(area, 1e-9));
+        var ceiling = AlphaOf(document, room.CeilingFinish) is { } finish ? finish * area : CeilingAbsorption(document, room, boundary.Polygon, area, 0);
+        return (ceiling + (AlphaOf(document, room.FloorFinish) ?? 0) * area + (AlphaOf(document, room.WallFinish) ?? 0) * walls, area);
+    }
+
+    /// <summary>A room's ceiling's absorption, m²: its plan sampled on a grid, each point under the best absorber drawn over it - at <paramref name="none"/> where there is none.</summary>
+    private static double CeilingAbsorption(BimDocument document, Room room, IReadOnlyList<Point2D> outline, double area, double none)
     {
         var ceilings = document.All<Ceiling>().Where(ceiling => ceiling.LevelId == room.LevelId && ceiling.Boundary.Count >= 3)
             .Select(ceiling => (Ceiling: ceiling, Alpha: document.FindType<CeilingType>(ceiling.TypeId) is { } kind && kind.Structure.Layers.LastOrDefault(layer => layer.Thickness > 0) is { } lowest
-                && document.FindMaterial(lowest.MaterialId) is { } material && SoundAbsorption.Of(material) is { } value ? Alpha(value) : Hard))
+                && document.FindMaterial(lowest.MaterialId) is { } material && SoundAbsorption.Of(material) is { } value ? Alpha(value) : none))
             .ToList();
-        if (ceilings.Count == 0) return Hard * area;
+        if (ceilings.Count == 0) return none * area;
         var (minX, maxX, minY, maxY) = (outline.Min(p => p.X), outline.Max(p => p.X), outline.Min(p => p.Y), outline.Max(p => p.Y));
         var step = Math.Clamp(Math.Sqrt(area * 1e6) / 60, 50, 250);
         var (inside, sum) = (0, 0.0);
@@ -192,10 +206,10 @@ public static class SchoolAcoustics
             var point = new Point2D(x, y);
             if (!Polygon2D.Contains(outline, point)) continue;
             inside++;
-            sum += ceilings.Where(entry => entry.Ceiling.Contains(point)).Select(entry => entry.Alpha).DefaultIfEmpty(Hard).Max();
+            sum += ceilings.Where(entry => entry.Ceiling.Contains(point)).Select(entry => entry.Alpha).DefaultIfEmpty(none).Max();
         }
 
-        return inside == 0 ? Hard * area : area * sum / inside;
+        return inside == 0 ? none * area : area * sum / inside;
     }
 
     /// <summary>Each pair of rooms either side of a wall, and how much of its length they share, mm - a corridor's wall past two classrooms twice.</summary>
@@ -205,7 +219,7 @@ public static class SchoolAcoustics
     /// Each room over another on the storey under it: the area of the one over the other, m², and the floor between - the floor of the upper
     /// room's storey drawn over the middle of where they overlap.
     /// </summary>
-    private static IEnumerable<(Room Upper, Room Lower, double Area, Floor Floor)> Stacked(BimDocument document, IReadOnlyList<Room> rooms)
+    internal static IEnumerable<(Room Upper, Room Lower, double Area, Floor Floor)> Stacked(BimDocument document, IReadOnlyList<Room> rooms)
     {
         var levels = rooms.Select(room => document.FindLevel(room.LevelId)).OfType<Datums.Level>().Distinct().OrderBy(level => level.Elevation).ToList();
         for (var i = 1; i < levels.Count; i++)
@@ -263,7 +277,7 @@ public static class SchoolAcoustics
     }
 
     /// <summary>The rooms either side of a door or a window where it is in its wall.</summary>
-    private static (Room? One, Room? Other) Sides(BimDocument document, Opening opening)
+    internal static (Room? One, Room? Other) Sides(BimDocument document, Opening opening)
     {
         if (document.Find<Wall>(opening.HostWallId) is not { } wall || document.GetWallType(wall) is not { } type) return (null, null);
         var reach = type.Structure.TotalWidth / 2 + 150;

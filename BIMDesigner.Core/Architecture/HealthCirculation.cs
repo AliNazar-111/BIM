@@ -73,7 +73,7 @@ public static class HealthCirculation
     public static bool BedLift(Lifts.Placed lift) => !lift.Platform && lift.Type.Width >= TrolleyWidth - 0.5 && lift.Type.Depth >= TrolleyDepth - 0.5;
 
     /// <summary>A children's healthcare building, which asks a second, lower handrail (7.11).</summary>
-    private static bool Children(BimDocument document) =>
+    internal static bool Children(BimDocument document) =>
         Toilets.WordsOf(document.ProjectInformation.BuildingType ?? string.Empty).Overlaps(new[] { "children", "children's", "childrens", "child", "paediatric", "pediatric", "paediatrics" });
 
     /// <summary>A corridor's doors that beds go through: into a room beds go into, or a bed lift's landing door - each with what it leads to; none, no beds.</summary>

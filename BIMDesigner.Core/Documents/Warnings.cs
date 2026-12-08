@@ -329,6 +329,9 @@ public static class Warnings
         // A school's ventilation: summertime openings, mechanical outdoor air, practical spaces' extract (Building Bulletin 101, round 196).
         foreach (var problem in SchoolVentilation.Problems(document))
             yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // Healthcare premises' acoustics: sound between rooms, through floors, doors, absorption (Health Technical Memorandum 08-01, round 202).
+        foreach (var problem in HospitalAcoustics.Problems(document))
+            yield return For(problem.Element, Named(problem.Element, problem.Said));
         // A block's flats entered on storeys no lift stops at (Approved Document M 2.6, 3.7, round 163).
         foreach (var problem in Entrances.Problems(document))
             yield return For(problem.Element, Named(problem.Element, problem.Said));

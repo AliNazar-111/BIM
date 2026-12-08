@@ -157,7 +157,9 @@ public static class ProjectTemplates
         "Hospital Bed - 1000 x 2370", "Bed Passenger Lift - Car 1800 x 2700, HTM 08-02",
         // Healthcare premises' circulation (round 201).
         "Lift Landing Door - Sliding 1200 x 2100, HBN 00-04", "Lift Landing Door - Sliding 1500 x 2200, Bed Lift", "Bed Door - Double 1800 x 2100, FD30S Vision Panels",
-        "Stair - Concrete, Healthcare 170 Rise, 300 Going"
+        "Stair - Concrete, Healthcare 170 Rise, 300 Going",
+        // Healthcare premises' acoustics (round 202).
+        "Acoustic Door - 1000 x 2100, FD30S Rw 35 Seals", "Stud Wall - Two Layers Each Side 130mm, Rw 56"
     };
 
     /// <summary>
