@@ -159,7 +159,15 @@ public static class ProjectTemplates
         "Lift Landing Door - Sliding 1200 x 2100, HBN 00-04", "Lift Landing Door - Sliding 1500 x 2200, Bed Lift", "Bed Door - Double 1800 x 2100, FD30S Vision Panels",
         "Stair - Concrete, Healthcare 170 Rise, 300 Going",
         // Healthcare premises' acoustics (round 202).
-        "Acoustic Door - 1000 x 2100, FD30S Rw 35 Seals", "Stud Wall - Two Layers Each Side 130mm, Rw 56"
+        "Acoustic Door - 1000 x 2100, FD30S Rw 35 Seals", "Stud Wall - Two Layers Each Side 130mm, Rw 56",
+        // Healthcare premises' ventilation (round 203).
+        "Supply Diffuser - Four-Way Blow 600, 250 l/s, Theatre", "Extract Grille - Square 600, 80 l/s",
+        // A hospital's in-patient rooms (round 204).
+        "Basin - Clinical Wash-Hand 500, No Plug or Overflow",
+        // A hospital's critical care unit (round 205).
+        "Isolation Door - Unequal Pair 1500 x 2100, FD30S Sealed",
+        // Healthcare premises' clinical rooms (round 206).
+        "Examination Couch - Three-Section 1950 x 700"
     };
 
     /// <summary>

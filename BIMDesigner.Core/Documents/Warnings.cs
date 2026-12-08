@@ -332,6 +332,18 @@ public static class Warnings
         // Healthcare premises' acoustics: sound between rooms, through floors, doors, absorption (Health Technical Memorandum 08-01, round 202).
         foreach (var problem in HospitalAcoustics.Problems(document))
             yield return For(problem.Element, Named(problem.Element, problem.Said));
+        // Healthcare premises' ventilation: air changes, pressure, fresh air, a theatre's terminals (Health Technical Memorandum 03-01, round 203).
+        foreach (var problem in HospitalVentilation.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // A hospital's adult in-patient rooms: size, bed space, daylight, basins, en-suites, isolation, the ward's rooms (Health Building Note 04-01, round 204).
+        foreach (var problem in InPatientRooms.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // A hospital's critical care unit: bed spaces, isolation rooms and lobbies, the unit's rooms (Health Building Note 04-02, round 205).
+        foreach (var problem in CriticalCare.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // Healthcare premises' generic clinical and support spaces: consulting, examination, waiting, recovery, meeting rooms (Health Building Note 00-03, round 206).
+        foreach (var problem in ClinicalSpaces.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
         // A block's flats entered on storeys no lift stops at (Approved Document M 2.6, 3.7, round 163).
         foreach (var problem in Entrances.Problems(document))
             yield return For(problem.Element, Named(problem.Element, problem.Said));

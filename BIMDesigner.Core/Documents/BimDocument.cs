@@ -1170,6 +1170,17 @@ public sealed class BimDocument
             Description = "A solid-core doorset sealed all round, into a consulting room, an office or a bedroom off a corridor: Health Technical Memorandum 08-01 2.73, 2.75"
         };
 
+        // Into a critical care single-bed room (round 205): a door and a half - an unequal pair - for a bed and bulky equipment, glazed for
+        // observation and sealed tight to keep air from passing (Health Building Note 04-02 4.16, 6.5, 6.7).
+        var isolationDoor = new DoorType("Isolation Door - Unequal Pair 1500 x 2100, FD30S Sealed", 1500, 2100)
+        {
+            TypeMark = "D27", AssemblyCode = "C1020", Operation = DoorOperation.Swing, LeafCount = 2, LeafDesign = DoorLeafDesign.HalfGlazed,
+            PanelMaterial = "Timber, Painted", FrameMaterial = "Hardwood", FireRating = "30 min (FD30S)", SelfClosing = true,
+            HardwareSet = "Overhead closer on the main leaf, flush bolts on the half leaf, intumescent strips and smoke seals, perimeter and drop seals, fire-resisting glass, kick plates",
+            Cost = 1380m,
+            Description = "A door and a half - a 1000 leaf and a 500 one - into a critical care single-bed room from its lobby, wide enough for its bed and bulky equipment, sealed tight: Health Building Note 04-02 6.5, 6.7"
+        };
+
         var garageDoor = new DoorType("Garage Door - Sectional 2400 x 2100", 2400, 2100)
         { FireRating = FireRatings.NotRated,
             TypeMark = "D12", AssemblyCode = "C1020", Operation = DoorOperation.Overhead, LeafDesign = DoorLeafDesign.Flush,
@@ -2899,6 +2910,37 @@ public sealed class BimDocument
             new ComponentType("Hospital Bed - 1000 x 2370", BuiltInCategory.Furniture, ComponentForm.Bed, 1000, 2370, 1000)
                 { TypeMark = "HB1", Colour = new ColourRgb(0xE4, 0xE8, 0xEC), Cost = 2400m, Description = "A patient's profiling bed on castors, 2370 long as Health Technical Memorandum 05-02's Figure 9 has it, moved with its patient in a fire (2.6)" },
 
+            // Healthcare premises' air terminals (round 203): a four-way blow diffuser for an operating theatre's ceiling, one at the middle of each
+            // quadrant (Health Technical Memorandum 03-01 8.37, 8.38), and an extract grille rated as the office's supply diffuser is.
+            new ComponentType("Supply Diffuser - Four-Way Blow 600, 250 l/s, Theatre", BuiltInCategory.AirTerminals, ComponentForm.SupplyTerminal, 600, 600, 60)
+            {
+                TypeMark = "SD2", Colour = new ColourRgb(0xF4, 0xF5, 0xF6), Cost = 420m, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2700,
+                PressureLoss = 30, RatedAirflow = 250,
+                Description = "A four-way blow ceiling diffuser giving an operating theatre a downward displacement, turbulent airflow: Health Technical Memorandum 03-01 8.37, 8.38"
+            },
+            new ComponentType("Extract Grille - Square 600, 80 l/s", BuiltInCategory.AirTerminals, ComponentForm.ExtractTerminal, 600, 600, 60)
+            {
+                TypeMark = "EG1", Colour = new ColourRgb(0xF4, 0xF5, 0xF6), Cost = 120m, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2700,
+                PressureLoss = 20, RatedAirflow = 80,
+                Description = "A square ceiling extract grille, 80 l/s: a sluice's, a toilet's or an isolation room's extract (Health Technical Memorandum 03-01 Appendix 2)"
+            },
+
+            // Healthcare premises' clinical rooms (round 206): the standard three-section couch of Health Building Note 00-03's consulting,
+            // examination, treatment and recovery rooms (3.25, 6.8), counted as a recovery room's couches (5.8).
+            new ComponentType("Examination Couch - Three-Section 1950 x 700", BuiltInCategory.Furniture, ComponentForm.Box, 1950, 700, 650)
+            {
+                TypeMark = "HC1", Colour = new ColourRgb(0x5B, 0x8F, 0xA8), Cost = 1650m,
+                Description = "A height-adjustable three-section couch for a consulting, examination, treatment or recovery room, reached from both sides: Health Building Note 00-03 3.25, 3.47, 5.8, 6.8"
+            },
+
+            // A hospital's in-patient rooms (round 204): a clinical wash-hand basin, one in each single-bed room and two in a multi-bed room
+            // (Health Building Note 04-01 4.33, 4.34).
+            new ComponentType("Basin - Clinical Wash-Hand 500, No Plug or Overflow", BuiltInCategory.PlumbingFixtures, ComponentForm.Basin, 500, 400, 250)
+            {
+                TypeMark = "P24", Colour = new ColourRgb(0xFF, 0xFF, 0xFF), Cost = 340m, FlowRate = 6, Placement = ComponentPlacement.FaceBased, DefaultElevation = 600,
+                Description = "A clinical wash-hand basin without a plug or an overflow, for staff at the bedside: one in each single-bed room, seen as they come and go, two in a multi-bed room (Health Building Note 04-01 4.33, 4.34)"
+            },
+
             // An office's and a bank's (round 174): a workstation, a meeting table, a filing cabinet, a copier, a server rack, a supply diffuser
             // rated for an office's outdoor air, a safe, a queue barrier, and a bank's counters - at a standing height, and lowered with a knee recess.
             new ComponentType("Desk - Workstation 1600 x 800", BuiltInCategory.Furniture, ComponentForm.Desk, 1600, 800, 730)
@@ -3741,7 +3783,7 @@ public sealed class BimDocument
                      mullions[0], mullions[1], mullions[2], mullions[3], mullions[4], mullions[5], mullions[6], mullions[7], mullions[8],
                      mullions[9], mullions[10], stickSystem,
                      singleDoor, doubleDoor, twinSlider, singleSlider, frenchDoor, glazedDoor, bifold, entrance,
-                     curtainSingle, curtainDouble, curtainSlider, frontDoor, fireDoor, wideDoor, liftDoor, panicDoor, autoEntrance, visionDoor, fd60, hbnLiftDoor, bedLiftDoor, bedDoor, acousticDoor, garageDoor, usExterior, usInterior30, usInterior32, usGarageEntry,
+                     curtainSingle, curtainDouble, curtainSlider, frontDoor, fireDoor, wideDoor, liftDoor, panicDoor, autoEntrance, visionDoor, fd60, hbnLiftDoor, bedLiftDoor, bedDoor, acousticDoor, isolationDoor, garageDoor, usExterior, usInterior30, usInterior32, usGarageEntry,
                      casement, picture, casementDouble, georgian, awning, hopper, slidingWindow,
                      tiltAndTurn, doubleHung, louvred, bay, rooflight, threeLight, fanlights, fixedFanlight, twinDoubleHung, usDoubleHung, usCasement, usEgressCasement,
                      screedFloor, timberFloor, plasterboardCeiling, flatRoof, pitchedRoof,
