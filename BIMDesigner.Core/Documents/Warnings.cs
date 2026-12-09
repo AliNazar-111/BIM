@@ -350,6 +350,10 @@ public static class Warnings
         // Healthcare's sanitary spaces: wheelchair and assisted WCs, assisted baths, nappy changing, level showers, staff changing (HBN 00-02, round 208).
         foreach (var problem in SanitarySpaces.Problems(document))
             yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // Healthcare's medical gases: terminal units by Table 1, their heights, critical care's both sides, AVSUs and alarms, cylinder stores and
+        // manifold rooms (HTM 02-01 Part A, round 209).
+        foreach (var problem in MedicalGases.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
         // A block's flats entered on storeys no lift stops at (Approved Document M 2.6, 3.7, round 163).
         foreach (var problem in Entrances.Problems(document))
             yield return For(problem.Element, Named(problem.Element, problem.Said));

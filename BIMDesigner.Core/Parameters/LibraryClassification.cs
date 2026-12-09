@@ -151,6 +151,9 @@ public static class LibraryClassification
         ["Pr_40_70_22_05"] = "Automated teller machines",
         ["Pr_70_75_15_14"] = "Combined photocopier-printer-scanners",
         ["Pr_80_77_27_42"] = "IT and telecommunications equipment racks",
+        ["Pr_70_55_51_52"] = "Terminal units",
+        ["Pr_65_54_33_55"] = "Medical gas valve service units",
+        ["Pr_75_50_51_52"] = "Medical gas area alarm panels",
         ["Pr_40_70_84"] = "Sports equipment",
         ["Pr_40_70_84_27"] = "Exercise bikes",
         ["Pr_40_70_84_91"] = "Treadmills",
@@ -456,7 +459,8 @@ public static class LibraryClassification
         ComponentForm.Copier => "Pr_70_75_15_14",
         ComponentForm.ServerRack => "Pr_80_77_27_42",
         ComponentForm.Box => Is(name, "Nappy|Baby Chang") ? "Pr_40_20_76_06" : Is(name, "Examination Couch") ? "Pr_40_50_51_28"
-            : Is(name, "Couch") ? "Pr_40_50_51" : Is(name, "Interactive Whiteboard") ? "Pr_40_30_25_42" : null,
+            : Is(name, "Couch") ? "Pr_40_50_51" : Is(name, "Interactive Whiteboard") ? "Pr_40_30_25_42"
+            : Is(name, "Terminal Unit") ? "Pr_70_55_51_52" : Is(name, "Area Valve Service Unit") ? "Pr_65_54_33_55" : Is(name, "Area Alarm") ? "Pr_75_50_51_52" : null,
         _ => null
     };
 }

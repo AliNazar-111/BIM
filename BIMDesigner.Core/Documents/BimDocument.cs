@@ -2940,6 +2940,45 @@ public sealed class BimDocument
                 Description = "A nappy changing unit with a wipe-clean mat, storage under and pull-out steps, for children in nappies: the early years foundation stage's statutory framework 3.88"
             },
 
+            // Healthcare's medical gas pipeline system (round 209): terminal units to BS 5682 and BS EN ISO 9170-1, their centres 1400 up (900 to
+            // 1600, Health Technical Memorandum 02-01 Part A 3.21), an area valve service unit set 1150 to 1600 up (1 m to 1.8 m, 3.58) and its local
+            // area alarm panel (3.66).
+            new ComponentType("Medical Gas Terminal Unit - Oxygen", BuiltInCategory.MechanicalEquipment, ComponentForm.Box, 80, 60, 120)
+            {
+                TypeMark = "MG1", Colour = new ColourRgb(0xFF, 0xFF, 0xFF), Cost = 240m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1340,
+                Description = "An oxygen terminal unit, white: Health Technical Memorandum 02-01 Part A Table 1, mounted 900 to 1600 above the floor (3.21)"
+            },
+            new ComponentType("Medical Gas Terminal Unit - Medical Air 400 kPa", BuiltInCategory.MechanicalEquipment, ComponentForm.Box, 80, 60, 120)
+            {
+                TypeMark = "MG2", Colour = new ColourRgb(0x20, 0x20, 0x20), Cost = 240m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1340,
+                Description = "A medical air terminal unit at 400 kPa, black and white: Health Technical Memorandum 02-01 Part A Table 1, mounted 900 to 1600 above the floor (3.21)"
+            },
+            new ComponentType("Medical Gas Terminal Unit - Surgical Air 700 kPa", BuiltInCategory.MechanicalEquipment, ComponentForm.Box, 80, 60, 120)
+            {
+                TypeMark = "MG3", Colour = new ColourRgb(0x40, 0x40, 0x40), Cost = 240m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1340,
+                Description = "A surgical air terminal unit at 700 kPa for operating theatres' tools: Health Technical Memorandum 02-01 Part A Table 1"
+            },
+            new ComponentType("Medical Gas Terminal Unit - Vacuum", BuiltInCategory.MechanicalEquipment, ComponentForm.Box, 80, 60, 120)
+            {
+                TypeMark = "MG4", Colour = new ColourRgb(0xF2, 0xE6, 0x3C), Cost = 240m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1340,
+                Description = "A medical vacuum terminal unit, yellow: Health Technical Memorandum 02-01 Part A Table 1, mounted 900 to 1600 above the floor (3.21)"
+            },
+            new ComponentType("Medical Gas Terminal Unit - AGSS", BuiltInCategory.MechanicalEquipment, ComponentForm.Box, 80, 60, 120)
+            {
+                TypeMark = "MG5", Colour = new ColourRgb(0xB0, 0x60, 0xC0), Cost = 240m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1340,
+                Description = "An anaesthetic gas scavenging terminal unit for anaesthetic rooms and operating theatres: Health Technical Memorandum 02-01 Part A 3.15, Table 1"
+            },
+            new ComponentType("Medical Gas Area Valve Service Unit - 4 Gas", BuiltInCategory.MechanicalEquipment, ComponentForm.Box, 600, 120, 450)
+            {
+                TypeMark = "MG6", Colour = new ColourRgb(0xE8, 0xE8, 0xE4), Cost = 1800m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1150,
+                Description = "A set of area valve service units, one a gas, behind a glazed door, isolating a department's or bed group's terminal units: Health Technical Memorandum 02-01 Part A 3.58 to 3.68, Table 1"
+            },
+            new ComponentType("Medical Gas Area Alarm Panel", BuiltInCategory.MechanicalEquipment, ComponentForm.Box, 300, 60, 200)
+            {
+                TypeMark = "MG7", Colour = new ColourRgb(0xF4, 0xF4, 0xF2), Cost = 1400m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1500,
+                Description = "A local alarm panel showing each gas's pipeline pressure by the area valve service units it watches: Health Technical Memorandum 02-01 Part A 3.66, Table 23"
+            },
+
             // Healthcare premises' clinical rooms (round 206): the standard three-section couch of Health Building Note 00-03's consulting,
             // examination, treatment and recovery rooms (3.25, 6.8), counted as a recovery room's couches (5.8).
             new ComponentType("Examination Couch - Three-Section 1950 x 700", BuiltInCategory.Furniture, ComponentForm.Box, 1950, 700, 650)

@@ -171,7 +171,10 @@ public static class ProjectTemplates
         // A nursery's (round 207).
         "Nappy Changing Unit - 1200 x 700, with Steps",
         // Healthcare's assisted bathroom (round 208).
-        "Bath - Assisted, Variable Height 2400 x 800"
+        "Bath - Assisted, Variable Height 2400 x 800",
+        // Healthcare's medical gases (round 209).
+        "Medical Gas Terminal Unit - Oxygen", "Medical Gas Terminal Unit - Medical Air 400 kPa", "Medical Gas Terminal Unit - Surgical Air 700 kPa",
+        "Medical Gas Terminal Unit - Vacuum", "Medical Gas Terminal Unit - AGSS", "Medical Gas Area Valve Service Unit - 4 Gas", "Medical Gas Area Alarm Panel"
     };
 
     /// <summary>
