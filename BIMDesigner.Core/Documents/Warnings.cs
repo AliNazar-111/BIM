@@ -354,6 +354,27 @@ public static class Warnings
         // manifold rooms (HTM 02-01 Part A, round 209).
         foreach (var problem in MedicalGases.Problems(document))
             yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // Healthcare's infection control: clinical basins, no carpets or hot-air dryers in clinical areas, utilities' and cleaners' fittings,
+        // isolation in the emergency department, waste holds and equipment stores (HBN 00-09, round 210).
+        foreach (var problem in InfectionControl.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // A healthcare building's floor, wall and ceiling finishes room by room, coved skirtings, manholes and entrance matting (HBN 00-10, round 212).
+        foreach (var problem in HealthFinishes.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // A healthcare building's wash-hand basins' rims, ambulant or wheelchair, and an assisted space's (HBN 00-10 Part C, round 213).
+        foreach (var problem in SanitaryAssemblies.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // A healthcare building's windows: sealed in theatres and isolation rooms, restricted against falls, PAS 24 where drugs or cash are kept
+        // (HBN 00-10 Part D, round 213).
+        foreach (var problem in HealthWindows.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // A healthcare building's medical locations' final circuits: RCDs, two socket circuits, Medical IT, its sockets (HTM 06-01, round 214).
+        foreach (var problem in MedicalLocations.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // A healthcare building's bedhead services: sockets by the matrix, low sockets for electric beds, one phase a room, clear of gas outlets,
+        // no light over a patient's head, pull cords in patients' sanitary spaces (HTM 08-03, round 215).
+        foreach (var problem in BedheadServices.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
         // A block's flats entered on storeys no lift stops at (Approved Document M 2.6, 3.7, round 163).
         foreach (var problem in Entrances.Problems(document))
             yield return For(problem.Element, Named(problem.Element, problem.Said));

@@ -174,7 +174,9 @@ public static class ProjectTemplates
         "Bath - Assisted, Variable Height 2400 x 800",
         // Healthcare's medical gases (round 209).
         "Medical Gas Terminal Unit - Oxygen", "Medical Gas Terminal Unit - Medical Air 400 kPa", "Medical Gas Terminal Unit - Surgical Air 700 kPa",
-        "Medical Gas Terminal Unit - Vacuum", "Medical Gas Terminal Unit - AGSS", "Medical Gas Area Valve Service Unit - 4 Gas", "Medical Gas Area Alarm Panel"
+        "Medical Gas Terminal Unit - Vacuum", "Medical Gas Terminal Unit - AGSS", "Medical Gas Area Valve Service Unit - 4 Gas", "Medical Gas Area Alarm Panel",
+        // Healthcare's dirty utilities and cleaners' rooms (round 210).
+        "Slop Hopper - Hospital Pattern 500 x 550", "Macerator - Pulp Disposal 450 x 600", "Janitorial Sink - Floor Standing 600 x 500"
     };
 
     /// <summary>

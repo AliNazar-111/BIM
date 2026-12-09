@@ -67,6 +67,10 @@ public sealed partial class PlanRenderer
         dc.DrawGeometry(valve.Kind == ValveKind.Stop ? ink : paper, pen, Triangle(1));
         if (valve.Kind == ValveKind.DrainOff)
             dc.DrawLine(pen, centre, P(0, size * 1.6));
+
+        // A thermostatic mixing valve: its thermostat a disc on the valve's waist.
+        if (valve.Kind == ValveKind.ThermostaticMixing)
+            dc.DrawEllipse(ink, pen, centre, size * 0.35, size * 0.35);
     }
 
     private void DrawPipe(DrawingContext dc, Pipe pipe)

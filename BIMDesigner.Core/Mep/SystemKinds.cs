@@ -65,6 +65,28 @@ public enum ConnectorFlow
 }
 
 /// <summary>
+/// Where a circuit's supply comes from, as Health Technical Memorandum 06-01 sorts a healthcare building's final circuits (Figure 31): the
+/// primary supply alone, the essential distribution a secondary power supply - a generator - takes over within 15 s, a UPS with no break,
+/// or a Medical IT system, isolated from earth by its transformer and watched by an insulation monitor (15.14 to 15.17).
+/// </summary>
+public enum CircuitSupply
+{
+    Normal,
+    Essential,
+    Ups,
+    MedicalIt
+}
+
+/// <summary>What an RCD detects (BS EN 61008, 61009, 62423): type AC alternating current only, A pulsating direct current too, F mixed frequencies, B smooth direct current.</summary>
+public enum RcdType
+{
+    AC,
+    A,
+    F,
+    B
+}
+
+/// <summary>
 /// What a circuit from a consumer unit is for, as circuits in a home are: a ring of sockets, a
 /// radial, the lights, the cooker, the shower, the immersion heater, the boiler, the alarms.
 /// </summary>
@@ -197,6 +219,16 @@ public static class SystemKinds
         CircuitUse.ImmersionHeater => "Immersion Heater",
         _ => use.ToString()
     };
+
+    public static string Title(this CircuitSupply supply) => supply switch
+    {
+        CircuitSupply.Essential => "Essential (secondary supply)",
+        CircuitSupply.Ups => "UPS (no break)",
+        CircuitSupply.MedicalIt => "Medical IT",
+        _ => "Normal"
+    };
+
+    public static string Title(this RcdType type) => $"Type {type}";
 
     /// <summary>A circuit's use as the US has it: a range rather than a cooker, receptacles rather than a radial, a water heater.</summary>
     public static string Title(this CircuitUse use, bool us) => !us ? use.Title() : use switch

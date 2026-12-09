@@ -329,7 +329,7 @@ public sealed class WindowType : OpeningType
     public WindowType Duplicate(string name) => WithCommonOf(WithOpeningOf(new WindowType(name, Width, Height)
     {
         Operation = Operation, GlazingType = GlazingType, GlazingRows = GlazingRows, GlazingColumns = GlazingColumns,
-        SolarHeatGainCoefficient = SolarHeatGainCoefficient, LightTransmittance = LightTransmittance, TrickleVent = TrickleVent,
+        SolarHeatGainCoefficient = SolarHeatGainCoefficient, LightTransmittance = LightTransmittance, TrickleVent = TrickleVent, Restrictor = Restrictor,
         Lights = Lights, LightPattern = LightPattern, TransomHeight = TransomHeight, Fanlight = Fanlight, MullionWidth = MullionWidth,
         SmokeVent = SmokeVent, SmokeVentArea = SmokeVentArea, Shutters = Shutters, ShutterFinish = ShutterFinish
     }));
@@ -342,6 +342,12 @@ public sealed class WindowType : OpeningType
 
     /// <summary>Its trickle ventilator's equivalent area, mm² - a background ventilator in its frame (Approved Document F, Table 1.7); none at 0.</summary>
     public double TrickleVent { get; set; }
+
+    /// <summary>
+    /// Whether its opening lights are held by a restrictor to open 100 mm at most at any point, overridden only by a key, on tamper-proof fixings
+    /// - or behind a tamper-proof safety screen - against falls from it (Health Building Note 00-10 Part D 3.26 to 3.28).
+    /// </summary>
+    public bool Restrictor { get; set; }
 
     /// <summary>Whether it is a smoke vent, and how it is opened (Approved Document B 3.28e, 3.50 to 3.53).</summary>
     public SmokeVentKind SmokeVent { get; set; }
@@ -452,6 +458,7 @@ public sealed class WindowType : OpeningType
         });
         yield return ParameterValue.BindScaled(OpeningTypeParameters.TrickleVent, OpeningTypeParameters.TrickleVentSquareInches, 1 / (Units.MillimetresPerInch * Units.MillimetresPerInch), 1,
             () => TrickleVent, v => { if (v < 0) return false; TrickleVent = v; return true; });
+        yield return ParameterValue.Bind(WindowTypeParameters.Restrictor, () => Restrictor, v => Restrictor = v);
 
         // A smoke vent for the common parts of flats - Approved Document B's - and the standard it is secure to, Approved Document Q's: not in a US project.
         if (document?.ProjectInformation.ClearanceStandard.IsUs() != true)
@@ -584,6 +591,9 @@ public static class DoorTypeParameters
 
 public static class WindowTypeParameters
 {
+    public static readonly ParameterDefinition Restrictor =
+        new("Restrictor (100 mm)", ParameterDataType.YesNo, ParameterBinding.Type, ParameterGroup.Construction);
+
     public static readonly ParameterDefinition Shutters =
         new("Shutters", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.Construction);
 

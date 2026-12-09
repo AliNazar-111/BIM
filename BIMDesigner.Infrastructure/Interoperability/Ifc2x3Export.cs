@@ -875,6 +875,7 @@ public static class Ifc2x3Export
                         Core.Mep.ValveKind.DoubleCheck => Xbim.Ifc2x3.HVACDomain.IfcValveTypeEnum.DOUBLECHECK,
                         Core.Mep.ValveKind.DrainOff => Xbim.Ifc2x3.HVACDomain.IfcValveTypeEnum.DRAWOFFCOCK,
                         Core.Mep.ValveKind.AntiFlooding => Xbim.Ifc2x3.HVACDomain.IfcValveTypeEnum.CHECK,
+                        Core.Mep.ValveKind.ThermostaticMixing => Xbim.Ifc2x3.HVACDomain.IfcValveTypeEnum.MIXING,
                         _ => Xbim.Ifc2x3.HVACDomain.IfcValveTypeEnum.ISOLATING
                     };
                 }));

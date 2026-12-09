@@ -560,6 +560,7 @@ public static partial class IfcExport
                     ValveKind.DoubleCheck => IfcValveTypeEnum.DOUBLECHECK,
                     ValveKind.DrainOff => IfcValveTypeEnum.DRAWOFFCOCK,
                     ValveKind.AntiFlooding => IfcValveTypeEnum.CHECK,
+                    ValveKind.ThermostaticMixing => IfcValveTypeEnum.MIXING,
                     _ => IfcValveTypeEnum.ISOLATING
                 };
                 each.ObjectPlacement = New<IfcLocalPlacement>(placement =>

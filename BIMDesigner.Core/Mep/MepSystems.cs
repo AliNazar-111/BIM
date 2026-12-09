@@ -284,6 +284,9 @@ public static class MepSystems
         problems.AddRange(Drainage.Problems(document));
         problems.AddRange(WaterUse.Problems(document));
         problems.AddRange(PipeValves.Problems(document));
+
+        // Safe water in a healthcare building: TMVs, spurs, servicing valves, stored temperature (Health Technical Memorandum 04-01, round 211).
+        problems.AddRange(SafeWater.Problems(document));
         problems.AddRange(Heating.Problems(document));
         problems.AddRange(Ventilation.Problems(document));
         problems.AddRange(DuctNetworks.Problems(document));
@@ -328,6 +331,9 @@ public static class MepSystems
             case SystemKind.ColdWater:
                 found.AddRange(WaterUse.Problems(document));
                 found.AddRange(PipeValves.Problems(document));
+                break;
+            case SystemKind.HotWater:
+                found.AddRange(SafeWater.Problems(document));
                 break;
             case SystemKind.Power:
                 found.AddRange(Circuits.Problems(document, system));

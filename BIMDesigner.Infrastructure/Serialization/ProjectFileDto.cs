@@ -2126,6 +2126,9 @@ internal sealed class WindowTypeDto : OpeningTypeDto
     /// <summary>Its trickle vent's equivalent area, mm²; none in a file from before, or without one.</summary>
     public double? TrickleVent { get; set; }
 
+    /// <summary>Whether a restrictor holds it to 100 mm; none in a file from before, or without one.</summary>
+    public bool? Restrictor { get; set; }
+
     /// <summary>Whether it is a smoke vent and how it opens, and its declared free area, m²; none where it is not one.</summary>
     public string? SmokeVent { get; set; }
     public double? SmokeVentArea { get; set; }
@@ -2978,6 +2981,13 @@ internal sealed class MepSystemDto
     public double? Breaker { get; set; }
     public string? Curve { get; set; }
     public bool? Rcd { get; set; }
+
+    /// <summary>A circuit's RCD's type, AC, A, F or B; none in a file from before, or for type A.</summary>
+    public string? RcdType { get; set; }
+
+    /// <summary>Where a circuit's supply comes from - Essential, Ups or MedicalIt; none in a file from before, or for a normal supply.</summary>
+    public string? Supply { get; set; }
+
     public bool? ArcFault { get; set; }
     public string? Cable { get; set; }
     public string? Method { get; set; }

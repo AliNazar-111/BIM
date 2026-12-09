@@ -2511,6 +2511,12 @@ public sealed class BimDocument
                 TypeMark = "E1", Colour = white, Cost = 18m,
                 Placement = ComponentPlacement.FaceBased, DefaultElevation = 450
             },
+            new ComponentType("Socket - Double, Unswitched, Medical IT", BuiltInCategory.ElectricalFixtures, ComponentForm.Socket, 146, 12, 86)
+            {
+                TypeMark = "E1M", Colour = new ColourRgb(0x2E, 0x6F, 0xC0), Cost = 34m,
+                Description = "A blue unswitched double socket, marked 'Medical Equipment Only', for a Medical IT system's circuit (Health Technical Memorandum 06-01 15.27)",
+                Placement = ComponentPlacement.FaceBased, DefaultElevation = 900
+            },
             new ComponentType("Switch - One Gang", BuiltInCategory.LightingDevices, ComponentForm.Switch, 86, 12, 86)
             {
                 TypeMark = "E2", Colour = white, Cost = 8m,
@@ -2938,6 +2944,24 @@ public sealed class BimDocument
             {
                 TypeMark = "EY1", Colour = new ColourRgb(0xE8, 0xE2, 0xD4), Cost = 1100m,
                 Description = "A nappy changing unit with a wipe-clean mat, storage under and pull-out steps, for children in nappies: the early years foundation stage's statutory framework 3.88"
+            },
+
+            // Healthcare's dirty utilities and cleaners' rooms (round 210): a slop hopper and a macerator for body fluids, and a janitorial sink
+            // with its own hopper (Health Building Note 00-09 3.72, 3.89).
+            new ComponentType("Slop Hopper - Hospital Pattern 500 x 550", BuiltInCategory.PlumbingFixtures, ComponentForm.Box, 500, 550, 900)
+            {
+                TypeMark = "P26", Colour = new ColourRgb(0xFF, 0xFF, 0xFF), Cost = 950m, AgainstWall = true,
+                Description = "A hospital pattern slop hopper with a flushing rim and a hinged grating, for emptying body fluids in a dirty utility: Health Building Note 00-09 3.72"
+            },
+            new ComponentType("Macerator - Pulp Disposal 450 x 600", BuiltInCategory.PlumbingFixtures, ComponentForm.Box, 450, 600, 1000)
+            {
+                TypeMark = "P27", Colour = new ColourRgb(0xE4, 0xE6, 0xE8), Cost = 3600m, AgainstWall = true,
+                Description = "A macerator for single-use pulp bedpans, urinals and bowls, in a dirty utility: Health Building Note 00-09 3.70, 3.72"
+            },
+            new ComponentType("Janitorial Sink - Floor Standing 600 x 500", BuiltInCategory.PlumbingFixtures, ComponentForm.Box, 600, 500, 750)
+            {
+                TypeMark = "P28", Colour = new ColourRgb(0xFF, 0xFF, 0xFF), Cost = 680m, AgainstWall = true,
+                Description = "A floor-standing janitorial sink with a bucket grating and a hopper, for a cleaners' room: Health Building Note 00-09 3.89"
             },
 
             // Healthcare's medical gas pipeline system (round 209): terminal units to BS 5682 and BS EN ISO 9170-1, their centres 1400 up (900 to

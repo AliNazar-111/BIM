@@ -173,6 +173,11 @@ public static class LibraryClassification
         ["Pr_40_20_93_94"] = "WC pans",
         ["Pr_40_20_93_97"] = "WC suites",
         ["Pr_40_20_76_06"] = "Baby changing units",
+        ["Pr_40_20_93_36"] = "Health care macerators",
+        ["Pr_40_20_93_37"] = "Hospital pattern disposal units",
+        ["Pr_40_20_96_35"] = "Healthcare clinical washbasins",
+        ["Pr_40_20_96_44"] = "Janitorial sinks",
+        ["Pr_40_20_96_95"] = "Wall-hung hand rinse basins",
         ["Pr_40_20_96"] = "Washbasins, sinks and troughs",
         ["Pr_40_20_96_45"] = "Kitchen sinks",
         ["Pr_65_54_24_02"] = "Air admittance valves",
@@ -430,7 +435,7 @@ public static class LibraryClassification
         ComponentForm.Conifer => "Pr_45_30_90_17",
         ComponentForm.Shrub => "Pr_45_30_80_20",
         ComponentForm.AirAdmittanceValve => "Pr_65_54_24_02",
-        ComponentForm.Basin => "Pr_40_20_96",
+        ComponentForm.Basin => Is(name, "Clinical") ? "Pr_40_20_96_35" : Is(name, "Hand Rinse|Finger Rinse") ? "Pr_40_20_96_95" : "Pr_40_20_96",
         ComponentForm.Bath => "Pr_40_20_06_08",
         ComponentForm.Shower => "Pr_40_20_06_84",
         ComponentForm.Sink => "Pr_40_20_96_45",
@@ -460,7 +465,8 @@ public static class LibraryClassification
         ComponentForm.ServerRack => "Pr_80_77_27_42",
         ComponentForm.Box => Is(name, "Nappy|Baby Chang") ? "Pr_40_20_76_06" : Is(name, "Examination Couch") ? "Pr_40_50_51_28"
             : Is(name, "Couch") ? "Pr_40_50_51" : Is(name, "Interactive Whiteboard") ? "Pr_40_30_25_42"
-            : Is(name, "Terminal Unit") ? "Pr_70_55_51_52" : Is(name, "Area Valve Service Unit") ? "Pr_65_54_33_55" : Is(name, "Area Alarm") ? "Pr_75_50_51_52" : null,
+            : Is(name, "Terminal Unit") ? "Pr_70_55_51_52" : Is(name, "Area Valve Service Unit") ? "Pr_65_54_33_55" : Is(name, "Area Alarm") ? "Pr_75_50_51_52"
+            : Is(name, "Slop Hopper") ? "Pr_40_20_93_37" : Is(name, "Macerator") ? "Pr_40_20_93_36" : Is(name, "Janitorial") ? "Pr_40_20_96_44" : null,
         _ => null
     };
 }

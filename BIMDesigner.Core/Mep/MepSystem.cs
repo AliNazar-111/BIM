@@ -30,7 +30,10 @@ public sealed class MepSystem : Element
     /// <summary>For a circuit, what it is for: a ring of sockets, the lights, the cooker.</summary>
     public CircuitUse Use { get; set; } = CircuitUse.Other;
 
-    /// <summary>For a heating zone, the water's temperature leaving its heat source and coming back, °C - none set at 0, its source's usual taken.</summary>
+    /// <summary>
+    /// For a heating zone, the water's temperature leaving its heat source and coming back, °C - none set at 0, its source's usual taken; for hot
+    /// water, its temperature leaving the cylinder or water heater, 60°C where none is set.
+    /// </summary>
     public double FlowTemperature { get; set; }
 
     public double ReturnTemperature { get; set; }
@@ -43,6 +46,12 @@ public sealed class MepSystem : Element
 
     /// <summary>For a circuit, whether a 30 mA RCD protects it - an RCBO, or an RCD over it in the board; in the US, a GFCI.</summary>
     public bool Rcd { get; set; } = true;
+
+    /// <summary>For a circuit, what its RCD detects - type A where none is said (BS 7671 531.3.3).</summary>
+    public RcdType RcdType { get; set; } = RcdType.A;
+
+    /// <summary>For a circuit, where its supply comes from: normal, essential, a UPS, or a Medical IT system (Health Technical Memorandum 06-01 Figure 31).</summary>
+    public CircuitSupply Supply { get; set; } = CircuitSupply.Normal;
 
     /// <summary>For a circuit, whether an arc fault detection device protects it; in the US, an AFCI.</summary>
     public bool ArcFault { get; set; }
@@ -111,6 +120,15 @@ public sealed class MepSystem : Element
                     v => { if (Enum.TryParse<BreakerCurve>(v.Replace("Type ", string.Empty), out var curve)) Curve = curve; },
                     Enum.GetValues<BreakerCurve>().Select(curve => $"Type {curve}").ToArray());
             yield return ParameterValue.Bind(us ? MepSystemParameters.Gfci : MepSystemParameters.Rcd, () => Rcd, v => Rcd = v);
+            if (!us)
+            {
+                yield return ParameterValue.BindChoice(MepSystemParameters.RcdType, () => RcdType.Title(),
+                    v => { foreach (var type in Enum.GetValues<RcdType>()) if (type.Title() == v) RcdType = type; },
+                    Enum.GetValues<RcdType>().Select(type => type.Title()).ToArray());
+                yield return ParameterValue.BindChoice(MepSystemParameters.Supply, () => Supply.Title(),
+                    v => { foreach (var supply in Enum.GetValues<CircuitSupply>()) if (supply.Title() == v) Supply = supply; },
+                    Enum.GetValues<CircuitSupply>().Select(supply => supply.Title()).ToArray());
+            }
             yield return ParameterValue.Bind(us ? MepSystemParameters.Afci : MepSystemParameters.Afdd, () => ArcFault, v => ArcFault = v);
             yield return ParameterValue.BindChoice(MepSystemParameters.Cable, () => Designed()?.Cable.Name ?? Cable,
                 v => { if (Circuits.Sizes(document, this).Any(size => size.Name == v)) Cable = v; },
@@ -166,6 +184,19 @@ public sealed class MepSystem : Element
             });
             yield return ParameterValue.ReadOnly(MepSystemParameters.HeatLoad, () => Heating.Describe(document, this));
         }
+        if (Kind == SystemKind.HotWater)
+        {
+            // What it leaves its cylinder or water heater at, °C - kept in °C, given in °F in feet and inches.
+            var fahrenheit = Units.Imperial;
+            yield return ParameterValue.BindValidated(fahrenheit ? MepSystemParameters.FlowTemperatureF : MepSystemParameters.FlowTemperature,
+                () => fahrenheit ? Math.Round(SafeWater.StoredTemperature(this) * 1.8 + 32) : SafeWater.StoredTemperature(this), (double shown) =>
+                {
+                    var v = fahrenheit ? (shown - 32) / 1.8 : shown;
+                    if (v is < 40 - 0.3 or > 90 + 0.3) return false;
+                    FlowTemperature = v;
+                    return true;
+                });
+        }
         if (Kind == SystemKind.Gas)
             yield return ParameterValue.ReadOnly(MepSystemParameters.GasLoad, () => GasPipes.Summary(document, this));
         if (Kind == SystemKind.Sprinkler)
@@ -189,11 +220,11 @@ public sealed class MepSystem : Element
 
     /// <summary>A circuit's breaker, protection and cable, all of them.</summary>
     public sealed record CircuitSettings(double Breaker = 0, BreakerCurve Curve = BreakerCurve.B, bool Rcd = true, bool ArcFault = false, string Cable = "",
-        CableMethod Method = CableMethod.ClippedDirect, int Grouped = 1, double CableLength = 0);
+        CableMethod Method = CableMethod.ClippedDirect, int Grouped = 1, double CableLength = 0, RcdType RcdType = RcdType.A, CircuitSupply Supply = CircuitSupply.Normal);
 
     public State Capture() => new(Name, Kind, SourceId, Members.ToList(), Use, FlowTemperature, ReturnTemperature)
     {
-        Circuit = new CircuitSettings(Breaker, Curve, Rcd, ArcFault, Cable, Method, Grouped, CableLength)
+        Circuit = new CircuitSettings(Breaker, Curve, Rcd, ArcFault, Cable, Method, Grouped, CableLength, RcdType, Supply)
     };
 
     public void Restore(State state)
@@ -201,6 +232,7 @@ public sealed class MepSystem : Element
         (Name, Kind, SourceId, Use, FlowTemperature, ReturnTemperature) = (state.Name, state.Kind, state.SourceId, state.Use, state.Flow, state.Return);
         (Breaker, Curve, Rcd, ArcFault, Cable, Method, Grouped, CableLength) =
             (state.Circuit.Breaker, state.Circuit.Curve, state.Circuit.Rcd, state.Circuit.ArcFault, state.Circuit.Cable, state.Circuit.Method, state.Circuit.Grouped, state.Circuit.CableLength);
+        (RcdType, Supply) = (state.Circuit.RcdType, state.Circuit.Supply);
         Members.Clear();
         Members.AddRange(state.Members);
     }
@@ -229,6 +261,8 @@ public static class MepSystemParameters
     public static readonly ParameterDefinition Breaker = new("Breaker (A)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Constraints);
     public static readonly ParameterDefinition Curve = new("Breaker Curve", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Constraints);
     public static readonly ParameterDefinition Rcd = new("RCD (30 mA)", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Constraints);
+    public static readonly ParameterDefinition RcdType = new("RCD Type", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Constraints);
+    public static readonly ParameterDefinition Supply = new("Supply", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Constraints);
     public static readonly ParameterDefinition FireResisting = new("Fire-Resisting Cable (PH 30)", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Constraints);
     public static readonly ParameterDefinition Gfci = new("GFCI", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Constraints);
     public static readonly ParameterDefinition Afdd = new("AFDD", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Constraints);

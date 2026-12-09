@@ -21,7 +21,13 @@ public enum ValveKind
     DrainOff,
 
     /// <summary>On a foul drain: lets it out and keeps the sewer's surcharge from backing up into the building (Approved Document H 2.9 to 2.11).</summary>
-    AntiFlooding
+    AntiFlooding,
+
+    /// <summary>
+    /// On the hot water to an outlet: a thermostatic mixing valve, blending it with cold to a safe temperature - in a healthcare building a type
+    /// 3 valve to Health Technical Memorandum 04-01's specification D 08, at a shower, bath or bidet (Part A 10.59, Table 2).
+    /// </summary>
+    ThermostaticMixing
 }
 
 /// <summary>
@@ -88,6 +94,7 @@ public static class PipeValves
         ValveKind.DoubleCheck => "Double check valve",
         ValveKind.DrainOff => "Drain-off tap",
         ValveKind.AntiFlooding => "Anti-flooding valve",
+        ValveKind.ThermostaticMixing => "Thermostatic mixing valve",
         _ => "Servicing valve"
     };
 
@@ -140,7 +147,7 @@ public static class PipeValves
     }
 
     /// <summary>The pipework from a fitting back to its system's source, each pipe with how far along the pipework from the fitting it begins.</summary>
-    private static List<(Pipe Pipe, double From)> PathOf(PipeNetwork network, Component fitting)
+    internal static List<(Pipe Pipe, double From)> PathOf(PipeNetwork network, Component fitting)
     {
         var path = new List<(Pipe, double)>();
         var from = 0.0;
@@ -151,6 +158,16 @@ public static class PipeValves
         }
 
         return path;
+    }
+
+    /// <summary>How far along the pipework from a fitting a valve is, on a pipe of its path that begins so far from it.</summary>
+    internal static double FromFitting(BimDocument document, PipeNetwork network, Pipe pipe, PipeValve valve, double from)
+    {
+        // The pipe's far end is the one nearer the fitting.
+        var far = network.Loads[pipe].Far;
+        var (start, _) = pipe.Ends(document);
+        var startFar = Math.Abs(start.X - far.X) + Math.Abs(start.Y - far.Y) + Math.Abs(start.Z - far.Z) < 1;
+        return from + (startFar ? valve.Along : pipe.Length - valve.Along);
     }
 
     /// <summary>The fittings a valve shuts off: those whose pipework back to the system's source passes through its pipe.</summary>
@@ -188,21 +205,12 @@ public static class PipeValves
                 .GroupBy(valve => valve.PipeId).ToDictionary(group => group.Key, group => group.ToList());
             List<(Pipe Pipe, double From)> Path(Component fitting) => PathOf(network, fitting);
 
-            double FromFitting(Pipe pipe, PipeValve valve, double from)
-            {
-                // The pipe's far end is the one nearer the fitting.
-                var far = network.Loads[pipe].Far;
-                var (start, _) = pipe.Ends(document);
-                var startFar = Math.Abs(start.X - far.X) + Math.Abs(start.Y - far.Y) + Math.Abs(start.Z - far.Z) < 1;
-                return from + (startFar ? valve.Along : pipe.Length - valve.Along);
-            }
-
             // 16(2): a servicing valve on the inlet pipe adjacent to every WC flushing cistern.
             var fittings = MepSystems.MembersOf(document, system).Where(member => network.FirstPipe.ContainsKey(member)).ToList();
             foreach (var wc in fittings.Where(member => document.FindType<ComponentType>(member.TypeId)?.Form is ComponentForm.Toilet or ComponentForm.WallHungToilet))
             {
                 var near = Path(wc).Any(step => on.TryGetValue(step.Pipe.Id, out var here)
-                                               && here.Any(valve => valve.Kind is ValveKind.Servicing or ValveKind.Stop && FromFitting(step.Pipe, valve, step.From) <= Adjacent + 1e-6));
+                                               && here.Any(valve => valve.Kind is ValveKind.Servicing or ValveKind.Stop && FromFitting(document, network, step.Pipe, valve, step.From) <= Adjacent + 1e-6));
                 if (!near)
                     yield return new MepProblem(wc, $"no servicing valve on its cistern's inlet pipe - the Water Supply (Water Fittings) Regulations 1999 (Schedule 2, 16(2)) fit one adjacent to every WC flushing cistern; within {Units.Metres(Adjacent, "0.0")} of it");
             }

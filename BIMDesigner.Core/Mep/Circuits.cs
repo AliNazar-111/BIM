@@ -903,10 +903,11 @@ public static class Circuits
                 else if (design.ThreePhase && members.Any(member => TypeOf(document, member)?.Kind is BuiltInCategory.LightingFixtures or BuiltInCategory.LightingDevices))
                     yield return new MepProblem(circuit, "its lights take one phase - set it to one, or keep the three-phase circuit for three-phase equipment");
 
-                // A 30 mA RCD: on sockets, on a home's lighting, on anything in a bathroom.
+                // A 30 mA RCD: on sockets, on a home's lighting, on anything in a bathroom - not on a Medical IT system's sockets, isolated from earth and watched
+                // by an insulation monitor instead (710.411.6; Health Technical Memorandum 06-01 15.7, 15.14).
                 if (!circuit.Rcd)
                 {
-                    if (members.Any(member => IsSocket(document, member)) && design.Breaker <= 32)
+                    if (members.Any(member => IsSocket(document, member)) && design.Breaker <= 32 && circuit.Supply != CircuitSupply.MedicalIt)
                         yield return new MepProblem(circuit, "its sockets have no RCD - BS 7671 (411.3.3) protects sockets up to 32 A with a 30 mA RCD");
                     else if (members.Any(member => TypeOf(document, member)?.Kind == BuiltInCategory.LightingFixtures && Architecture.Domestic.Rules(document, member)))
                         yield return new MepProblem(circuit, "its lights have no RCD - BS 7671 (411.3.4) protects a home's lighting circuits with a 30 mA RCD");
