@@ -61,13 +61,19 @@ internal static class DialogLook
     public static void Say(TextBlock line, string text)
     {
         line.Text = text;
+        line.ToolTip = Whole(text);
         line.SetResourceReference(TextBlock.ForegroundProperty, "Text.Muted");
     }
+
+    /// <summary>What a footer says in full, on hovering over it, where it is too long for the footer and cut short there; none for nothing.</summary>
+    private static object? Whole(string text) =>
+        string.IsNullOrEmpty(text) ? null : new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 520 };
 
     /// <summary>Says what is wrong in a footer, in red.</summary>
     public static void Warn(TextBlock line, string text)
     {
         line.Text = text;
+        line.ToolTip = Whole(text);
         line.Foreground = Problem;
     }
 

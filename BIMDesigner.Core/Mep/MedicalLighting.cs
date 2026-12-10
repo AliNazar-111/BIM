@@ -83,8 +83,8 @@ public static class MedicalLighting
                     Say($"its lights are all on one circuit, {lighting[0].Name} - {Htm} (15.78) asks a room of clinical risk grade C and above - a Group 1 or 2 medical location - two "
                         + "lighting circuits from two different sources of supply, one of them the secondary power supply");
                 if (grade is 'A' or 'B' && normal.Count > 0)
-                    Say($"its lighting circuit{(normal.Count == 1 ? string.Empty : "s")} {Names(normal)} {(normal.Count == 1 ? "is" : "are")} on the normal supply - {Htm} (15.93) asks a room "
-                        + $"of clinical risk grade {grade} its whole lighting on the secondary power supply, for 100% standby lighting");
+                    Say($"its lighting circuit{(normal.Count == 1 ? string.Empty : "s")} {Names(normal)} {(normal.Count == 1 ? "is" : "are")} on the normal supply - {Htm} (15.93) has a room "
+                        + $"of clinical risk grade {grade} in general with its whole lighting on the secondary power supply, for 100% standby lighting");
                 else if (grade == 'C' && lighting.Count > 1 && !lighting.Any(Secondary))
                     Say($"none of its lighting circuits, {Names(lighting)}, is on the essential supply - {Htm} (15.78, 15.79) asks one of a clinical room's two lighting circuits "
                         + "from the secondary power supply, for its standby lighting");

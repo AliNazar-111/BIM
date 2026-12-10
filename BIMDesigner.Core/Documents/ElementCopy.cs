@@ -379,7 +379,7 @@ public static class ElementCopy
         {
             Start = repeating.Start, End = repeating.End, Kind = repeating.Kind, Width = repeating.Width, Unit = repeating.Unit, Spacing = repeating.Spacing, Flipped = repeating.Flipped
         }, repeating),
-        AreaBoundary boundary => CarryCommon(new AreaBoundary { Start = boundary.Start, End = boundary.End, Bulge = boundary.Bulge, Scheme = boundary.Scheme }, boundary),
+        AreaBoundary boundary => CarryCommon(new AreaBoundary { Start = boundary.Start, End = boundary.End, Bulge = boundary.Bulge, Scheme = boundary.Scheme, WallId = boundary.WallId }, boundary),
         Area area => CarryCommon(new Area { Location = area.Location, Name = area.Name, Number = area.Number, Scheme = area.Scheme, Use = area.Use }, area),
         Annotation.FilledRegion region => CarryCommon(Outline(new Annotation.FilledRegion { Pattern = region.Pattern, CustomPatternId = region.CustomPatternId, Outlined = region.Outlined }, region.Boundary), region),
         Annotation.DraftingView drafting => CarryCommon(new Annotation.DraftingView { Name = drafting.Name }, drafting),
@@ -472,6 +472,7 @@ public static class ElementCopy
         if (original.Round) copy.SetCircle(original.Centre, original.Radius);
         else copy.SetBoundary(original.Boundary);
         copy.FloorLevels.AddRange(original.FloorLevels);
+        copy.Links.AddRange(original.Links);
         return copy;
     }
 
@@ -513,6 +514,7 @@ public static class ElementCopy
             copied.JoinedTo = roof.JoinedTo;
             copied.Dormer = roof.Dormer;
             copied.DormerWalls.AddRange(roof.DormerWalls);
+            copied.DormerOpenings.AddRange(roof.DormerOpenings);
             copied.SetOpenings(roof.Openings);
             copied.FasciaDepth = roof.FasciaDepth;
             copied.HighLevelVents = roof.HighLevelVents;
@@ -749,6 +751,32 @@ public static class ElementCopy
             }
 
             if (dormer.DormerWalls.Count == 0) dormer.Dormer = null;
+        }
+
+        // An area boundary copied with the wall it was picked from follows the copy; copied on its own, it is drawn.
+        if (copy is Views.AreaBoundary split)
+            split.WallId = split.WallId is { } pickedFrom && replacements.TryGetValue(pickedFrom, out var copiedFrom) ? copiedFrom : null;
+
+        // A mass copied with the walls, floors and roof made from its faces still has them; copied without, none.
+        if (copy is Mass mass)
+        {
+            var links = mass.Links.Where(link => replacements.ContainsKey(link.ElementId)).Select(link => link with { ElementId = replacements[link.ElementId] }).ToList();
+            mass.Links.Clear();
+            mass.Links.AddRange(links);
+        }
+
+        // A roof copied with the dormers cut into it is cut by the copies of them, and joined to the copy of the
+        // roof it was joined to; copied without them, the dormers stand on the first roof. Copied without the
+        // roof it is joined to - a dormer's roof pasted onto the same main roof - it stays joined to that one.
+        if (copy is Roof cutRoof)
+        {
+            for (var i = cutRoof.DormerOpenings.Count - 1; i >= 0; i--)
+            {
+                if (replacements.TryGetValue(cutRoof.DormerOpenings[i], out var copiedDormer)) cutRoof.DormerOpenings[i] = copiedDormer;
+                else cutRoof.DormerOpenings.RemoveAt(i);
+            }
+
+            if (cutRoof.JoinedTo is { } joinedRoof && replacements.TryGetValue(joinedRoof, out var copiedPartner)) cutRoof.JoinedTo = copiedPartner;
         }
 
         // A roof copied with the walls, gridlines, floors or roofs its edges were picked from follows the copies of

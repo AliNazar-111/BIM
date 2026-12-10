@@ -238,38 +238,65 @@ public partial class MainWindow : ICoordinationHost
             StatusHint.Text = $"The building on {shown:dddd d MMMM yyyy}{(actual ? ", as it happened" : string.Empty)}: green going up, red coming down, yellow temporary{(lookAheadDays > 0 ? ", orange starting soon" : string.Empty)}{(actual ? ", orange late" : string.Empty)}.";
     }
 
+    /// <summary>A temporary file left by a job stopped or gone wrong, taken away; one that cannot be is left, to be written over next time.</summary>
+    private static void Discard(string temporary)
+    {
+        try
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     /// <summary>The programme played through in the 3D view, a frame a day, saved as a video.</summary>
     internal async Task SaveConstructionVideo(string path, IReadOnlyList<DateOnly> days, bool actual, int lookAheadDays)
     {
         if (days.Count == 0) return;
         if (ModelPanel.Visibility != Visibility.Visible) Show3D();
+        var temporary = path + ".tmp";
         try
         {
-            await using var file = File.Create(path);
-            BitmapSource? first = null;
-            Infrastructure.Interoperability.AviWriter? video = null;
-            for (var i = 0; i < days.Count; i++)
+            // A day a frame, pictured here while the main window takes no input and a small window says how far along, with Stop:
+            // stopped, no video is left.
+            await Busy.RunHere(this, "Construction Video", "Saving the construction video...", async work =>
             {
-                ((ICoordinationHost)this).ShowConstruction(days[i], actual, lookAheadDays);
-                Model3D.UpdateLayout();
-                var picture = Model3D.RenderFrame();
-                first ??= picture;
-                video ??= new Infrastructure.Interoperability.AviWriter(file, first.PixelWidth, first.PixelHeight, 5);
-                var encoder = new JpegBitmapEncoder { QualityLevel = 90 };
-                encoder.Frames.Add(BitmapFrame.Create(picture));
-                using var jpeg = new MemoryStream();
-                encoder.Save(jpeg);
-                video.Add(jpeg.ToArray());
-                StatusHint.Text = $"Saving the construction video: day {i + 1} of {days.Count}.";
-                await Dispatcher.Yield(DispatcherPriority.Background);
-            }
+                await using var file = File.Create(temporary);
+                Infrastructure.Interoperability.AviWriter? video = null;
+                for (var i = 0; i < days.Count; i++)
+                {
+                    work.StopIfAsked();
+                    ((ICoordinationHost)this).ShowConstruction(days[i], actual, lookAheadDays);
+                    Model3D.UpdateLayout();
+                    var picture = Model3D.RenderFrame();
+                    video ??= new Infrastructure.Interoperability.AviWriter(file, picture.PixelWidth, picture.PixelHeight, 5);
+                    var encoder = new JpegBitmapEncoder { QualityLevel = 90 };
+                    encoder.Frames.Add(BitmapFrame.Create(picture));
+                    using var jpeg = new MemoryStream();
+                    encoder.Save(jpeg);
+                    video.Add(jpeg.ToArray());
+                    work.Say($"Saving the construction video: day {i + 1} of {days.Count}", (i + 1.0) / days.Count);
+                    StatusHint.Text = $"Saving the construction video: day {i + 1} of {days.Count}.";
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                }
 
-            video?.Finish();
+                video?.Finish();
+            });
+            File.Move(temporary, path, overwrite: true);
             StatusHint.Text = $"Construction video saved: {days.Count} days at five a second, {days.Count / 5.0:0.#} seconds.";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusHint.Text = "The construction video stopped: no video written.";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             StatusHint.Text = exception.Message;
+        }
+        finally
+        {
+            Discard(temporary);
         }
     }
 }

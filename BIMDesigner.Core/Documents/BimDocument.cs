@@ -326,6 +326,18 @@ public sealed class BimDocument
     /// <summary>Whether, and how, the project is shared through a central model: its worksets, and the one new elements go on.</summary>
     public Worksharing Worksharing { get; } = new();
 
+    /// <summary>
+    /// What the file it was opened from held that could not be brought back - so many of a kind,
+    /// and why - said once as it opens. Not saved: it is about that file, not the project.
+    /// </summary>
+    public List<string> OpenNotes { get; } = new();
+
+    /// <summary>
+    /// What its file held that this build does not know of - written by a newer one. Saved here, a
+    /// file leaves them out; said before it is.
+    /// </summary>
+    public List<string> NewerFields { get; } = new();
+
     /// <summary>What each view leaves out. Views not listed show everything.</summary>
     public Views.ViewSettings ViewSettings { get; } = new();
 

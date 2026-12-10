@@ -6,8 +6,8 @@ namespace BIMDesigner.Tests;
 
 /// <summary>
 /// Healthcare premises' sanitary spaces by Health Building Note 00-02, round 208: an independent wheelchair WC's length and open side (5.60,
-/// 5.65), a semi-ambulant WC's width (5.52), nappy changing apart from the WCs (3.36, 3.38), an assisted WC's peninsular toilet and its basin
-/// (5.11, 5.12, Figure 80), an assisted bath (2.18 to 2.20, Figure 9), level showers and shower rooms with WCs (4.3, 4.64), and staff changing
+/// 5.65), a semi-ambulant WC's width (5.52), nappy changing apart from the WCs (3.36, 3.38), an assisted WC's toilet 1150 clear on one side and its
+/// basin (5.12, 5.14, 5.15, Figure 79), an assisted bath (2.18 to 2.20, Figure 9), level showers and shower rooms with WCs (4.3, 4.64), and staff changing
 /// (3.3, 3.11, 3.14).
 /// </summary>
 [Collection("Wpf")]
@@ -93,19 +93,17 @@ public class SanitarySpacesTests
     }
 
     [Fact]
-    public void AnAssistedWcsToiletStandsClearEitherSideAndAnAssistedBathInTheMiddle()
+    public void AnAssistedWcsToiletStandsClearOnOneSideAndAnAssistedBathInTheMiddle()
     {
-        // An assisted WC 2475 wide, its pan in the corner 500 off the wall, a hand-rinse basin; an assisted bathroom 3135 by 3170, an ordinary
-        // bath against its wall - 0 and 2370 clear along its sides - and no basin.
+        // An assisted WC 2475 wide, its pan in the corner 500 off the wall - 1975 clear on its other side, the hoist's 1150 and more - a
+        // hand-rinse basin; an assisted bathroom 3135 by 3170, an ordinary bath against its wall - 0 and 2370 clear along its sides - and no basin.
         var (document, rooms) = Box(6065, 3500, new[] { 2702.5 }, "Assisted WC", "Assisted Bathroom");
         Place(document, "WC - Close Coupled", 665, 2995);
         Place(document, "Basin - Hand Rinse 400", 1500, 3210);
         Place(document, "Bath - 1800 x 800", 3800, 565);
-        var said = Said(document, rooms[0]);
-        Assert.Equal(2, said.Count);
-        Assert.Contains($"its WC's centreline is 500 from the nearest wall or fitting on one side - {Hbn} (5.11, 5.15, Figure 80) asks an assisted WC's toilet peninsular, 1150 clear at least either side of its centreline (1400 recommended), for a mobile hoist and staff assisting", said);
-        Assert.Contains($"it has only a hand-rinse basin - {Hbn} (5.12) asks a wheelchair wash-hand basin in an assisted WC; a hand-rinse basin by the toilet would be in the way of those assisting (5.12)", said);
-        said = Said(document, rooms[1]);
+        Assert.Equal($"it has only a hand-rinse basin - {Hbn} (5.12) asks a wheelchair wash-hand basin in an assisted WC; a hand-rinse basin by the toilet would be in the way of those assisting (5.12)",
+            Assert.Single(Said(document, rooms[0])));
+        var said = Said(document, rooms[1]);
         Assert.Equal(3, said.Count);
         Assert.Contains($"it has no wash-hand basin - {Hbn} (2.18) asks a wheelchair wash-hand basin in an assisted bathroom; a hand-rinse basin by the toilet would be in the way of those assisting (5.12)", said);
         Assert.Contains($"its bath is not one of adjustable height - {Hbn} (2.18, 2.19) asks an assisted bathroom a variable-height bath, 800 wide and 2400 long as laid out", said);
@@ -119,6 +117,13 @@ public class SanitarySpacesTests
         Place(document, "Basin - Wall Hung", 5600, 3125);
         Assert.Empty(Said(document, rooms[0]));
         Assert.Empty(Said(document, rooms[1]));
+
+        // An assisted WC 2070 wide, its pan in the middle: 1035 either side, the 1150 on neither (5.14, 5.15, Figure 79).
+        (document, rooms) = Box(2400, 3500, Array.Empty<double>(), "Assisted WC");
+        Place(document, "WC - Close Coupled", 1200, 2995);
+        Place(document, "Basin - Wall Hung", 1200, 375);
+        Assert.Equal($"its WC's centreline is 1035 and 1035 from the nearest wall or fitting either side - {Hbn} (5.14, 5.15, Figure 79) asks an assisted WC's toilet 1150 clear at least on one side of its centreline - the basin side - for a mobile hoist and staff assisting (its ergonomic drawing shows 1400 either side)",
+            Assert.Single(Said(document, rooms[0])));
     }
 
     [Fact]

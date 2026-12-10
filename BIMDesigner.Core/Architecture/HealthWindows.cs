@@ -21,15 +21,21 @@ public static class HealthWindows
 
     private static bool Has(string text, params string[] some) => some.Any(word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
 
-    private static bool Named(Room room, params string[] some) => Has(room.Name, some);
+    private static bool Named(Room room, params string[] some) => HealthNames.Named(room, some);
 
     /// <summary>An operating theatre, by its name - not its anaesthetic room, scrub, recovery or stores, and not a lecture theatre.</summary>
     public static bool Theatre(Room room) =>
         Named(room, "operating", "theatre")
         && !Named(room, "lecture", "anaesthetic", "scrub", "recovery", "store", "utility", "corridor", "office", "reception", "prep", "lay-up", "changing", "staff", "plant", "lobby");
 
-    /// <summary>A ventilated isolation room, by its name - not its lobby or en-suite.</summary>
-    public static bool Isolation(Room room) => Named(room, "isolation") && !Named(room, "lobby", "en-suite", "ensuite", "en suite", "wc", "shower", "toilet");
+    /// <summary>
+    /// A special ventilated isolation room, by its name - one held at a pressure by its ventilation: named ventilated, a PPVL, at a negative or
+    /// positive pressure, for airborne or infectious diseases, or protective - not its lobby or en-suite, nor an isolation room ventilated as
+    /// any single room, whose windows open (3.15 Note).
+    /// </summary>
+    public static bool Isolation(Room room) =>
+        Named(room, "isolation") && Named(room, "ventilated", "ppvl", "pressure", "negative", "positive", "airborne", "infectious", "protective", "category 2", "category 3")
+        && !Named(room, "lobby", "en-suite", "ensuite", "en suite", "wc", "shower", "toilet");
 
     /// <summary>A room that holds medicines or controlled drugs, a pharmacy, or a cash office, by its name (3.24).</summary>
     public static bool Secure(Room room) =>

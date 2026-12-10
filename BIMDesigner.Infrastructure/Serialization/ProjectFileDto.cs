@@ -1616,6 +1616,9 @@ internal sealed class WallFootingDto
     /// <summary>Its bars, where it is reinforced; missing for mass concrete.</summary>
     public string? Bars { get; set; }
 
+    /// <summary>False where its bars are kept but it is built plain; missing before format 4, when no bars meant plain.</summary>
+    public bool? Reinforced { get; set; }
+
     /// <summary>How it holds the wall in the analytical model; missing where pinned.</summary>
     public string? Fixity { get; set; }
     public string? Mark { get; set; }
@@ -1636,6 +1639,9 @@ internal sealed class PadFootingDto
 
     /// <summary>Its bars, where it is reinforced; missing for mass concrete.</summary>
     public string? Bars { get; set; }
+
+    /// <summary>False where its bars are kept but it is built plain; missing before format 4, when no bars meant plain.</summary>
+    public bool? Reinforced { get; set; }
 
     /// <summary>How it holds the column in the analytical model; missing where pinned.</summary>
     public string? Fixity { get; set; }

@@ -91,7 +91,7 @@ public sealed class StackedWallType : ElementType
             Cost = Cost
         };
         copy.Tiers.AddRange(Tiers);
-        return copy;
+        return WithCommonOf(copy);
     }
 
     /// <summary>Why these tiers cannot make a stacked wall, or null if they can.</summary>

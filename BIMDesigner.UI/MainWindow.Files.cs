@@ -47,20 +47,14 @@ public partial class MainWindow
     {
         if (_document.FindLevel(Plan.ActiveLevelId) is not { } level) return null;
         CadImport.Result read;
-        Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            read = CadImport.Read(path);
+            read = Busy.Run(this, linked ? "Link a DWG or DXF Drawing" : "Import DWG or DXF", $"Reading {Path.GetFileName(path)}...", _ => CadImport.Read(path));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            Mouse.OverrideCursor = null;
             if (!quiet) MessageBox.Show(this, $"Could not read {Path.GetFileName(path)}.\n\n{exception.Message}", "Import DWG or DXF", MessageBoxButton.OK, MessageBoxImage.Warning);
             return null;
-        }
-        finally
-        {
-            Mouse.OverrideCursor = null;
         }
 
         if (read.Drawing.Paths.Count == 0 && read.Drawing.Labels.Count == 0)
@@ -102,20 +96,14 @@ public partial class MainWindow
     private IfcImportResult? ImportIfc(string path, bool quiet)
     {
         IfcImportResult result;
-        Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            result = IfcImport.Open(path);
+            result = Busy.Run(this, "Open IFC", $"Reading {Path.GetFileName(path)}...", _ => IfcImport.Open(path));
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            Mouse.OverrideCursor = null;
             if (!quiet) MessageBox.Show(this, $"Could not read the IFC file.\n\n{exception.Message}", "Open IFC", MessageBoxButton.OK, MessageBoxImage.Warning);
             return null;
-        }
-        finally
-        {
-            Mouse.OverrideCursor = null;
         }
 
         LoadDocument(result.Document, path: null, seedExample: false);
@@ -140,23 +128,28 @@ public partial class MainWindow
         };
         if (dialog.ShowDialog(this) != true) return;
 
-        Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            Ifc2x3Export.Save(_document, dialog.FileName, new IfcExportOptions { ApplicationVersion = AppVersion, AuthorGivenName = Environment.UserName, Organisation = _document.ProjectInformation.Client });
+            Busy.Run(this, "Export IFC2x3", "Exporting IFC2x3...", work => Ifc2x3Export.Save(_document, dialog.FileName, new IfcExportOptions
+            {
+                ApplicationVersion = AppVersion, AuthorGivenName = Environment.UserName, Organisation = _document.ProjectInformation.Client,
+                Progress = (doing, share) => work.Say($"Exporting IFC2x3: {doing.ToLowerInvariant()}...", share),
+                Cancel = work.Token
+            }), stoppable: true);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusHint.Text = "IFC2x3 export stopped: no file written.";
+            return;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             MessageBox.Show(this, $"Could not write the IFC file.\n\n{exception.Message}", "Export IFC2x3", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        finally
-        {
-            Mouse.OverrideCursor = null;
-        }
 
         StatusHint.Text = $"Exported IFC2x3 (Coordination View 2.0) to {Path.GetFileName(dialog.FileName)}.";
-        OfferToOpen(dialog.FileName);
+        OfferToOpen(dialog.FileName, "Export IFC2x3");
     }
 
     /// <summary>What a drawing can be exported as: DWG first, as CAD users most often want it.</summary>
@@ -199,11 +192,10 @@ public partial class MainWindow
 
     private bool WriteCad(Func<ACadSharp.CadDocument> make, string path)
     {
-        Mouse.OverrideCursor = Cursors.Wait;
         var kind = CadExport.IsDwg(path) ? "DWG" : "DXF";
         try
         {
-            CadExport.Save(make(), path);
+            Busy.Run(this, $"Export to {kind}", $"Writing the {kind}...", _ => CadExport.Save(make(), path));
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -211,10 +203,6 @@ public partial class MainWindow
             MessageBox.Show(this, $"Could not write the {kind}.\n\n{exception.Message}\n\nIf it is open in another program, close it and try again.",
                 $"Export to {kind}", MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
-        }
-        finally
-        {
-            Mouse.OverrideCursor = null;
         }
     }
 

@@ -29,11 +29,11 @@ public static class InPatientRooms
 
     public static bool Applies(BimDocument document) => Hospitals.Is(document) && Circulation.Applies(document);
 
-    private static bool Named(Room room, params string[] some) => some.Any(word => room.Name.Contains(word, StringComparison.OrdinalIgnoreCase));
+    private static bool Named(Room room, params string[] some) => HealthNames.Named(room, some);
 
     private static bool Word(Room room, params string[] some)
     {
-        var words = Toilets.WordsOf(room.Name);
+        var words = HealthNames.WordsOf(room.Name);
         return some.Any(words.Contains);
     }
 
@@ -48,7 +48,7 @@ public static class InPatientRooms
 
     /// <summary>Its beds as drawn: the bed components in it.</summary>
     private static List<Component> BedsOf(BimDocument document, Room room, IReadOnlyList<Point2D> outline) =>
-        document.All<Component>().Where(piece => document.FindType<ComponentType>(piece.TypeId)?.Form is ComponentForm.Bed && RoomsOf.Holds(document, room, outline, piece)).ToList();
+        document.All<Component>().Where(piece => document.FindType<ComponentType>(piece.TypeId)?.Form is ComponentForm.Bed or ComponentForm.Cot && RoomsOf.Holds(document, room, outline, piece)).ToList();
 
     /// <summary>Whether a bedroom is a single-bed room: one bed in it, or none and called one.</summary>
     public static bool IsSingle(Room room, int beds) =>
@@ -168,7 +168,7 @@ public static class InPatientRooms
             var utilities = rooms.Count(room => Named(room, "dirty utility", "sluice"));
             var needed = (int)Math.Ceiling(beds / (double)BedsPerUtility);
             if (utilities < needed)
-                found.Add((storey.First().Room, $"the storey's in-patient rooms hold {beds} beds and it has {utilities} dirty utility room{(utilities == 1 ? string.Empty : "s")} - {Hbn} (5.37, 4.69) asks one with bedpan processing for {BedsPerUtility} beds at most: {needed}"));
+                found.Add((storey.First().Room, $"the storey's in-patient rooms hold {beds} bed{(beds == 1 ? string.Empty : "s")} and it has {utilities} dirty utility room{(utilities == 1 ? string.Empty : "s")} - {Hbn} (5.37, 4.69) asks one with bedpan processing for {BedsPerUtility} beds at most: {needed}"));
 
             // 5.21: a treatment room where a ward has multi-bed bays.
             if (storey.FirstOrDefault(entry => !entry.Single) is { Room: { } bay } && !rooms.Any(room => Named(room, "treatment")))

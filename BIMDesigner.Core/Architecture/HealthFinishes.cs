@@ -24,10 +24,10 @@ public static class HealthFinishes
 
     private static bool Has(string text, params string[] some) => some.Any(word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
 
-    private static bool Named(Room room, params string[] some) => Has(room.Name, some);
+    private static bool Named(Room room, params string[] some) => HealthNames.Named(room, some);
 
-    /// <summary>A theatre suite - an operating theatre, its anaesthetic room, its scrub - not a lecture theatre.</summary>
-    public static bool Theatre(Room room) => Named(room, "theatre", "anaesthetic", "scrub") && !Named(room, "lecture");
+    /// <summary>A theatre suite's clinical rooms - an operating theatre, its anaesthetic room, its scrub - not a lecture theatre, nor the theatres' store, office or staff room.</summary>
+    public static bool Theatre(Room room) => Named(room, "theatre", "anaesthetic", "scrub") && !HealthNames.Support(room);
 
     public static bool Aseptic(Room room) => Named(room, "aseptic");
 

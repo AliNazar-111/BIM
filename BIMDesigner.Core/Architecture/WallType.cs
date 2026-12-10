@@ -43,7 +43,9 @@ public sealed class WallType : ElementType
         var copy = DuplicateBody(name);
         copy.Sweeps.AddRange(Sweeps);
         copy.Bands.AddRange(Bands);
-        return copy;
+
+        // Its classification, warranty, life and project parameters too, as every other type's copy has.
+        return WithCommonOf(copy);
     }
 
     /// <summary>

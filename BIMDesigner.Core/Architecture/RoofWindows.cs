@@ -59,13 +59,13 @@ public sealed class RoofWindowType : ElementType
     /// <summary>Its glass's total solar energy transmittance (g-value), 0 to 1.</summary>
     public double SolarHeatGainCoefficient { get; set; } = 0.5;
 
-    public RoofWindowType Duplicate(string name) => new(name)
+    public RoofWindowType Duplicate(string name) => WithCommonOf(new RoofWindowType(name)
     {
         Width = Width, Height = Height, FrameWidth = FrameWidth, Upstand = Upstand, Operation = Operation,
         FrameMaterialId = FrameMaterialId, GlassMaterialId = GlassMaterialId, Description = Description, Cost = Cost,
         HeatTransferCoefficient = HeatTransferCoefficient, SolarHeatGainCoefficient = SolarHeatGainCoefficient,
         SmokeVent = SmokeVent, SmokeVentArea = SmokeVentArea, Security = Security
-    };
+    });
 
     /// <summary>The security standard it is made to, as written - "PAS 24:2016" - what makes an easily accessible rooflight secure (Approved Document Q 2.1, 2.2).</summary>
     public string Security { get; set; } = string.Empty;

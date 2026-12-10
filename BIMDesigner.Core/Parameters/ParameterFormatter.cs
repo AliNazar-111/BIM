@@ -78,13 +78,13 @@ public static class ParameterFormatter
                 return true;
 
             case ParameterDataType.Angle:
-                if (!double.TryParse(text.TrimEnd('°').Trim(), NumberStyles.Float, Culture, out var deg))
+                if (!double.TryParse(text.TrimEnd('°').Trim(), NumberStyles.Float, Culture, out var deg) || !double.IsFinite(deg))
                     return false;
                 value = deg;
                 return true;
 
             case ParameterDataType.Number:
-                if (!double.TryParse(text, NumberStyles.Float, Culture, out var number)) return false;
+                if (!double.TryParse(text, NumberStyles.Float, Culture, out var number) || !double.IsFinite(number)) return false;
                 value = number;
                 return true;
 
@@ -99,7 +99,7 @@ public static class ParameterFormatter
                 return true;
 
             case ParameterDataType.Percentage:
-                if (!double.TryParse(text.TrimEnd('%').Trim(), NumberStyles.Float, Culture, out var percent)) return false;
+                if (!double.TryParse(text.TrimEnd('%').Trim(), NumberStyles.Float, Culture, out var percent) || !double.IsFinite(percent)) return false;
                 value = percent;
                 return true;
 

@@ -75,9 +75,9 @@ public static class Hospitals
     /// <summary>An escape lift's least car, to take a patient's bed, its equipment and attendants (3.50, Figure 9), mm.</summary>
     public const double EscapeCarWidth = 1800, EscapeCarDepth = 2700;
 
-    private static bool Named(Room room, params string[] words) => words.Any(word => room.Name.Contains(word, StringComparison.OrdinalIgnoreCase));
+    private static bool Named(Room room, params string[] words) => HealthNames.Named(room, words);
 
-    private static bool Word(Room room, params string[] words) => Toilets.WordsOf(room.Name).Overlaps(words);
+    private static bool Word(Room room, params string[] words) => HealthNames.Word(room, words);
 
     /// <summary>Whether the building is a hospital Firecode is for: one with in-patients - a hospital, a hospice, an infirmary, a sanatorium.</summary>
     public static bool Is(BimDocument document) =>
@@ -141,13 +141,14 @@ public static class Hospitals
 
     /// <summary>A very high dependency area (2.19, 2.24): an operating theatre and its anaesthetic room, intensive, high dependency, coronary or critical care.</summary>
     public static bool VeryHighDependency(Room room) =>
-        !HazardRoom(room) && Department(room) is null
+        !HazardRoom(room) && Department(room) is null && !HealthNames.Support(room)
         && (Named(room, "theatre", "operating", "anaesthetic", "intensive care", "critical care", "high dependency", "coronary care", "neonatal intensive") || Word(room, "icu", "itu", "hdu", "ccu", "nicu", "picu"));
 
     /// <summary>In-patient accommodation (3.30a): a ward, a bay, a bedroom, a single or side room, an isolation room - and intensive care's beds.</summary>
     public static bool InPatient(Room room) =>
-        !HazardRoom(room) && Department(room) is null && !Named(room, "office", "station", "reception", "staff")
-        && (Named(room, "ward", "bedroom", "patient room", "single room", "side room", "isolation", "intensive care", "critical care", "high dependency") || Word(room, "bay", "bays", "icu", "itu", "hdu", "ccu"));
+        !HazardRoom(room) && Department(room) is null && !HealthNames.Support(room) && !HealthNames.Recovery(room)
+        && (HealthNames.Ward(room) || HealthNames.BedBay(room) || Named(room, "bedroom", "patient room", "single room", "side room", "isolation", "intensive care", "critical care", "high dependency")
+            || Word(room, "icu", "itu", "hdu", "ccu"));
 
     /// <summary>
     /// A patient-access area (Appendix A): a room patients have reasonable access to - in-patient accommodation, a very high dependency area, a
@@ -155,7 +156,7 @@ public static class Hospitals
     /// </summary>
     public static bool PatientAccess(Room room) =>
         InPatient(room) || VeryHighDependency(room)
-        || !HazardRoom(room) && Department(room) is null
+        || !HazardRoom(room) && Department(room) is null && !HealthNames.Support(room)
            && (Named(room, "patient", "day room", "dayroom", "consult", "examination", "treatment", "procedure", "recovery", "x-ray", "xray", "imaging", "scan", "radiology", "ultrasound",
                    "outpatient", "out-patient", "clinic", "dialysis", "delivery", "labour", "birthing", "maternity", "waiting", "assessment", "resus", "emergency", "minor injur", "therapy",
                    "physio", "endoscopy", "chemotherapy", "infusion", "dental", "fracture", "plaster room", "triage")
@@ -197,8 +198,9 @@ public static class Hospitals
     /// </summary>
     public static bool HealthCentre(BimDocument document) =>
         !document.ProjectInformation.ClearanceStandard.IsUs() && !Is(document)
-        && new[] { "health centre", "health center", "clinic", "surgery", "medical centre", "medical center", "polyclinic", "walk-in centre", "treatment centre" }
-            .Any(word => (document.ProjectInformation.BuildingType ?? string.Empty).Contains(word, StringComparison.OrdinalIgnoreCase));
+        && HealthNames.Has(document.ProjectInformation.BuildingType ?? string.Empty, "health centre", "health center", "clinic", "surgery", "medical centre", "medical center",
+            "polyclinic", "walk-in centre", "treatment centre")
+        && HealthNames.ForPeople(document.ProjectInformation.BuildingType ?? string.Empty);
 
     /// <summary>A room for minor invasive procedures under a local anaesthetic, or for recovery from them (2.33): a minor procedure, treatment or recovery room.</summary>
     public static bool MinorProcedure(Room room) => Named(room, "procedure", "treatment room", "minor op", "minor surgery", "recovery", "endoscopy");

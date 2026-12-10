@@ -30,7 +30,7 @@ public static partial class MedicalLocations
 
     private static bool Has(string text, params string[] some) => some.Any(word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
 
-    private static bool Named(Room room, params string[] some) => Has(room.Name, some);
+    private static bool Named(Room room, params string[] some) => HealthNames.Named(room, some);
 
     [GeneratedRegex(@"\b(mri|ct|ecg|eeg|icu|itu|nicu|cath|ccu|pet|ldrp)\b", RegexOptions.IgnoreCase)]
     private static partial Regex Words();
@@ -54,7 +54,7 @@ public static partial class MedicalLocations
             return 2;
         if (InPatientRooms.Bedroom(room) || Hospitals.InPatient(room)
             || Named(room, "treatment", "examination", "procedure", "endoscop", "dialysis", "delivery", "labour", "birthing", "x-ray", "xray", "imaging", "radiolog",
-                "ultrasound", "nuclear", "physio", "therapy", "recovery", "urology", "plaster", "minor injur", "minor op", "computed tomography", "scanner", "mammograph", "fluoroscop")
+                "ultrasound", "nuclear", "physio", "therapy", "recovery", "urology", "plaster", "minor injur", "minors", "minor op", "computed tomography", "scanner", "mammograph", "fluoroscop")
             || Word(room, "mri") || Word(room, "ct") || Word(room, "ecg") || Word(room, "eeg"))
             return 1;
         if (Named(room, "consult")) return 0;

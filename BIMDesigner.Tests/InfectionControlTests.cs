@@ -84,7 +84,7 @@ public class InfectionControlTests
         var said = Said(document, rooms[0]);
         Assert.Equal(4, said.Count);
         Assert.Contains($"its basin, Basin - Wall Hung, is not a clinical wash-hand basin - {Hbn} (3.30 to 3.32) asks clinical wash-hand basins wall-mounted with concealed fixings, with no plug, no recess for one and no overflow", said);
-        Assert.Contains($"its floor is Carpet Tiles - {Hbn} (3.82, 3.92) asks no carpet where body fluids may be spilt or the floor is wet: a sealed, impervious floor, coved to the walls (3.110)", said);
+        Assert.Contains($"its floor is Carpet Tiles - {Hbn} (3.82, 3.92, 3.115) asks no carpet where body fluids may be spilt or the floor is wet: a sealed, impervious floor, coved to the walls (3.110)", said);
         Assert.Contains($"it has a hot-air hand dryer - {Hbn} (3.60) asks none in clinical areas, being noisy and disturbing the air: paper towels", said);
         Assert.Contains($"it has no clinical wash-hand basin - {Hbn} (3.81) asks a treatment room one", said);
         Assert.Equal($"it has no slop hopper or macerator, and no sink for washing equipment - {Hbn} (3.72) asks a dirty utility a clinical wash-hand basin, a slop hopper for body fluids and a separate sink for decontaminating equipment", Assert.Single(Said(document, rooms[1])));

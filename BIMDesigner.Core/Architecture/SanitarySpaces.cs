@@ -9,7 +9,7 @@ namespace BIMDesigner.Core.Architecture;
 /// <summary>
 /// Healthcare premises' sanitary spaces by Health Building Note 00-02 (2016), beyond Approved Documents M and T: an independent wheelchair WC
 /// 2300 long (5.60), its toilet 1400 clear to the open side of its centreline (2.53, 4.77, 5.65); an assisted WC, shower room or bathroom's
-/// toilet peninsular, 1150 at least to the nearest obstruction either side for a mobile hoist (2.22, 4.9, 5.11, 5.15, Figures 10, 40, 80),
+/// toilet peninsular, 1150 at least from its centreline to the nearest obstruction on one side - the bath's or basin's - for a mobile hoist, as the room layouts have it (2.22, 4.13, 5.15, Figures 8, 38, 79),
 /// with a wheelchair wash-hand basin, not a hand-rinse basin (2.18, 4.9, 5.12); an assisted bath of variable height (2.18, 2.19) in the
 /// middle of the room, 1100 along one side for a hoist and 800 along the other for staff (2.20, Figure 9); a semi-ambulant WC 900 wide
 /// (5.52); nappy changing apart from the WCs (3.38), a nappy changing room with its table and basin (3.36); a level wet-floor shower, no
@@ -23,7 +23,7 @@ public static partial class SanitarySpaces
     /// <summary>An independent wheelchair WC's least length (5.60) and the clear space to the open side of its toilet's centreline (5.65), mm.</summary>
     public const double WheelchairLength = 2300, OpenSide = 1400;
 
-    /// <summary>An assisted toilet's least clear space from its centreline to the nearest obstruction, either side, for a mobile hoist (5.15, Figure 10), mm.</summary>
+    /// <summary>An assisted toilet's least clear space from its centreline to the nearest obstruction on one side, for a mobile hoist (2.22, 4.45, 5.15; Figures 8, 38, 79), mm.</summary>
     public const double Hoist = 1150;
 
     /// <summary>An assisted bath's clear space along its sides: one for a hoist transfer, the other for staff to assist bathing (Figure 9), mm.</summary>
@@ -42,7 +42,7 @@ public static partial class SanitarySpaces
 
     private static bool Has(string name, params string[] some) => some.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
 
-    private static bool Named(Room room, params string[] some) => Has(room.Name, some);
+    private static bool Named(Room room, params string[] some) => HealthNames.Named(room, some);
 
     /// <summary>An assisted WC, shower room or bathroom, by its name: one where staff help a patient, with a mobile hoist.</summary>
     public static bool Assisted(Room room) => Named(room, "assisted");
@@ -100,13 +100,16 @@ public static partial class SanitarySpaces
 
             if (assisted)
             {
-                // An assisted toilet peninsular: 1150 at least from its centreline to the nearest obstruction either side (Figures 10, 40, 80).
+                // An assisted toilet: 1150 at least from its centreline to the nearest obstruction on one side - the bath's or the basin's - for a
+                // mobile hoist, as the room layouts have it (2.22, 4.13, 5.15; Figures 8, 38, 79). The ergonomic drawings' 1400 either side
+                // (Figures 10, 40, 80) is what is better than BS 8300, not the least asked.
                 if (wc.Piece is { } pan)
                 {
                     var side = Sideways(pan);
-                    var near = Math.Min(Clear(room, pan, pan.Location, side), Clear(room, pan, pan.Location, -side));
-                    if (near < Hoist - 0.5)
-                        found.Add((room.Room, $"its WC's centreline is {near:0} from the nearest wall or fitting on one side - {Hbn} ({(kind == "bathroom" ? "2.22, Figure 10" : kind == "shower room" ? "4.9, 4.12, Figure 40" : "5.11, 5.15, Figure 80")}) asks an assisted {kind}'s toilet peninsular, {Hoist:0} clear at least either side of its centreline (1400 recommended), for a mobile hoist and staff assisting"));
+                    var (one, other) = (Clear(room, pan, pan.Location, side), Clear(room, pan, pan.Location, -side));
+                    var wide = Math.Max(one, other);
+                    if (wide < Hoist - 0.5)
+                        found.Add((room.Room, $"its WC's centreline is {Math.Min(one, other):0} and {wide:0} from the nearest wall or fitting either side - {Hbn} ({(kind == "bathroom" ? "2.22, Figure 8" : kind == "shower room" ? "4.12, 4.13, Figure 38" : "5.14, 5.15, Figure 79")}) asks an assisted {kind}'s toilet {Hoist:0} clear at least on one side of its centreline - the {(kind == "bathroom" ? "bath" : "basin")} side - for a mobile hoist and staff assisting (its ergonomic drawing shows 1400 either side)"));
                 }
 
                 // A wheelchair wash-hand basin, not a hand-rinse basin by the toilet (5.12).
@@ -163,7 +166,8 @@ public static partial class SanitarySpaces
             {
                 if (room.Pieces.Any(each => Tray(each.Type)))
                     found.Add((room.Room, $"its shower stands on a tray - {Hbn} (4.3, 4.87) asks a level wet-floor shower in patient areas, a tray being a tripping hazard; trays only in staff and visitors' ambulant shower rooms"));
-                if (room.Showers > 0 && room.Wcs == 0 && room.Baths == 0 && !Named(room.Room, "decontamination", "decon"))
+                // An en-suite's is said of the bedroom it serves (Health Building Note 04-01, 5.6), not twice.
+                if (room.Showers > 0 && room.Wcs == 0 && room.Baths == 0 && !Named(room.Room, "decontamination", "decon", "en-suite", "ensuite", "en suite"))
                     found.Add((room.Room, $"it has a shower and no WC - {Hbn} (4.64) asks a shower room a toilet as well, for patients' privacy and dignity; one without only in staff areas"));
             }
         }

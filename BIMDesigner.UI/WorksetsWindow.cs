@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using BIMDesigner.Core.Documents;
+using BIMDesigner.Infrastructure.Collaboration;
 
 namespace BIMDesigner.UI;
 
@@ -47,14 +48,30 @@ internal sealed class WorksetsWindow : System.Windows.Window
         {
             if (Picked is not { } workset) { DialogLook.Warn(_said, "Pick a workset to make yours."); return; }
             if (_main.Workshare is not { } session) { DialogLook.Warn(_said, "Open your local copy of the central model first."); return; }
-            DialogLook.Say(_said, session.MakeEditable(workset.Name));
+            try
+            {
+                DialogLook.Say(_said, session.MakeEditable(workset.Name));
+            }
+            catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException)
+            {
+                DialogLook.Warn(_said, error.Message);
+                return;
+            }
+
             _main.RefreshWorksharingDisplay();
             Refresh();
         }));
         bar.Children.Add(Make("Ask For It", "Ask whoever has the workset picked to let you have it", () =>
         {
             if (Picked is not { } workset || _main.Workshare is not { } session) return;
-            DialogLook.Say(_said, session.Request(Guid.Empty, workset.Name, $"workset {workset.Name}"));
+            try
+            {
+                DialogLook.Say(_said, session.Request(Guid.Empty, workset.Name, $"workset {workset.Name}"));
+            }
+            catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException)
+            {
+                DialogLook.Warn(_said, error.Message);
+            }
         }));
         var close = new Button { Content = "Close", IsCancel = true, IsDefault = true };
         close.Click += (_, _) => Close();
@@ -86,7 +103,19 @@ internal sealed class WorksetsWindow : System.Windows.Window
             return;
         }
 
-        var registry = _main.Workshare?.Registry();
+        // Who has what, from the central's sharing record - not known where it cannot be read, or this copy is not connected to its
+        // central: then said so, not every workset said to be nobody's.
+        ShareRegistry? registry = null;
+        string? unread = _main.Workshare is null ? "This copy is not connected to its central model, so who has each workset is not known." : null;
+        try
+        {
+            registry = _main.Workshare?.Registry();
+        }
+        catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException)
+        {
+            unread = $"Who has each workset is not known: {error.Message}";
+        }
+
         var view = _main.Plan.CurrentView;
         foreach (var workset in document.Worksharing.Worksets)
         {
@@ -119,13 +148,14 @@ internal sealed class WorksetsWindow : System.Windows.Window
             row.Children.Add(shown);
             row.Children.Add(byDefault);
             var active = string.Equals(document.Worksharing.Active, workset.Name, StringComparison.OrdinalIgnoreCase) ? "  - active" : string.Empty;
-            var who = owner is not null ? $"{owner}'s" : borrowers.Count > 0 ? $"some borrowed by {string.Join(", ", borrowers)}" : "nobody's";
+            var who = registry is null ? "who has it not known" : owner is not null ? $"{owner}'s" : borrowers.Count > 0 ? $"some borrowed by {string.Join(", ", borrowers)}" : "nobody's";
             row.Children.Add(new TextBlock { Text = $"{workset.Name}{active}   {count} element{(count == 1 ? string.Empty : "s")}, {who}", VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
             _list.Items.Add(new ListBoxItem { Content = row, Tag = workset });
         }
 
         if (keep is not null) _list.SelectedItem = _list.Items.OfType<ListBoxItem>().FirstOrDefault(item => (item.Tag as WorksetInfo)?.Name == keep);
-        DialogLook.Say(_said, $"{document.Worksharing.Worksets.Count} worksets; new elements go on {document.Worksharing.Active}.");
+        if (unread is not null) DialogLook.Warn(_said, unread);
+        else DialogLook.Say(_said, $"{document.Worksharing.Worksets.Count} worksets; new elements go on {document.Worksharing.Active}.");
     }
 
     private void Apply(Core.Documents.Commands.IUndoableCommand? command, string? why, string said)

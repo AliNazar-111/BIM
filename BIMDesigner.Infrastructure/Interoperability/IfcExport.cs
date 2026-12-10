@@ -63,6 +63,12 @@ public sealed class IfcExportOptions
 
     /// <summary>Whether the analytical model goes out with the building - its members, plates, supports, load cases and combinations - as the structural analysis view has it.</summary>
     public bool Analytical { get; init; }
+
+    /// <summary>Told what is being written as it goes, and how far along - nought to one; null for nobody.</summary>
+    public Action<string, double>? Progress { get; init; }
+
+    /// <summary>Set to stop part-way: an OperationCanceledException, and no file written.</summary>
+    public CancellationToken Cancel { get; init; }
 }
 
 /// <summary>
@@ -99,9 +105,32 @@ public static partial class IfcExport
 
     public static void Save(BimDocument document, string path, IfcExportOptions? options = null)
     {
-        using var model = Build(document, options ?? new IfcExportOptions());
-        model.SaveAs(path, StorageType.Ifc);
-        AsIfc4(path);
+        options ??= new IfcExportOptions();
+        using var model = Build(document, options);
+
+        // Written beside where it is going, then put there: stopped or gone wrong part-way, no half-written file is left in its place.
+        options.Cancel.ThrowIfCancellationRequested();
+        options.Progress?.Invoke("Writing the file", 0.95);
+        var temporary = path + ".tmp.ifc";
+        try
+        {
+            model.SaveAs(temporary, StorageType.Ifc);
+            AsIfc4(temporary);
+            File.Move(temporary, path, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (IOException)
+            {
+                // Left behind, named as a temporary file: never in the place of the one asked for.
+            }
+
+            throw;
+        }
     }
 
     /// <summary>
@@ -152,7 +181,7 @@ public static partial class IfcExport
 
         using (var transaction = model.BeginTransaction("Export"))
         {
-            new Exporter(model, document) { Origin = options.Origin, Analytical = options.Analytical }.Run();
+            new Exporter(model, document) { Origin = options.Origin, Analytical = options.Analytical, Progress = options.Progress, Cancel = options.Cancel }.Run();
             transaction.Commit();
         }
 
@@ -235,7 +264,9 @@ public static partial class IfcExport
 
             foreach (var material in _document.Materials) _materials[material.Id] = CreateMaterial(material);
 
+            Step("Walls", 0.05);
             foreach (var wall in _document.Walls) ExportWall(wall);
+            Step("Floors and roofs", 0.2);
             foreach (var slab in _document.All<Slab>()) ExportSlab(slab);
             foreach (var edge in _document.All<RoofEdgeSweep>()) ExportRoofEdgeSweep(edge);
             foreach (var pipe in _document.All<Downpipe>()) ExportDownpipe(pipe);
@@ -245,36 +276,56 @@ public static partial class IfcExport
                     ExportMeshProxy(slabEdge, edgeMesh, _document.FindType<SlabEdgeType>(slabEdge.TypeId)?.Name ?? "Slab Edge", "Slab Edge");
             foreach (var drain in _document.All<RoofDrain>()) ExportRoofDrain(drain);
             foreach (var chimney in _document.All<Chimney>()) ExportChimney(chimney);
+            Step("Stairs, ramps and railings", 0.3);
             foreach (var stair in _document.All<Stair>()) ExportStair(stair);
             foreach (var ramp in _document.All<Ramp>()) ExportRamp(ramp);
             foreach (var railing in _document.All<Railing>()) ExportRailing(railing);
+            Step("The structure", 0.35);
             foreach (var beam in _document.All<Beam>()) ExportBeam(beam);
             foreach (var column in _document.All<Column>()) ExportColumn(column);
             foreach (var footing in _document.Elements.Where(Footings.IsFoundation).ToList()) ExportFooting(footing);
             foreach (var ground in _document.All<Toposurface>()) ExportGround(ground);
             foreach (var system in _document.All<BeamSystem>()) ExportBeamSystem(system);
+            Step("Fittings and furniture", 0.45);
             foreach (var component in _document.All<Component>()) ExportComponent(component);
             foreach (var shaped in _document.All<PolygonWall>()) ExportPolygonWall(shaped);
             foreach (var roofWindow in _document.All<RoofWindow>()) ExportRoofWindow(roofWindow);
+            Step("Doors, windows and openings", 0.55);
             foreach (var opening in _document.Openings) ExportOpening(opening);
+            Step("Rooms", 0.62);
             foreach (var room in _document.All<Room>()) ExportRoom(room);
             ExportDwellings();
             ExportGrids();
 
             // The services, the analytical model and the joints before what refers to them - their classification, their tasks in the
             // programme, their asset groups (2026-12-04 audit: exported after those, pipes, ducts, trays and valves had none of them).
+            Step("Services", 0.68);
             ExportSystems(building);
             if (Analytical) ExportAnalytical(building);
             ExportJoints();
+            Step("Classification, programme and handover", 0.75);
             ExportClassifications();
             ExportProgramme();
             ExportHandover();
 
             // Each element's base quantities (round 177); the site, the building and its storeys measured; then the levels that are only
             // references folded into their storeys.
+            Step("Quantities", 0.82);
             ExportBaseQuantities();
             DescribeSpatialStructure(project, building);
             FoldReferenceLevels();
+            Step("Putting the model together", 0.9);
+        }
+
+        /// <summary>Told what is being written, and how far along: stopped here where asked to.</summary>
+        public Action<string, double>? Progress { get; init; }
+
+        public CancellationToken Cancel { get; init; }
+
+        private void Step(string doing, double share)
+        {
+            Cancel.ThrowIfCancellationRequested();
+            Progress?.Invoke(doing, share);
         }
 
         // ---- steel joints (round 182) ------------------------------------------------

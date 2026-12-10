@@ -60,23 +60,24 @@ public partial class MainWindow
     /// <summary>The manual or the guide written to a file, and how long it runs said; its page count, or none where it could not be written.</summary>
     internal int? SaveHandoverTo(string path, bool guide)
     {
-        Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            var report = guide ? HandoverReport.Guide(_document, AppVersion, DateTime.Today) : HandoverReport.Manual(_document, AppVersion, DateTime.Today);
-            if (report is null) return null;
-            HandoverReport.ToPdf(report, path);
-            StatusHint.Text = $"{(guide ? "The Home User Guide" : "The operation and maintenance manual")} saved: {Path.GetFileName(path)}, {report.PageCount} pages.";
-            return report.PageCount;
+            var title = guide ? "Home User Guide" : "Operation and Maintenance Manual";
+            var pages = Busy.Run(this, title, $"Writing the {(guide ? "Home User Guide" : "operation and maintenance manual")}...", _ =>
+            {
+                var report = guide ? HandoverReport.Guide(_document, AppVersion, DateTime.Today) : HandoverReport.Manual(_document, AppVersion, DateTime.Today);
+                if (report is null) return (int?)null;
+                HandoverReport.ToPdf(report, path);
+                return report.PageCount;
+            });
+            if (pages is null) return null;
+            StatusHint.Text = $"{(guide ? "The Home User Guide" : "The operation and maintenance manual")} saved: {Path.GetFileName(path)}, {pages} pages.";
+            return pages;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             MessageBox.Show(this, $"Could not write the PDF.\n\n{exception.Message}", guide ? "Home User Guide" : "Operation and Maintenance Manual", MessageBoxButton.OK, MessageBoxImage.Warning);
             return null;
-        }
-        finally
-        {
-            Mouse.OverrideCursor = null;
         }
     }
 }

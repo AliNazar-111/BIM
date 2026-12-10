@@ -62,7 +62,7 @@ public static class SanitaryAssemblies
     public static bool Dispenser(ComponentType type) => Has(type.Name, "dispenser", "soap", "hand rub", "handrub");
 
     /// <summary>A room for children, whose WCs are not an adult's height (2.64).</summary>
-    private static bool Children(Room room) => Has(room.Name, "child", "paediatric", "pediatric", "nursery", "school", "infant");
+    private static bool Children(Room room) => HealthNames.Has(room.Name, "child", "paediatric", "pediatric", "nursery", "school", "infant");
 
     /// <summary>What a healthcare building's sanitary assemblies fall short of, as Health Building Note 00-10 Part C asks - said of a room.</summary>
     public static IReadOnlyList<(Room Room, string Said)> Problems(BimDocument document)
@@ -162,8 +162,8 @@ public static class SanitaryAssemblies
             {
                 var (width, length) = (Math.Min(type.Width, type.Depth), Math.Max(type.Width, type.Depth));
                 if (width < BathWidth - 0.5 || length < BathLength - 0.5)
-                    Say($"its bath, {type.Name}, is {length:0} by {width:0} mm - {Hbn} (2.72, 2.73) asks a bath for unassisted use {BathWidth:0} to 800 mm wide and {BathLength:0} mm "
-                        + "long, its inside 600 mm wide at the least");
+                    Say($"its bath, {type.Name}, is {length:0} by {width:0} mm - {Hbn} (2.72, 2.73) finds a bath {BathWidth:0} to 800 mm wide and {BathLength:0} mm "
+                        + "long suitable for all unassisted use, a narrower one restrictive for larger adults - its inside 600 mm wide at the least");
             }
 
             // 2.80: a concealed thermostatic mixing valve in every shower - so no electric one.

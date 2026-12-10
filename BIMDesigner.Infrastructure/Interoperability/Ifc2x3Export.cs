@@ -51,8 +51,31 @@ public static class Ifc2x3Export
 {
     public static void Save(BimDocument document, string path, IfcExportOptions? options = null)
     {
-        using var model = Build(document, options ?? new IfcExportOptions());
-        model.SaveAs(path, StorageType.Ifc);
+        options ??= new IfcExportOptions();
+        using var model = Build(document, options);
+
+        // Written beside where it is going, then put there: stopped or gone wrong part-way, no half-written file is left in its place.
+        options.Cancel.ThrowIfCancellationRequested();
+        options.Progress?.Invoke("Writing the file", 0.95);
+        var temporary = path + ".tmp.ifc";
+        try
+        {
+            model.SaveAs(temporary, StorageType.Ifc);
+            File.Move(temporary, path, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (IOException)
+            {
+                // Left behind, named as a temporary file: never in the place of the one asked for.
+            }
+
+            throw;
+        }
     }
 
     public static IfcStore Build(BimDocument document, IfcExportOptions? options = null)
@@ -77,7 +100,7 @@ public static class Ifc2x3Export
 
         using (var transaction = model.BeginTransaction("Export IFC2x3"))
         {
-            new Exporter(model, document).Run();
+            new Exporter(model, document) { Progress = options.Progress, Cancel = options.Cancel }.Run();
             transaction.Commit();
         }
 
@@ -107,27 +130,47 @@ public static class Ifc2x3Export
             CreateProject();
             foreach (var material in _document.Materials) _materials[material.Id] = New<IfcMaterial>(m => m.Name = material.Name);
 
+            Step("Walls", 0.05);
             foreach (var wall in _document.Walls) ExportWall(wall);
+            Step("Floors", 0.2);
             foreach (var slab in _document.All<Slab>().Where(slab => slab is not Roof)) ExportSlab(slab);
+            Step("Doors, windows and openings", 0.3);
             foreach (var opening in _document.Openings) ExportOpening(opening);
+            Step("Rooms", 0.4);
             foreach (var room in _document.All<Room>()) ExportRoom(room);
             ExportGrids();
 
             // The services as IFC2x3 has them - flow segments, fittings and controllers of their types - not proxies (2026-12-04 audit).
+            Step("Services", 0.45);
             ExportServices();
 
             // Everything else as the 3D view draws it, a faceted solid to each.
+            Step("Everything else, as the 3D view draws it", 0.55);
             foreach (var group in ModelMeshBuilder.Build(_document).Where(mesh => !mesh.IsEmpty).GroupBy(mesh => mesh.OwnerId))
                 if (!_done.Contains(group.Key) && _document.FindElement(group.Key) is { } element)
                     ExportShape(element, group.ToList());
 
+            Step("Classification", 0.75);
             ExportClassifications();
 
             // Each element's base quantities (round 177); the site, the building and its storeys measured; then the levels that are only
             // references folded into their storeys.
+            Step("Quantities", 0.82);
             ExportBaseQuantities();
             DescribeSpatialStructure();
             FoldReferenceLevels();
+            Step("Putting the model together", 0.9);
+        }
+
+        /// <summary>Told what is being written, and how far along: stopped here where asked to.</summary>
+        public Action<string, double>? Progress { get; init; }
+
+        public CancellationToken Cancel { get; init; }
+
+        private void Step(string doing, double share)
+        {
+            Cancel.ThrowIfCancellationRequested();
+            Progress?.Invoke(doing, share);
         }
 
         /// <summary>

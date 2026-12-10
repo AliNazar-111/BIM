@@ -32,8 +32,13 @@ public partial class MainWindow
     private void StartLinks()
     {
         ModelLinks.Reader = LinkFiles.Read;
-        _linkWatch.Tick += (_, _) => WatchLinks();
-        _linkWatch.Tick += (_, _) => WatchCentral();
+        // Not while a long job is under way - a save, a synchronise - the model being read off the window's thread meanwhile.
+        _linkWatch.Tick += (_, _) =>
+        {
+            if (Busy.Working) return;
+            WatchLinks();
+            WatchCentral();
+        };
         _linkWatch.Start();
     }
 
@@ -58,16 +63,7 @@ public partial class MainWindow
     internal ModelLink? LinkModel(string path)
     {
         var link = new ModelLink { Path = Path.GetFullPath(path) };
-        Mouse.OverrideCursor = Cursors.Wait;
-        LinkedModel read;
-        try
-        {
-            read = ModelLinks.Load(link);
-        }
-        finally
-        {
-            Mouse.OverrideCursor = null;
-        }
+        var read = Busy.Run(this, "Link a Model", $"Reading {link.Title}...", _ => ModelLinks.Load(link));
 
         if (read.Document is not { } linked)
         {
@@ -104,16 +100,8 @@ public partial class MainWindow
     /// <summary>A linked model read again from its file.</summary>
     internal void ReloadLink(ModelLink link)
     {
-        Mouse.OverrideCursor = Cursors.Wait;
-        try
-        {
-            var read = ModelLinks.Load(link);
-            StatusHint.Text = read.Error ?? $"Reloaded {link.Title}.";
-        }
-        finally
-        {
-            Mouse.OverrideCursor = null;
-        }
+        var read = Busy.Run(this, "Reload Link", $"Reading {link.Title} again...", _ => ModelLinks.Load(link));
+        StatusHint.Text = read.Error ?? $"Reloaded {link.Title}.";
 
         Relinked();
         SayLinkChanges(link);
@@ -277,6 +265,18 @@ public partial class MainWindow
 
     /// <summary>Each link's file looked at: anything written since it was read said once, to be reloaded.</summary>
     private void WatchLinks()
+    {
+        // A linked file on a drive gone or a folder shut is looked at again in a few seconds - not raised as something gone wrong at every look.
+        try
+        {
+            WatchLinkFiles();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+        }
+    }
+
+    private void WatchLinkFiles()
     {
         var changed = new List<string>();
         foreach (var link in _document.All<ModelLink>().Where(link => link.Shown))

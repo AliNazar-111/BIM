@@ -85,9 +85,9 @@ public static class HospitalAcoustics
     /// <summary>The row of Table 3 a room of healthcare premises is in, by its name; none for one its name does not place.</summary>
     public static HospitalRoomKind? KindOf(BimDocument document, Room room)
     {
-        var words = Toilets.WordsOf(room.Name);
+        var words = HealthNames.WordsOf(room.Name);
         bool Word(params string[] some) => some.Any(words.Contains);
-        bool Named(params string[] some) => some.Any(word => room.Name.Contains(word, StringComparison.OrdinalIgnoreCase));
+        bool Named(params string[] some) => HealthNames.Has(room.Name, some);
         if (HealthCirculation.Service(room)) return null;
         var young = HealthCirculation.Children(document) || Named("paediatric", "pediatric", "children", "child", "older", "elderly", "geriatric");
         var area = room.GetBoundary(document).Area / 1e6;
@@ -107,7 +107,7 @@ public static class HospitalAcoustics
         if (Named("interview")) return new("interview room", SpeechPrivacy.Confidential, NoiseMade.Typical, NoiseSensitivity.Medium);
         if (Named("consulting", "consultation")) return new("consulting room", SpeechPrivacy.Confidential, NoiseMade.Typical, NoiseSensitivity.Medium);
         if (Named("examination") || Word("exam")) return new("examination room", SpeechPrivacy.Confidential, NoiseMade.Typical, NoiseSensitivity.Medium);
-        if (Named("treatment", "procedure")) return new("treatment room", SpeechPrivacy.Confidential, NoiseMade.Typical, NoiseSensitivity.Medium);
+        if (HealthNames.Treatment(room) || Named("procedure")) return new("treatment room", SpeechPrivacy.Confidential, NoiseMade.Typical, NoiseSensitivity.Medium);
         if (Named("birthing", "labour", "delivery room", "delivery suite")) return new("birthing room", SpeechPrivacy.Private, NoiseMade.VeryHigh, NoiseSensitivity.Medium);
         if (Named("nursery")) return new("nursery", SpeechPrivacy.Moderate, NoiseMade.VeryHigh, NoiseSensitivity.Medium);
         if (Named("laboratory", "pathology") || Word("lab", "labs")) return new("laboratory", SpeechPrivacy.Moderate, NoiseMade.Typical, NoiseSensitivity.Medium);
@@ -136,7 +136,8 @@ public static class HospitalAcoustics
         if (Named("single", "side room", "bedroom", "isolation", "on-call", "on call", "patient room"))
             return young ? new("children's or older people's single-bed room", SpeechPrivacy.Private, NoiseMade.High, NoiseSensitivity.Medium)
                 : new("single-bed room", SpeechPrivacy.Confidential, NoiseMade.Typical, NoiseSensitivity.Medium);
-        if (Named("ward", "multi-bed", "multi bed", "recovery", "dormitory", "intensive care", "critical care", "high dependency") || Word("bay", "bays", "icu", "itu", "hdu", "ccu"))
+        if (HealthNames.Ward(room) || HealthNames.BedBay(room) || HealthNames.Recovery(room) || Named("multi-bed", "multi bed", "dormitory", "intensive care", "critical care", "high dependency")
+            || Word("icu", "itu", "hdu", "ccu"))
             return young ? new("children's or older people's multi-bed room", SpeechPrivacy.Moderate, NoiseMade.High, NoiseSensitivity.Medium)
                 : new("multi-bed room", SpeechPrivacy.Moderate, NoiseMade.Typical, NoiseSensitivity.Medium);
         return null;

@@ -74,10 +74,10 @@ public sealed class FasciaType : ElementType
     /// <summary>The shape of its face: moulded, square, a capping board, ogee or round.</summary>
     public FasciaProfile Profile { get; set; } = FasciaProfile.Moulded;
 
-    public FasciaType Duplicate(string name) => new(name)
+    public FasciaType Duplicate(string name) => WithCommonOf(new FasciaType(name)
     {
         Thickness = Thickness, Depth = Depth, MaterialId = MaterialId, Profile = Profile, Description = Description, Cost = Cost
-    };
+    });
 
     public override IEnumerable<ParameterValue> GetTypeParameters(BimDocument? document = null)
     {
@@ -130,13 +130,13 @@ public sealed class GutterType : ElementType
     /// <summary>How deep a rectangular downpipe is, out from the wall, mm.</summary>
     public double DownpipeDepth { get; set; } = 68;
 
-    public GutterType Duplicate(string name) => new(name)
+    public GutterType Duplicate(string name) => WithCommonOf(new GutterType(name)
     {
         Shape = Shape, Width = Width, Depth = Depth, WallThickness = WallThickness, MaterialId = MaterialId,
         HangerSpacing = HangerSpacing, LeafGuard = LeafGuard, DownpipeShape = DownpipeShape,
         DownpipeWidth = DownpipeWidth, DownpipeDepth = DownpipeDepth,
         Description = Description, Cost = Cost
-    };
+    });
 
     public override IEnumerable<ParameterValue> GetTypeParameters(BimDocument? document = null)
     {
@@ -300,10 +300,10 @@ public sealed class SoffitType : ElementType
         _ => 0
     };
 
-    public SoffitType Duplicate(string name) => new(name)
+    public SoffitType Duplicate(string name) => WithCommonOf(new SoffitType(name)
     {
         Thickness = Thickness, MaterialId = MaterialId, Board = Board, FreeAirArea = FreeAirArea, Description = Description, Cost = Cost
-    };
+    });
 
     public override IEnumerable<ParameterValue> GetTypeParameters(BimDocument? document = null)
     {

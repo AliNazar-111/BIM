@@ -79,7 +79,8 @@ public class HealthWindowsTests
         Assert.True(SanitaryAssemblies.Adjustable(Basin("Basin - Wall Hung").Duplicate("Basin - Adjustable Height, Two-Height")));
         Assert.True(HealthWindows.Theatre(new Room { Name = "Operating Theatre 1" }) && HealthWindows.Theatre(new Room { Name = "Theatre 2" }));
         Assert.All(new[] { "Lecture Theatre", "Theatre Anaesthetic Room", "Theatre Store", "Theatre Recovery" }, name => Assert.False(HealthWindows.Theatre(new Room { Name = name })));
-        Assert.True(HealthWindows.Isolation(new Room { Name = "Isolation Room 3" }));
+        Assert.False(HealthWindows.Isolation(new Room { Name = "Isolation Room 3" }));
+        Assert.True(HealthWindows.Isolation(new Room { Name = "Isolation Room 3 (PPVL)" }) && HealthWindows.Isolation(new Room { Name = "Negative Pressure Isolation Room" }));
         Assert.False(HealthWindows.Isolation(new Room { Name = "Isolation Lobby" }));
         Assert.All(new[] { "Pharmacy", "Controlled Drug Store", "Medicines Room", "Cash Office" }, name => Assert.True(HealthWindows.Secure(new Room { Name = name })));
         Assert.False(HealthWindows.Secure(new Room { Name = "Nuclear Medicines Hot Lab" }));
@@ -133,7 +134,7 @@ public class HealthWindowsTests
     public void TheatresAreSealedPatientsWindowsUpstairsRestrictedAndPharmaciesToPas24()
     {
         var document = Hospital();
-        var (upstairs, south) = Box(document, document.Levels[1], 0, "Operating Theatre 1", "Isolation Room 2", "Ward Bay A", "Ward Bay B", "Pharmacy");
+        var (upstairs, south) = Box(document, document.Levels[1], 0, "Operating Theatre 1", "Isolation Room 2 (PPVL)", "Ward Bay A", "Ward Bay B", "Pharmacy");
         var (downstairs, front) = Box(document, document.Levels[0], 0, "Ward Bay C");
         var casement = document.TypesOf<WindowType>().First(each => each.Name == "Casement - 1200 x 1200");
         casement.TrickleVent = 0;

@@ -99,7 +99,7 @@ public class MedicalLightingTests
         var normal = Circuit(document, board, Put(document, "Ceiling Light - Flush", 5000, 2500));
         var essential = Circuit(document, board, Put(document, "Ceiling Light - Flush", 7000, 2500));
         essential.Supply = CircuitSupply.Essential;
-        Assert.Equal($"its lighting circuit {normal.Name} is on the normal supply - {Htm} (15.93) asks a room of clinical risk grade B its whole lighting on the secondary power supply, "
+        Assert.Equal($"its lighting circuit {normal.Name} is on the normal supply - {Htm} (15.93) has a room of clinical risk grade B in general with its whole lighting on the secondary power supply, "
             + "for 100% standby lighting", Assert.Single(Said(document, rooms[1])));
         normal.Supply = CircuitSupply.Essential;
         Assert.Empty(Said(document, rooms[1]));

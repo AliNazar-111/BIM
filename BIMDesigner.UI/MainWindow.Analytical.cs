@@ -50,26 +50,19 @@ public partial class MainWindow
             return;
         }
 
-        Mouse.OverrideCursor = Cursors.Wait;
-        try
+        // Worked out off the window's thread, a small window saying so where it takes more than a moment.
+        var started = DateTime.Now;
+        var analysis = Busy.Run(this, "Analyse", "Analysing the structure...", _ => StructuralAnalysis.Run(_document, model, StructuralLoading.Of(_document, model)));
+        if (AnalyticalToggle.IsChecked != true)
         {
-            var started = DateTime.Now;
-            var analysis = StructuralAnalysis.Run(_document, model, StructuralLoading.Of(_document, model));
-            if (AnalyticalToggle.IsChecked != true)
-            {
-                AnalyticalToggle.IsChecked = true;
-                ShowAnalytical();
-            }
+            AnalyticalToggle.IsChecked = true;
+            ShowAnalytical();
+        }
 
-            if (_analysisWindow is { IsLoaded: true } open) open.Show(analysis);
-            else Open(ref _analysisWindow, () => new AnalysisWindow(this, analysis), this);
-            StatusHint.Text = $"Analysed in {(DateTime.Now - started).TotalSeconds:0.0} s: {analysis.Solver.NodeCount} nodes, {analysis.Solver.Beams.Count} beams, {analysis.Solver.Shells.Count} triangles" +
-                              (analysis.Problems.Count > 0 ? $" - {analysis.Problems[0]}" : ".");
-        }
-        finally
-        {
-            Mouse.OverrideCursor = null;
-        }
+        if (_analysisWindow is { IsLoaded: true } open) open.Show(analysis);
+        else Open(ref _analysisWindow, () => new AnalysisWindow(this, analysis), this);
+        StatusHint.Text = $"Analysed in {(DateTime.Now - started).TotalSeconds:0.0} s: {analysis.Solver.NodeCount} nodes, {analysis.Solver.Beams.Count} beams, {analysis.Solver.Shells.Count} triangles" +
+                          (analysis.Problems.Count > 0 ? $" - {analysis.Problems[0]}" : ".");
     }
 
     /// <summary>The analysed structure's deflected shape in 3D, or none.</summary>
@@ -105,19 +98,14 @@ public partial class MainWindow
         };
         if (dialog.ShowDialog(this) != true) return;
 
-        Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            SafExport.Save(_document, dialog.FileName);
+            Busy.Run(this, "Export SAF", "Exporting the analytical model...", _ => SafExport.Save(_document, dialog.FileName));
             StatusHint.Text = $"The analytical model written as SAF {SafExport.Version}: {Path.GetFileName(dialog.FileName)}.";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             MessageBox.Show(this, $"Could not write the SAF file.\n\n{exception.Message}", "Export SAF", MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
-        finally
-        {
-            Mouse.OverrideCursor = null;
         }
     }
 
@@ -133,25 +121,26 @@ public partial class MainWindow
         };
         if (dialog.ShowDialog(this) != true) return;
 
-        Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            IfcExport.Save(_document, dialog.FileName, new IfcExportOptions
+            Busy.Run(this, "Export IFC with Analytical Model", "Gathering the model", work => IfcExport.Save(_document, dialog.FileName, new IfcExportOptions
             {
                 ApplicationVersion = AppVersion,
                 AuthorGivenName = Environment.UserName,
                 Organisation = _document.ProjectInformation.Client,
-                Analytical = true
-            });
+                Analytical = true,
+                Progress = (doing, share) => work.Say($"Exporting IFC: {doing.ToLowerInvariant()}...", share),
+                Cancel = work.Token
+            }), stoppable: true);
             StatusHint.Text = $"The model written as IFC4 with its analytical model: {Path.GetFileName(dialog.FileName)}.";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusHint.Text = "IFC export stopped: no file written.";
         }
         catch (Exception exception)
         {
             MessageBox.Show(this, $"Could not write the IFC file.\n\n{exception.Message}", "Export IFC with Analytical Model", MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
-        finally
-        {
-            Mouse.OverrideCursor = null;
         }
     }
 }

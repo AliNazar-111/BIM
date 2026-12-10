@@ -250,8 +250,8 @@ public static class Units
         mmPerMetre = 0;
         text = text?.Trim() ?? string.Empty;
         if (!Imperial)
-            return double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out mmPerMetre)
-                   || double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out mmPerMetre);
+            return (double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out mmPerMetre)
+                    || double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out mmPerMetre)) && double.IsFinite(mmPerMetre);
 
         if (!text.EndsWith('"') && !text.EndsWith("in", StringComparison.OrdinalIgnoreCase)) text += "\"";
         if (!TryParseLength(text, out var perFoot)) return false;
@@ -307,7 +307,7 @@ public static class Units
             {
                 if (!double.TryParse(text[..^suffix.Length].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var metric)) return false;
                 mm = metric * factor;
-                return true;
+                return double.IsFinite(mm);
             }
 
         // Feet and inches, with their marks or words.
@@ -319,13 +319,14 @@ public static class Units
             var inches = match.Groups["inches"].Success ? Inches(match.Groups["inches"].Value) : 0;
             if (double.IsNaN(feet) || double.IsNaN(inches)) return false;
             mm = sign * (feet * MillimetresPerFoot + inches * MillimetresPerInch);
-            return true;
+            return double.IsFinite(mm);
         }
 
         // A bare number: the project's own unit.
+        // "NaN" and "Infinity" read as numbers, and are not lengths: a file cannot be saved holding one.
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var bare)) return false;
         mm = Imperial ? bare * MillimetresPerFoot : bare;
-        return true;
+        return double.IsFinite(mm);
     }
 
     /// <summary>An area as typed, in mm²: "12.5 m²", "1200 sq ft", "1200 SF"; bare, the project's own unit.</summary>
@@ -362,7 +363,7 @@ public static class Units
 
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) return false;
         result = number * factor;
-        return true;
+        return double.IsFinite(result);
     }
 
     // 12'-6 1/2", 12' 6", 12'6", 12', 6", 6 1/2", 1/2", 12.5', 150", 12 ft 6 in, 12ft, 6in, -1'-6"

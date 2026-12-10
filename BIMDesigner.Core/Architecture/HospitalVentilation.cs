@@ -66,9 +66,9 @@ public static class HospitalVentilation
     /// <summary>The room of Appendix 2, chapter 8 or Tables 2 to 6 a room of healthcare premises is, by its name; none for one they leave to the Building Regulations.</summary>
     public static HealthAirKind? KindOf(Room room)
     {
-        var words = Toilets.WordsOf(room.Name);
+        var words = HealthNames.WordsOf(room.Name);
         bool Word(params string[] some) => some.Any(words.Contains);
-        bool Named(params string[] some) => some.Any(word => room.Name.Contains(word, StringComparison.OrdinalIgnoreCase));
+        bool Named(params string[] some) => HealthNames.Has(room.Name, some);
         if (Named("en-suite", "ensuite", "en suite")) return new("single room's WC", AirMode.Extract, 3, AirPressure.Negative, "Appendix 2");
         if (Named("toilet", "wc", "w.c", "lavator", "washroom", "bathroom", "shower")) return new("ward's communal toilet", AirMode.Extract, 6, AirPressure.Negative, "Appendix 2");
         if (Named("dirty utility", "sluice", "disposal")) return new("dirty utility or sluice", AirMode.Extract, 6, AirPressure.Negative, "Appendix 2, 8.47");
@@ -76,7 +76,11 @@ public static class HospitalVentilation
         if (Named("sterile pack", "sterile store")) return new("sterile pack store", AirMode.Supply, 6, AirPressure.Positive, "8.50");
         if (Named("specimen store")) return new("specimen store", AirMode.Extract, 0, AirPressure.Negative, "Appendix 2");
         if (Named("endoscope reprocessing", "endoscope decontamination", "reprocessing")) return new("endoscope reprocessing room", AirMode.Extract, 10, AirPressure.Negative, "Appendix 2");
-        if (Named("lecture", "office", "kitchen", "store", "corridor", "lobby", "stair", "plant", "changing", "locker")) return null;
+        if (HealthNames.Support(room)) return null;
+
+        // A recovery room is one whatever it recovers from: Theatre Recovery, Endoscopy Recovery, a recovery bay.
+        if (Named("sedation") && Named("recovery")) return new("sedation recovery room", AirMode.Both, 10, AirPressure.None, "8.16, Appendix 2");
+        if (Named("recovery")) return new("recovery room", AirMode.Both, 15, AirPressure.Neutral, "8.14, 8.57");
         if (Named("lay-up", "lay up", "layup")) return new("lay-up preparation room", AirMode.Supply, 22, AirPressure.Positive, "8.35, Appendix 7");
         if (Named("anaesthetic", "anesthetic")) return new("anaesthetic room", AirMode.Both, 15, AirPressure.Positive, "8.42, 8.44");
         if (Named("operating", "theatre")) return new("operating theatre", AirMode.Supply, 22, AirPressure.Positive, "8.36, Appendix 7");
@@ -87,7 +91,7 @@ public static class HospitalVentilation
         if (Named("imaging", "x-ray", "xray", "radiograph", "fluoroscop", "angiograph", "interventional") || Word("mri", "ct"))
             return new("imaging room", AirMode.Both, 10, AirPressure.Positive, "8.129, Appendix 2");
         if (Named("neonatal", "special care baby") || Word("nicu", "scbu")) return new("neonatal unit", AirMode.Both, 10, AirPressure.Positive, "Table 5");
-        if (Named("birthing", "delivery room", "delivery suite", "labour")) return new("birthing room", AirMode.Both, 10, AirPressure.Neutral, "Table 5");
+        if (HealthNames.Birthing(room)) return new("birthing room", AirMode.Both, 10, AirPressure.Neutral, "Table 5");
         if (Named("isolation") && Named("infectious", "negative pressure", "category 2", "category 3"))
             return new("infectious diseases isolation room", AirMode.Extract, 10, AirPressure.Negative, "Table 4");
         if (Named("isolation")) return null;
@@ -96,12 +100,11 @@ public static class HospitalVentilation
         if (Named("intensive care", "critical care", "high dependency") || Word("icu", "itu", "hdu", "ccu"))
             return new("critical care area", AirMode.Supply, 10, AirPressure.Positive, "Table 3");
         if (Named("sedation")) return new("sedation recovery room", AirMode.Both, 10, AirPressure.None, "8.16, Appendix 2");
-        if (Named("recovery")) return new("recovery room", AirMode.Both, 15, AirPressure.Neutral, "8.14, 8.57");
         if (Named("treatment", "procedure", "dental", "resus")) return new("treatment room", AirMode.Both, 10, AirPressure.Neutral, "Table 2");
         if (Named("waiting") && (Named("emergency", "a&e", "a & e", "accident") || Word("ed")))
             return new("emergency department waiting area", AirMode.Both, 6, AirPressure.None, "Appendix 2");
         if (Named("single", "side room", "bedroom", "patient room")) return new("single room", AirMode.Any, 6, AirPressure.NeutralOrNegative, "Appendix 2");
-        if (Named("ward", "multi-bed", "multi bed", "dormitory") || Word("bay", "bays")) return new("general ward", AirMode.SupplyOrNatural, 6, AirPressure.None, "Appendix 2");
+        if (HealthNames.Ward(room) || Named("multi-bed", "multi bed", "dormitory") || HealthNames.BedBay(room)) return new("general ward", AirMode.SupplyOrNatural, 6, AirPressure.None, "Appendix 2");
         return null;
     }
 

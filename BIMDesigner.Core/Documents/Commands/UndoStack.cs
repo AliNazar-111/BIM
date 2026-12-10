@@ -89,22 +89,30 @@ public sealed class UndoStack
         }
         catch (Exception failure)
         {
-            TakeBack(command.Undo);
-            throw new EditFailedException(command.Name, failure);
+            throw new EditFailedException(command.Name, failure, TakeBack(command.Undo));
         }
         finally { _applying--; }
 
         Record(command);
     }
 
-    /// <summary>Undoes what a step that went wrong had done, as far as it can: it is the step's own failure that is told, not this.</summary>
-    private void TakeBack(Action undo)
+    /// <summary>
+    /// Undoes what a step that went wrong had done, as far as it can: it is the step's own failure that is told. Where taking it back
+    /// goes wrong too, what went wrong then is given back, to be told with it - the model is not as it was, so it is not said to be -
+    /// and the project marked changed, being now as no file has it.
+    /// </summary>
+    private Exception? TakeBack(Action undo)
     {
         _isReplaying = true;
-        try { undo(); }
-        catch (Exception)
+        try
         {
-            // Nothing more can be done for it here.
+            undo();
+            return null;
+        }
+        catch (Exception stuck)
+        {
+            _cleanDepth = -1;
+            return stuck;
         }
         finally { _isReplaying = false; }
     }
@@ -117,11 +125,24 @@ public sealed class UndoStack
     {
         if (_isReplaying) return;
 
-        if (Hold?.Invoke(command) is var (follow, refused))
+        // What holds the model after an edit going wrong - a lock that cannot be read, a shared copy that
+        // cannot be borrowed in - leaves the edit taken back, not done with nothing to undo it by.
+        (IUndoableCommand? Follow, string? Refused)? held;
+        try
+        {
+            held = Hold?.Invoke(command);
+        }
+        catch (Exception failure)
+        {
+            throw new EditFailedException(command.Name, failure, TakeBack(command.Undo));
+        }
+
+        if (held is var (follow, refused))
         {
             if (refused is not null)
             {
-                TakeBack(command.Undo);
+                if (TakeBack(command.Undo) is { } stuck)
+                    throw new EditFailedException(command.Name, new InvalidOperationException(refused), stuck);
                 Refused?.Invoke(this, refused);
                 return;
             }
@@ -155,8 +176,7 @@ public sealed class UndoStack
         catch (Exception failure)
         {
             _isReplaying = false;
-            TakeBack(command.Redo);
-            throw new EditFailedException($"Undo {command.Name}", failure);
+            throw new EditFailedException($"Undo {command.Name}", failure, TakeBack(command.Redo));
         }
         finally { _isReplaying = false; _applying--; }
 
@@ -177,8 +197,7 @@ public sealed class UndoStack
         catch (Exception failure)
         {
             _isReplaying = false;
-            TakeBack(command.Undo);
-            throw new EditFailedException($"Redo {command.Name}", failure);
+            throw new EditFailedException($"Redo {command.Name}", failure, TakeBack(command.Undo));
         }
         finally { _isReplaying = false; _applying--; }
 

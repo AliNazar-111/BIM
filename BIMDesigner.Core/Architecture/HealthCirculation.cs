@@ -60,7 +60,7 @@ public static class HealthCirculation
     /// <summary>Whether the building is healthcare premises the note is for: a hospital, or a health centre, clinic or surgery, in England.</summary>
     public static bool Applies(BimDocument document) => (Hospitals.Is(document) || Hospitals.HealthCentre(document)) && Circulation.Applies(document);
 
-    private static bool Named(Room room, params string[] words) => words.Any(word => room.Name.Contains(word, StringComparison.OrdinalIgnoreCase));
+    private static bool Named(Room room, params string[] words) => HealthNames.Named(room, words);
 
     /// <summary>A room as it is called: its name and its number.</summary>
     private static string Label(Room room) => room.Number.Length > 0 ? $"{room.Name} {room.Number}" : room.Name;

@@ -59,11 +59,11 @@ public static class MedicalGases
 
     private static bool Has(string name, params string[] some) => some.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
 
-    private static bool Named(Room room, params string[] some) => Has(room.Name, some);
+    private static bool Named(Room room, params string[] some) => HealthNames.Named(room, some);
 
     private static bool Word(Room room, params string[] some)
     {
-        var words = Toilets.WordsOf(room.Name);
+        var words = HealthNames.WordsOf(room.Name);
         return some.Any(words.Contains);
     }
 
@@ -146,7 +146,7 @@ public static class MedicalGases
         {
             var spaces = provision!.Space switch
             {
-                "bed space" or "trolley space" or "station" => Inside(room, type => type.Form is ComponentForm.Bed || Has(type.Name, "trolley", "dialysis chair")).Count,
+                "bed space" or "trolley space" or "station" => Inside(room, type => type.Form is ComponentForm.Bed or ComponentForm.Cot || Has(type.Name, "trolley", "dialysis chair")).Count,
                 "cot space" => Inside(room, type => type.Form == ComponentForm.Cot).Count,
                 _ => 1
             };
@@ -195,7 +195,7 @@ public static class MedicalGases
         // 3.13: critical care's terminal units on both sides of each bed, from its A and B circuits.
         foreach (var room in needing.Select(entry => entry.Room).Where(CriticalCare.BedArea))
         {
-            var placed = Inside(room, type => type.Form == ComponentForm.Bed);
+            var placed = Inside(room, type => type.Form is ComponentForm.Bed or ComponentForm.Cot);
             var mine = Inside(room, type => GasOf(type) is not null);
             if (placed.Count == 0 || mine.Count == 0) continue;
             var oneSided = placed.Count(bed =>

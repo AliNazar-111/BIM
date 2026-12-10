@@ -257,26 +257,44 @@ internal sealed class ClashDetectiveWindow : System.Windows.Window
     {
         var tests = all ? Document.ClashTests.ToList() : Test is { } one ? new List<ClashTest> { one } : new List<ClashTest>();
         if (tests.Count == 0) return;
-        Cursor = System.Windows.Input.Cursors.Wait;
+        var document = Document;
+        var name = all ? "Run Clash Tests" : $"Run {tests[0].Name}";
+
+        // The shapes built and the pairs found off the window's thread, a small window saying which test, with Stop; then recorded
+        // here, as one step - stopped, nothing is.
+        IReadOnlyList<(ClashTest Test, IReadOnlyList<(Guid A, Guid B, Core.Geometry.Point3D Point, double Distance, string Said)> Found)> searched;
         try
         {
-            var found = 0;
-            var meshes = Core.Views.ModelMeshBuilder.Build(Document);
-            Change(all ? "Run Clash Tests" : $"Run {tests[0].Name}", () =>
+            searched = Busy.Run(this, name, "Building the model's shapes...", work =>
             {
-                foreach (var test in tests)
+                var meshes = Core.Views.ModelMeshBuilder.Build(document);
+                var each = new List<(ClashTest, IReadOnlyList<(Guid A, Guid B, Core.Geometry.Point3D Point, double Distance, string Said)>)>();
+                for (var i = 0; i < tests.Count; i++)
                 {
-                    var run = Document.ClashTests.First(each => each.Id == test.Id);
-                    found += ClashDetective.Run(Document, run, DateTime.Now, meshes).Count;
+                    work.Say($"Running {tests[i].Name} ({i + 1} of {tests.Count})...", (double)i / tests.Count);
+                    each.Add((tests[i], ClashDetective.Search(document, tests[i], meshes, work.Token)));
                 }
-            });
-            if (found == 0) DialogLook.Say(_problem, "No open clashes.");
-            else DialogLook.Warn(_problem, $"{found} open clash{(found == 1 ? "" : "es")}.");
+
+                return (IReadOnlyList<(ClashTest, IReadOnlyList<(Guid A, Guid B, Core.Geometry.Point3D Point, double Distance, string Said)>)>)each;
+            }, stoppable: true);
         }
-        finally
+        catch (OperationCanceledException)
         {
-            Cursor = null;
+            DialogLook.Say(_problem, "Stopped: nothing recorded, the results as they were.");
+            return;
         }
+
+        var found = 0;
+        Change(name, () =>
+        {
+            foreach (var (test, hits) in searched)
+            {
+                var run = Document.ClashTests.First(each => each.Id == test.Id);
+                found += ClashDetective.Record(Document, run, DateTime.Now, hits).Count;
+            }
+        });
+        if (found == 0) DialogLook.Say(_problem, "No open clashes.");
+        else DialogLook.Warn(_problem, $"{found} open clash{(found == 1 ? "" : "es")}.");
     }
 
     private void ShowTest()

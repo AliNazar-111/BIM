@@ -7,6 +7,7 @@ using BIMDesigner.Core.Elements;
 using BIMDesigner.Core.Materials;
 using BIMDesigner.Core.Views;
 using BIMDesigner.Infrastructure.Collaboration;
+using BIMDesigner.Infrastructure.Diagnostics;
 using Microsoft.Win32;
 
 namespace BIMDesigner.UI;
@@ -92,20 +93,19 @@ public partial class MainWindow
     /// </summary>
     internal void EnableWorksharing(string centralPath)
     {
-        Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            WorkshareSession.Enable(_document, centralPath);
-            var session = WorkshareSession.CreateLocal(centralPath, WorkshareUser, LocalCopiesFolder);
+            var (user, folder) = (WorkshareUser, LocalCopiesFolder);
+            var session = Busy.Run(this, "Worksharing", "Saving the central model and your local copy of it...", _ =>
+            {
+                WorkshareSession.Enable(_document, centralPath);
+                return WorkshareSession.CreateLocal(centralPath, user, folder);
+            });
             TakeUpShared(session, $"Shared: the central model is {centralPath}, issue 1; you work in your local copy, {session.LocalPath}. Others open the central to get theirs.");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             StatusHint.Text = $"Could not share it: {error.Message}";
-        }
-        finally
-        {
-            Mouse.OverrideCursor = null;
         }
     }
 
@@ -134,19 +134,21 @@ public partial class MainWindow
     internal void Synchronize(string comment, bool relinquish)
     {
         if (!RequireShared()) return;
-        Mouse.OverrideCursor = Cursors.Wait;
+        var session = _workshare!;
         try
         {
-            var result = _workshare!.Synchronize(comment, relinquish);
-            TakeUpShared(_workshare, result.Said);
+            // Merged and written off the window's thread, a small window saying so; not stopped part-way - the central half written to.
+            var result = Busy.Run(this, "Synchronize with Central", "Sending your changes and bringing back the others'...", _ => session.Synchronize(comment, relinquish));
+            TakeUpShared(session, result.Said);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             StatusHint.Text = $"Could not synchronise: {error.Message}";
         }
-        finally
+        catch (BIMDesigner.Infrastructure.Serialization.ProjectFileException error)
         {
-            Mouse.OverrideCursor = null;
+            StatusHint.Text = "Could not synchronise.";
+            MessageBox.Show(this, error.Message, "Could not synchronise", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -156,21 +158,36 @@ public partial class MainWindow
     internal void ReloadLatest()
     {
         if (!RequireShared()) return;
+        var session = _workshare!;
         try
         {
-            var result = _workshare!.ReloadLatest();
-            TakeUpShared(_workshare, result.Said);
+            var result = Busy.Run(this, "Reload Latest", "Bringing in the others' changes...", _ => session.ReloadLatest());
+            TakeUpShared(session, result.Said);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             StatusHint.Text = $"Could not reload: {error.Message}";
+        }
+        catch (BIMDesigner.Infrastructure.Serialization.ProjectFileException error)
+        {
+            StatusHint.Text = "Could not reload.";
+            MessageBox.Show(this, error.Message, "Could not reload", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
     private void OnRelinquish(object sender, RoutedEventArgs e)
     {
         if (!RequireShared()) return;
-        StatusHint.Text = _workshare!.Relinquish();
+        try
+        {
+            StatusHint.Text = _workshare!.Relinquish();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            StatusHint.Text = $"Nothing was let go: {error.Message}";
+            return;
+        }
+
         Plan.RefreshModel();
         _worksetsWindow?.Refresh();
     }
@@ -229,7 +246,21 @@ public partial class MainWindow
         }
         else if (choice == 1 && _workshare is { } session)
         {
-            var registry = session.Registry();
+            ShareRegistry registry;
+            try
+            {
+                registry = session.Registry();
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // Who has what cannot be read just now: nothing coloured as anyone's, rather than everything as nobody's said as true.
+                StatusHint.Text = $"Who has what cannot be shown: {error.Message}";
+                _document.ViewSettings.Display = null;
+                Plan.RefreshModel();
+                Model3D.Rebuild();
+                return;
+            }
+
             var me = session.User;
             _document.ViewSettings.Display = element => registry.OwnerOf(element.Id, element.Workset) is { } owner
                 ? new ElementStyle(Colour: owner == me ? Mine : Palette[Math.Abs(StringComparer.OrdinalIgnoreCase.GetHashCode(owner)) % Palette.Length])
@@ -298,9 +329,24 @@ public partial class MainWindow
                 _requestsWindow?.Refresh();
             }
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            // The central's folder out of reach for now: looked at again in a few seconds.
+            // The central's folder out of reach for now, or its sharing record damaged: looked at again in a few seconds,
+            // and said once - not raised as something gone wrong every three seconds, each time keeping a recovery copy.
+            if (_centralTrouble == error.Message) return;
+            _centralTrouble = error.Message;
+            StatusHint.Text = error.Message;
+            AppLog.Info($"The central model could not be looked at: {error.Message}");
+            return;
+        }
+
+        if (_centralTrouble is not null)
+        {
+            _centralTrouble = null;
+            StatusHint.Text = "The central model can be reached again.";
         }
     }
+
+    /// <summary>What was last said of the central model being out of reach, so it is said once.</summary>
+    private string? _centralTrouble;
 }

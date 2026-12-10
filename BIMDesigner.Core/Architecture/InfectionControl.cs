@@ -6,7 +6,7 @@ namespace BIMDesigner.Core.Architecture;
 
 /// <summary>
 /// A healthcare building's infection prevention and control by Health Building Note 00-09 (2013): clinical wash-hand basins in clinical rooms
-/// without a plug or an overflow (3.30 to 3.32); no carpet in clinical rooms, utilities and sanitary rooms (3.82, 3.92, 3.114); no hot-air hand
+/// without a plug or an overflow (3.30 to 3.32); no carpet in clinical rooms, utilities and sanitary rooms (3.82, 3.92, 3.115); no hot-air hand
 /// dryer in a clinical area or by where patients sleep (3.60, 3.99); a dirty utility's clinical basin, slop hopper and separate sink (3.72), a
 /// treatment room's clinical basin (3.81), a cleaners' room's sink and slop hopper or janitorial unit and wash-hand basin (3.89), a ward
 /// kitchen's own wash-hand basin (3.147); an emergency department's isolation room (3.21), an in-patient storey's waste hold (3.155), and a
@@ -20,7 +20,7 @@ public static class InfectionControl
 
     private static bool Has(string name, params string[] some) => some.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
 
-    private static bool Named(Room room, params string[] some) => Has(room.Name, some);
+    private static bool Named(Room room, params string[] some) => HealthNames.Named(room, some);
 
     /// <summary>What a room has none of, as said: no a; no a, and no b; no a, no b, and no c.</summary>
     private static string None(IReadOnlyList<string> missing) =>
@@ -88,9 +88,9 @@ public static class InfectionControl
             if (clinical && fitted.Where(type => type.Form == ComponentForm.Basin && !ClinicalBasin(type)).Select(type => type.Name).Distinct().ToList() is { Count: > 0 } plain)
                 found.Add((room, $"its basin, {string.Join(", ", plain)}, is not a clinical wash-hand basin - {Hbn} (3.30 to 3.32) asks clinical wash-hand basins wall-mounted with concealed fixings, with no plug, no recess for one and no overflow"));
 
-            // 3.82, 3.92, 3.114: no carpet where body fluids may be spilt or the floor is wet.
+            // 3.82, 3.92, 3.115: no carpet where body fluids may be spilt or the floor is wet (3.114 is the floor's slip resistance).
             if ((clinical || sanitary || Cleaners(room)) && Has(room.FloorFinish, "carpet"))
-                found.Add((room, $"its floor is {room.FloorFinish} - {Hbn} ({(sanitary ? "3.92, 3.114" : "3.82, 3.92")}) asks no carpet where body fluids may be spilt or the floor is wet: a sealed, impervious floor, coved to the walls (3.110)"));
+                found.Add((room, $"its floor is {room.FloorFinish} - {Hbn} ({(sanitary ? "3.92, 3.115" : "3.82, 3.92, 3.115")}) asks no carpet where body fluids may be spilt or the floor is wet: a sealed, impervious floor, coved to the walls (3.110)"));
 
             // 3.60, 3.99: no hot-air hand dryer in a clinical area, nor by where patients sleep.
             if (fitted.Any(HotAir))

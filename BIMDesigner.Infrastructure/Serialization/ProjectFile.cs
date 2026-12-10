@@ -32,18 +32,34 @@ public sealed class ProjectFileException : Exception
 /// </summary>
 public static partial class ProjectFile
 {
-    /// <summary>Raised by one when the format changes in a way older builds cannot read.</summary>
-    public const int CurrentFormatVersion = 3;
+    /// <summary>
+    /// Raised by one when the format changes in a way older builds cannot read.
+    ///
+    /// Format 4: a footing built plain keeps its bars, said plain by a flag rather than by having
+    /// none; and nothing set to nought is saved as if it were not set. Builds before it read every
+    /// field they did not know as not there, and dropped it on saving; from it on, a build that
+    /// meets a field it does not know says so as the file opens, and again before saving over it.
+    /// </summary>
+    public const int CurrentFormatVersion = 4;
 
     public const string Extension = ".bimx";
 
     public const string FileFilter = "BIMDesigner project (*.bimx)|*.bimx|All files (*.*)|*.*";
 
+    // A value gone wrong - nought divided by nought - is written as "NaN" rather than failing the
+    // save: what was made is kept, and the reading side falls back where a number is not one.
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals
+    };
+
+    // Read first refusing what is not known, so a file from a newer build is noticed at no cost to any other.
+    private static readonly JsonSerializerOptions Strict = new(Options)
+    {
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
     };
 
     // ---- saving ----------------------------------------------------------------
@@ -870,7 +886,7 @@ public static partial class ProjectFile
                 Fanlight = type.Fanlight.ToString(),
                 MullionWidth = type.MullionWidth,
                 Shutters = type.Shutters == WindowShutters.None ? null : type.Shutters.ToString(),
-                ShutterFinish = type.Shutters == WindowShutters.None ? null : type.ShutterFinish,
+                ShutterFinish = type.Shutters == WindowShutters.None && type.ShutterFinish == "Painted Black" ? null : type.ShutterFinish,
                 SmokeVent = type.SmokeVent == SmokeVentKind.None ? null : type.SmokeVent.ToString(),
                 SmokeVentArea = type.SmokeVentArea > 0 ? type.SmokeVentArea : null
             };
@@ -1361,14 +1377,14 @@ public static partial class ProjectFile
             dto.WallFootings.Add(new WallFootingDto
             {
                 Id = footing.Id, TypeId = footing.TypeId, LevelId = footing.LevelId, WallId = footing.WallId, Depth = footing.Depth,
-                Eccentricity = footing.Eccentricity, Stepped = footing.Stepped ? null : false, Bars = footing.Reinforced ? footing.Bars : null, Fixity = footing.Fixity == SupportFixity.Pinned ? null : footing.Fixity.ToString(), Mark = footing.Mark, Comments = footing.Comments
+                Eccentricity = footing.Eccentricity, Stepped = footing.Stepped ? null : false, Bars = footing.Bars, Reinforced = footing.Reinforced ? null : false, Fixity = footing.Fixity == SupportFixity.Pinned ? null : footing.Fixity.ToString(), Mark = footing.Mark, Comments = footing.Comments
             });
 
         foreach (var pad in document.All<PadFooting>())
             dto.PadFootings.Add(new PadFootingDto
             {
                 Id = pad.Id, TypeId = pad.TypeId, LevelId = pad.LevelId, ColumnId = pad.ColumnId, X = pad.Location.X, Y = pad.Location.Y,
-                Rotation = pad.Rotation, Depth = pad.Depth, Bars = pad.Reinforced ? pad.Bars : null, Fixity = pad.Fixity == SupportFixity.Pinned ? null : pad.Fixity.ToString(), Mark = pad.Mark, Comments = pad.Comments
+                Rotation = pad.Rotation, Depth = pad.Depth, Bars = pad.Bars, Reinforced = pad.Reinforced ? null : false, Fixity = pad.Fixity == SupportFixity.Pinned ? null : pad.Fixity.ToString(), Mark = pad.Mark, Comments = pad.Comments
             });
 
         foreach (var raft in document.All<RaftFoundation>())
@@ -1410,16 +1426,16 @@ public static partial class ProjectFile
                 WaterDemand = type.WaterDemand == TreeWaterDemand.Unknown ? null : type.WaterDemand.ToString(),
                 StemDiameter = type.StemDiameter > 0 ? type.StemDiameter : null,
                 HotWater = type.Form == ComponentForm.Boiler && type.HotWater != BoilerHotWater.Combi ? type.HotWater.ToString() : null,
-                FlowRate = type.FlowRate > 0 ? type.FlowRate : null, FlushVolume = type.FlushVolume > 0 ? type.FlushVolume : null,
-                PartFlushVolume = type.PartFlushVolume > 0 ? type.PartFlushVolume : null, Capacity = type.Capacity > 0 ? type.Capacity : null,
-                WaterPerUse = type.WaterPerUse > 0 ? type.WaterPerUse : null,
+                FlowRate = Kept(type.FlowRate), FlushVolume = Kept(type.FlushVolume),
+                PartFlushVolume = Kept(type.PartFlushVolume), Capacity = Kept(type.Capacity),
+                WaterPerUse = Kept(type.WaterPerUse),
                 Access = type.Form == ComponentForm.DrainAccess ? type.Access.ToString() : null,
                 HeatOutput = HeatsOrHeated(type.Form) ? type.HeatOutput : null,
                 CoolingOutput = type.CoolingOutput > 0 ? type.CoolingOutput : null,
-                GasInput = type.GasInput > 0 ? type.GasInput : null,
+                GasInput = Kept(type.GasInput),
                 Flue = type.Flue == ApplianceFlue.Usual ? null : type.Flue.ToString(),
-                Coverage = type.Coverage > 0 ? type.Coverage : null, KFactor = type.KFactor > 0 ? type.KFactor : null,
-                Temperature = type.Temperature > 0 ? type.Temperature : null, SupplyPressure = type.SupplyPressure > 0 ? type.SupplyPressure : null,
+                Coverage = Kept(type.Coverage), KFactor = Kept(type.KFactor),
+                Temperature = Kept(type.Temperature), SupplyPressure = type.SupplyPressure > 0 ? type.SupplyPressure : null,
                 HeatExponent = type.Form is ComponentForm.Radiator or ComponentForm.TowelRail ? type.HeatExponent : null,
                 FloorOutput = type.Form == ComponentForm.UnderfloorHeating ? type.FloorOutput : null,
                 FloorOutputLimit = type.Form == ComponentForm.UnderfloorHeating ? type.FloorOutputLimit : null,
@@ -1427,16 +1443,16 @@ public static partial class ProjectFile
                 Airflow = type.Form is ComponentForm.HeatRecoveryUnit or ComponentForm.ExtractUnit ? type.Airflow : null,
                 AvailablePressure = type.Form is ComponentForm.HeatRecoveryUnit or ComponentForm.ExtractUnit ? type.AvailablePressure : null,
                 HeatRecovery = type.Form == ComponentForm.HeatRecoveryUnit ? type.HeatRecovery : null,
-                SpecificFanPower = type.SpecificFanPower > 0 ? type.SpecificFanPower : null,
-                SpaceEfficiency = type.SpaceEfficiency > 0 ? type.SpaceEfficiency : null,
-                WaterEfficiency = type.WaterEfficiency > 0 ? type.WaterEfficiency : null,
-                StandingLoss = type.StandingLoss > 0 ? type.StandingLoss : null,
+                SpecificFanPower = Kept(type.SpecificFanPower),
+                SpaceEfficiency = Kept(type.SpaceEfficiency),
+                WaterEfficiency = Kept(type.WaterEfficiency),
+                StandingLoss = Kept(type.StandingLoss),
                 PressureLoss = type.PressureLoss > 0 ? type.PressureLoss : null,
                 RatedAirflow = type.RatedAirflow > 0 ? type.RatedAirflow : null,
                 ContinuousRate = type.ContinuousRate > 0 ? type.ContinuousRate : null,
                 VentArea = type.VentArea > 0 ? type.VentArea : null,
-                Load = type.Load > 0 ? type.Load : null,
-                Lumens = type.Lumens > 0 ? type.Lumens : null,
+                Load = Kept(type.Load),
+                Lumens = Kept(type.Lumens),
                 Distribution = type.Kind == BuiltInCategory.LightingFixtures ? type.Distribution.ToString() : null,
                 Photometry = type.Photometry is { } photometry
                     ? new PhotometryDto
@@ -1446,8 +1462,8 @@ public static partial class ProjectFile
                     }
                     : null,
                 Ways = type.Form == ComponentForm.ConsumerUnit && type.Ways > 0 ? type.Ways : null,
-                SupplyRating = type.Form == ComponentForm.ConsumerUnit && type.SupplyRating > 0 ? type.SupplyRating : null,
-                ExternalImpedance = type.Form == ComponentForm.ConsumerUnit && type.ExternalImpedance > 0 ? type.ExternalImpedance : null,
+                SupplyRating = type.Form == ComponentForm.ConsumerUnit ? Kept(type.SupplyRating) : null,
+                ExternalImpedance = type.Form == ComponentForm.ConsumerUnit ? Kept(type.ExternalImpedance) : null,
                 SurgeProtection = type.Form == ComponentForm.ConsumerUnit ? type.SurgeProtection : null,
                 CombinedSewer = type.Form == ComponentForm.SurfaceWaterOutfall && type.CombinedSewer ? true : null,
                 Fuel = type.Fuel == ApplianceFuel.Gas ? null : type.Fuel.ToString(),
@@ -1727,13 +1743,24 @@ public static partial class ProjectFile
     public static BimDocument FromJson(string json)
     {
         ProjectFileDto? dto;
+        var unknown = new List<string>();
         try
         {
-            dto = JsonSerializer.Deserialize<ProjectFileDto>(json, Options);
+            dto = JsonSerializer.Deserialize<ProjectFileDto>(json, Strict);
         }
-        catch (JsonException e)
+        catch (JsonException)
         {
-            throw new ProjectFileException("This file is not a BIMDesigner project.", e);
+            // Something in it this build does not know - or it is not a project at all.
+            try
+            {
+                dto = JsonSerializer.Deserialize<ProjectFileDto>(json, Options);
+            }
+            catch (JsonException e)
+            {
+                throw new ProjectFileException("This file is not a BIMDesigner project.", e);
+            }
+
+            unknown = UnknownFields(json);
         }
 
         if (dto is null) throw new ProjectFileException("This file is empty.");
@@ -1743,8 +1770,108 @@ public static partial class ProjectFile
                 $"This project was saved by a newer version of BIMDesigner (format {dto.FormatVersion}). " +
                 $"This build reads up to format {CurrentFormatVersion}.");
 
-        return FromDto(dto);
+        _meshesLost = 0;
+        var document = FromDto(dto);
+
+        // A project saved before its library's types carried Uniclass codes gets them as a new one
+        // would; from format 4 on, a code left empty was left so.
+        if (dto.FormatVersion < 4) Core.Parameters.LibraryClassification.Classify(document);
+        document.NewerFields.AddRange(unknown);
+        document.OpenNotes.AddRange(Unread(dto, document));
+        if (_meshesLost > 0) document.OpenNotes.Add($"{_meshesLost} famil{(_meshesLost == 1 ? "y's" : "ies'")} imported shape could not be read, and {(_meshesLost == 1 ? "is" : "are")} shown as a box");
+        return document;
     }
+
+    /// <summary>
+    /// The fields of a file this build does not know - each once, by where it is: "walls[].glazing".
+    /// Read from the file as written, against the shape this build saves.
+    /// </summary>
+    public static List<string> UnknownFields(string json)
+    {
+        var found = new SortedSet<string>(StringComparer.Ordinal);
+        try
+        {
+            using var parsed = JsonDocument.Parse(json);
+            Walk(parsed.RootElement, typeof(ProjectFileDto), string.Empty, found);
+        }
+        catch (JsonException)
+        {
+        }
+
+        return found.ToList();
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Dictionary<string, System.Reflection.PropertyInfo>> Shapes = new();
+
+    private static void Walk(JsonElement json, Type type, string path, SortedSet<string> found)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (json.ValueKind == JsonValueKind.Array)
+        {
+            var item = type.IsArray ? type.GetElementType()
+                : type.IsGenericType && type.GetGenericArguments() is [var only] && typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ? only : null;
+            if (item is null) return;
+            foreach (var each in json.EnumerateArray()) Walk(each, item, path + "[]", found);
+            return;
+        }
+
+        if (json.ValueKind != JsonValueKind.Object || type.IsPrimitive || type == typeof(string) || type == typeof(object)) return;
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Dictionary<,>))
+        {
+            foreach (var entry in json.EnumerateObject()) Walk(entry.Value, type.GetGenericArguments()[1], path + "{}", found);
+            return;
+        }
+
+        var shape = Shapes.GetOrAdd(type, kind => kind.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(property => property.CanWrite && property.GetIndexParameters().Length == 0)
+            .GroupBy(property => property.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase));
+        foreach (var member in json.EnumerateObject())
+        {
+            var at = path.Length == 0 ? member.Name : path + "." + member.Name;
+            if (shape.TryGetValue(member.Name, out var property)) Walk(member.Value, property.PropertyType, at, found);
+            else found.Add(at);
+        }
+    }
+
+    /// <summary>
+    /// What of a file was not brought back, kind by kind: a thing placed in the model whose level,
+    /// host or type was gone, or whose shape was nothing - each array of placed things in the file
+    /// against what the project now holds.
+    /// </summary>
+    private static IEnumerable<string> Unread(ProjectFileDto dto, BimDocument document)
+    {
+        var present = new HashSet<Guid>(document.Elements.Select(element => element.Id));
+        foreach (var (property, id) in Placed)
+        {
+            if (property.GetValue(dto) is not System.Collections.IEnumerable items) continue;
+            var lost = items.Cast<object?>().Count(item => item is not null && id.GetValue(item) is Guid value && value != Guid.Empty && !present.Contains(value));
+            if (lost > 0) yield return $"{lost} {Spoken(property.Name, lost)} could not be placed - {(lost == 1 ? "its" : "their")} level, host or type gone, or {(lost == 1 ? "its" : "their")} shape nothing - and {(lost == 1 ? "was" : "were")} left out";
+        }
+    }
+
+    // Arrays whose items carry a level but are not elements of the model.
+    private static readonly HashSet<string> NotPlaced = new(StringComparer.Ordinal) { "WindowTypes", "DoorTypes" };
+
+    // The arrays of things placed in the model: those whose items are elements of the project.
+    private static readonly (System.Reflection.PropertyInfo Array, System.Reflection.PropertyInfo Id)[] Placed = typeof(ProjectFileDto).GetProperties()
+        .Where(property => property.PropertyType.IsGenericType && property.PropertyType.GetGenericTypeDefinition() == typeof(List<>))
+        .Select(property => (Array: property, Item: property.PropertyType.GetGenericArguments()[0]))
+        .Where(pair => !NotPlaced.Contains(pair.Array.Name) && pair.Item.GetProperty("Id") is { PropertyType: var kind } && kind == typeof(Guid)
+                       && pair.Item.GetProperties().Any(member => member.Name is "LevelId" or "WallId" or "HostId" or "HostWallId"))
+        .Select(pair => (pair.Array, pair.Item.GetProperty("Id")!))
+        .ToArray();
+
+    // "ImageUnderlays" -> "image underlays"; one of them, "image underlay".
+    private static string Spoken(string name, int count)
+    {
+        var words = System.Text.RegularExpressions.Regex.Replace(name, "(?<=[a-z])(?=[A-Z])", " ").ToLowerInvariant().Replace("cad ", "CAD ");
+        if (count != 1) return words;
+        return words.EndsWith("ies") ? words[..^3] + "y" : words.EndsWith("ses") || words.EndsWith("xes") ? words[..^2] : words.EndsWith('s') ? words[..^1] : words;
+    }
+
+    // Family shapes that could not be unpacked as the file was read; set as each is.
+    [ThreadStatic] private static int _meshesLost;
 
     /// <summary>
     /// Which layers turn round an exposed end, as a saved wall type meant it.
@@ -3470,7 +3597,7 @@ public static partial class ProjectFile
                 Depth = double.IsFinite(footing.Depth) && footing.Depth > 0 ? footing.Depth : 1000,
                 Eccentricity = double.IsFinite(footing.Eccentricity) ? footing.Eccentricity : 0,
                 Stepped = footing.Stepped != false,
-                Reinforced = footing.Bars is not null, Bars = footing.Bars ?? "3 H12",
+                Reinforced = footing.Reinforced ?? footing.Bars is not null, Bars = string.IsNullOrWhiteSpace(footing.Bars) ? "3 H12" : footing.Bars,
                 Fixity = ParseEnum(footing.Fixity, SupportFixity.Pinned),
                 Mark = footing.Mark ?? string.Empty, Comments = footing.Comments ?? string.Empty
             });
@@ -3483,7 +3610,7 @@ public static partial class ProjectFile
                 Id = pad.Id, TypeId = pad.TypeId, LevelId = pad.LevelId, ColumnId = carried,
                 Location = new Point2D(double.IsFinite(pad.X) ? pad.X : 0, double.IsFinite(pad.Y) ? pad.Y : 0),
                 Rotation = double.IsFinite(pad.Rotation) ? pad.Rotation : 0, Depth = double.IsFinite(pad.Depth) && pad.Depth > 0 ? pad.Depth : 1000,
-                Reinforced = pad.Bars is not null, Bars = pad.Bars ?? "H12 @ 200",
+                Reinforced = pad.Reinforced ?? pad.Bars is not null, Bars = string.IsNullOrWhiteSpace(pad.Bars) ? "H12 @ 200" : pad.Bars,
                 Fixity = ParseEnum(pad.Fixity, SupportFixity.Pinned),
                 Mark = pad.Mark ?? string.Empty, Comments = pad.Comments ?? string.Empty
             });
@@ -4237,13 +4364,15 @@ public static partial class ProjectFile
             var positions = Enumerable.Range(0, corners.Length / 3).Select(i => new Point3D(corners[3 * i], corners[3 * i + 1], corners[3 * i + 2])).ToList();
             var triangles = Unpacked<int>(dto.Triangles, sizeof(int));
             var edges = Unpacked<int>(dto.Edges, sizeof(int));
-            if (triangles.Any(index => index < 0 || index >= positions.Count) || edges.Any(index => index < 0 || index >= positions.Count)) return null;
-            return new ComponentMesh(positions, triangles, edges, dto.Source);
+            if (!triangles.Any(index => index < 0 || index >= positions.Count) && !edges.Any(index => index < 0 || index >= positions.Count))
+                return new ComponentMesh(positions, triangles, edges, dto.Source);
         }
         catch (FormatException)
         {
-            return null;
         }
+
+        _meshesLost++;
+        return null;
     }
 
     /// <summary>The railing type of a name in the library, for what an older project did not save of it.</summary>
@@ -4281,6 +4410,12 @@ public static partial class ProjectFile
     }
 
     /// <summary>A water figure from the file, or what is assumed of a fitting of its kind where the file has none.</summary>
+    /// <summary>
+    /// A family's figure as set, nought too: read back, one not saved takes the library's for its name
+    /// (an older file's), so nought set has to be said, or a WC asked to flush nothing would flush 6 litres again.
+    /// </summary>
+    private static double? Kept(double value) => double.IsFinite(value) && value >= 0 ? value : null;
+
     private static double Water(double? value, double assumed) => value is >= 0 and < 10000 ? value.Value : assumed;
 
     private static T ParseEnum<T>(string? text, T fallback) where T : struct, Enum =>

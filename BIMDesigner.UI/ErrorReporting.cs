@@ -87,6 +87,9 @@ public static class ErrorReporting
     /// <summary>What went wrong, as it is said: an edit that could not be done and was taken back, or something unexpected.</summary>
     public static string Said(Exception exception) => exception switch
     {
+        EditFailedException { TakenBack: false } stuck =>
+            $"{stuck.Edit} could not be done, and what it had begun could not all be taken back: the model may be left part changed. Look over what it "
+            + $"touched, or open the last saved copy. ({Innermost(stuck).Message}; then, taking it back: {Innermost(stuck.NotTakenBack!).Message})",
         EditFailedException failed =>
             $"{failed.Edit} could not be done, so what it had begun has been taken back: the model is as it was before it. ({Innermost(failed).Message})",
         _ => $"BIMDesigner ran into a problem it did not expect, and stopped what it was doing. ({Innermost(exception).Message})"
@@ -132,15 +135,24 @@ public static class ErrorReporting
         }
     }
 
-    /// <summary>One element could not be drawn and is left out: logged once, and said on the status bar.</summary>
+    /// <summary>
+    /// One element could not be drawn and is left out: logged once, and said on the status bar. Drawn on any thread - an analysis
+    /// building its meshes in the background as well as the window - so what has been logged is kept under a lock, and the window,
+    /// which only its own thread may touch, is found and told on that thread.
+    /// </summary>
     private static void NotDrawable(Element element, Exception exception)
     {
         var what = Regex.Replace(element.Category.ToString(), "(?<=[a-z])(?=[A-Z])", " ").ToLowerInvariant();
-        if (NotDrawn.Add(element.Id)) AppLog.Error($"One of the {what} ({element.Id}) could not be drawn, and is left out.", exception);
+        bool first;
+        lock (NotDrawn) first = NotDrawn.Add(element.Id);
+        if (first) AppLog.Error($"One of the {what} ({element.Id}) could not be drawn, and is left out.", exception);
 
         // Not while drawing: the status bar is told once the drawing is done.
-        if (Application.Current?.MainWindow is MainWindow main)
-            main.Dispatcher.BeginInvoke(() => main.Tell($"One of the {what} could not be drawn, and is left out of the drawing. What went wrong is in the log."));
+        Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (Application.Current?.MainWindow is MainWindow main)
+                main.Tell($"One of the {what} could not be drawn, and is left out of the drawing. What went wrong is in the log.");
+        });
     }
 
     private static string Signature(Exception exception) =>

@@ -57,13 +57,34 @@ public sealed class ShareRegistry
 
     private static string FileOf(string central) => Path.Combine(FolderOf(central), "registry.json");
 
-    /// <summary>The registry as it now is; a new one where there is none yet.</summary>
+    /// <summary>
+    /// The registry as it now is; a new one where there is none yet. One that cannot be read - damaged, or
+    /// half written by something other than BIMDesigner - is said as the central being out of reach is,
+    /// so nothing is borrowed or synchronised against it, and never taken as a new, empty one: that would
+    /// give away what everyone has borrowed and start the issues again.
+    /// </summary>
     public static ShareRegistry Read(string central)
     {
         var file = FileOf(central);
         if (!File.Exists(file)) return new ShareRegistry();
-        var registry = JsonSerializer.Deserialize<ShareRegistry>(File.ReadAllText(file), Options) ?? new ShareRegistry();
-        registry.WorksetOwners = new Dictionary<string, string>(registry.WorksetOwners, StringComparer.OrdinalIgnoreCase);
+        ShareRegistry registry;
+        try
+        {
+            registry = JsonSerializer.Deserialize<ShareRegistry>(File.ReadAllText(file), Options)
+                       ?? throw new JsonException("it is empty");
+        }
+        catch (JsonException error)
+        {
+            var at = error.LineNumber is { } line ? $" at line {line + 1}" : string.Empty;
+            throw new IOException($"The central model's sharing record cannot be read - {file} is damaged{at}. Nothing can be borrowed or synchronised "
+                                  + "until it is put back from a backup of the central model's folder.", error);
+        }
+
+        registry.WorksetOwners = new Dictionary<string, string>(registry.WorksetOwners ?? new(), StringComparer.OrdinalIgnoreCase);
+        registry.Owners ??= new();
+        registry.Versions ??= new();
+        registry.History ??= new();
+        registry.Requests ??= new();
         return registry;
     }
 
@@ -78,10 +99,13 @@ public sealed class ShareRegistry
 
     /// <summary>
     /// The lock beside a central model, held until disposed: waited for while someone else holds it,
-    /// up to a while; then why not.
+    /// up to a while; then why not. A central model that cannot be reached - its drive or folder gone -
+    /// is said so, not made again empty beside where it was, with nothing borrowed by anyone in it.
     /// </summary>
     public static FileStream Lock(string central, TimeSpan? wait = null)
     {
+        if (!File.Exists(central))
+            throw new IOException($"The central model cannot be reached: {central}.");
         Directory.CreateDirectory(FolderOf(central));
         var path = Path.Combine(FolderOf(central), "lock");
         var until = DateTime.UtcNow + (wait ?? TimeSpan.FromSeconds(15));

@@ -288,7 +288,7 @@ public sealed class CurtainWallType : ElementType
     public string FireRating { get; set; } = string.Empty;
 
     /// <summary>A new type with this one's settings, to change without touching any wall of this type.</summary>
-    public CurtainWallType Duplicate(string name) => new(name)
+    public CurtainWallType Duplicate(string name) => WithCommonOf(new CurtainWallType(name)
     {
         FireRating = FireRating,
         TypeMark = TypeMark,
@@ -333,7 +333,7 @@ public sealed class CurtainWallType : ElementType
         HeatTransferCoefficient = HeatTransferCoefficient,
         SafetyGlazing = SafetyGlazing,
         Manifestation = Manifestation
-    };
+    });
 
     /// <summary>Copies every setting of another type onto this one, keeping its own id. For undo.</summary>
     public void CopyFrom(CurtainWallType other)

@@ -25,7 +25,15 @@ public static class DrawFailures
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            Failed?.Invoke(element, exception);
+            // Saying so going wrong too - on a thread that may not touch the window - leaves this one element out, not the rest.
+            try
+            {
+                Failed?.Invoke(element, exception);
+            }
+            catch (Exception)
+            {
+            }
+
             return false;
         }
     }

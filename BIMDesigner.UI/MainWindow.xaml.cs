@@ -530,7 +530,18 @@ public partial class MainWindow : Window
         {
             var held = Core.Annotation.DimensionLocks.Hold(_document, command);
             if (held.Refused is not null || _workshare is null) return held;
-            if (BorrowForEdit() is not { } theirs) return held;
+            string? theirs;
+            try
+            {
+                theirs = BorrowForEdit();
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                // The central model out of reach: the edit is not made, rather than made without being borrowed.
+                theirs = $"Could not borrow it from the central model - {failure.Message} - so the edit was not made.";
+            }
+
+            if (theirs is null) return held;
             held.Follow?.Undo();
             return (null, theirs);
         };
@@ -617,6 +628,10 @@ public partial class MainWindow : Window
         // Shared: the Collaborate tab as it now is, and what opening it did said.
         RefreshCollaborate();
         if (sharedSaid is not null) Dispatcher.BeginInvoke(DispatcherPriority.Background, () => StatusHint.Text = sharedSaid);
+
+        // What the file held that could not be brought back said once, not found missing later.
+        if (OpeningSaid(document) is { } opening)
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, () => MessageBox.Show(this, opening, "Opened, with things left out", MessageBoxButton.OK, MessageBoxImage.Warning));
 
         // Fitting needs the canvas's real size. Right after a load the window may not have
         // laid out yet - especially on the first show, where it is still being resized to
@@ -2335,11 +2350,29 @@ public partial class MainWindow : Window
         return dialog.ShowDialog(this) == true && WriteTo(dialog.FileName);
     }
 
+    /// <summary>What opening a project's file left out, said as one message; null where it all came back.</summary>
+    internal static string? OpeningSaid(BimDocument document)
+    {
+        var lines = document.OpenNotes.Select(note => "- " + note).ToList();
+        if (document.NewerFields.Count > 0)
+            lines.Add($"- It was saved by a newer version of BIMDesigner, and holds {document.NewerFields.Count} kind{(document.NewerFields.Count == 1 ? string.Empty : "s")} of thing this one does not know " +
+                      $"({string.Join(", ", document.NewerFields.Take(5))}{(document.NewerFields.Count > 5 ? ", ..." : string.Empty)}). Saved from here, the file will not keep them: update BIMDesigner, or save under another name.");
+        return lines.Count == 0 ? null : "Opening this project, not everything in its file could be brought back:\n\n" + string.Join("\n", lines);
+    }
+
     private bool WriteTo(string path)
     {
+        // A file from a newer build: what this one does not know is not in what it writes.
+        if (_document.NewerFields.Count > 0 && MessageBox.Show(this,
+                $"This project was saved by a newer version of BIMDesigner, and holds things this one does not know ({string.Join(", ", _document.NewerFields.Take(5))}" +
+                $"{(_document.NewerFields.Count > 5 ? ", ..." : string.Empty)}).\n\nSaving from here leaves them out of {Path.GetFileName(path)}. Save anyway?",
+                "Save without what this version does not know?", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return false;
+
         try
         {
-            ProjectFile.Save(_document, path);
+            // Off the window's thread, a small window saying so where it takes more than a moment - a large project's file.
+            Busy.Run(this, "Save", $"Saving {Path.GetFileName(path)}...", _ => ProjectFile.Save(_document, path));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -2351,6 +2384,7 @@ public partial class MainWindow : Window
 
         _path = path;
         _history.MarkClean();
+        _document.NewerFields.Clear();
         Remember();
 
         // Saved: the recovery copy is not wanted any more.
@@ -5857,31 +5891,47 @@ public partial class MainWindow : Window
     {
         Model3D.StopPlaying();
         ExportWalkthroughButton.IsEnabled = PlayButton.IsEnabled = false;
+        var temporary = path + ".tmp";
+        (int Width, int Height) size = default;
         try
         {
-            await using var file = File.Create(path);
-            System.Windows.Media.Imaging.BitmapSource? first = null;
-            Infrastructure.Interoperability.AviWriter? video = null;
-            for (var frame = 0; frame < walk.Frames; frame++)
+            // Each frame pictured here, in the 3D view, while the main window takes no input - the model as it was when it began, not
+            // changed between frames - and a small window says how far along, with Stop: stopped, no video is left.
+            await Busy.RunHere(this, "Export Walkthrough", $"Exporting {walk.Name}...", async work =>
             {
-                Model3D.ShowFrame(walk, frame);
-                Model3D.UpdateLayout();
-                var picture = Model3D.RenderFrame();
-                first ??= picture;
-                video ??= new Infrastructure.Interoperability.AviWriter(file, first.PixelWidth, first.PixelHeight, walk.FramesPerSecond);
+                await using var file = File.Create(temporary);
+                Infrastructure.Interoperability.AviWriter? video = null;
+                for (var frame = 0; frame < walk.Frames; frame++)
+                {
+                    work.StopIfAsked();
+                    Model3D.ShowFrame(walk, frame);
+                    Model3D.UpdateLayout();
+                    var picture = Model3D.RenderFrame();
+                    if (video is null)
+                    {
+                        size = (picture.PixelWidth, picture.PixelHeight);
+                        video = new Infrastructure.Interoperability.AviWriter(file, picture.PixelWidth, picture.PixelHeight, walk.FramesPerSecond);
+                    }
 
-                var encoder = new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = 90 };
-                encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(picture));
-                using var jpeg = new MemoryStream();
-                encoder.Save(jpeg);
-                video.Add(jpeg.ToArray());
+                    var encoder = new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = 90 };
+                    encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(picture));
+                    using var jpeg = new MemoryStream();
+                    encoder.Save(jpeg);
+                    video.Add(jpeg.ToArray());
 
-                StatusHint.Text = $"Exporting {walk.Name}: frame {frame + 1} of {walk.Frames}.";
-                await Dispatcher.Yield(DispatcherPriority.Background);
-            }
+                    work.Say($"Exporting {walk.Name}: frame {frame + 1} of {walk.Frames}", (frame + 1.0) / walk.Frames);
+                    StatusHint.Text = $"Exporting {walk.Name}: frame {frame + 1} of {walk.Frames}.";
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                }
 
-            video?.Finish();
-            StatusHint.Text = $"{walk.Name} saved as a video: {walk.Frames} frames, {walk.Duration:0.#} seconds, {first?.PixelWidth}×{first?.PixelHeight}.";
+                video?.Finish();
+            });
+            File.Move(temporary, path, overwrite: true);
+            StatusHint.Text = $"{walk.Name} saved as a video: {walk.Frames} frames, {walk.Duration:0.#} seconds, {size.Width}×{size.Height}.";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusHint.Text = $"{walk.Name}'s export stopped: no video written.";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -5889,6 +5939,7 @@ public partial class MainWindow : Window
         }
         finally
         {
+            Discard(temporary);
             ExportWalkthroughButton.IsEnabled = PlayButton.IsEnabled = true;
             Model3D.ShowFrame(walk, 0);
         }
@@ -7063,18 +7114,30 @@ public partial class MainWindow : Window
             FileName = $"{new string(name.Where(c => !Path.GetInvalidFileNameChars().Contains(c)).ToArray()).Trim()}.ifc"
         };
 
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(this) == true) ExportIfcTo(dialog.FileName);
+    }
 
-        Mouse.OverrideCursor = Cursors.Wait;
-
+    /// <summary>
+    /// The model written as IFC4 to a file - off the window's thread, a small window saying how far along, with Stop: stopped, no file
+    /// is left - then its linked models beside it, and offered to open. Internal so the harness can export without the file dialog.
+    /// </summary>
+    internal void ExportIfcTo(string path)
+    {
         try
         {
-            IfcExport.Save(_document, dialog.FileName, new IfcExportOptions
+            Busy.Run(this, "Export IFC", "Gathering the model", work => IfcExport.Save(_document, path, new IfcExportOptions
             {
                 ApplicationVersion = AppVersion,
                 AuthorGivenName = Environment.UserName,
-                Organisation = _document.ProjectInformation.Client
-            });
+                Organisation = _document.ProjectInformation.Client,
+                Progress = (doing, share) => work.Say($"Exporting IFC: {doing.ToLowerInvariant()}...", share),
+                Cancel = work.Token
+            }), stoppable: true);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusHint.Text = "IFC export stopped: no file written.";
+            return;
         }
         catch (Exception exception)
         {
@@ -7084,10 +7147,6 @@ public partial class MainWindow : Window
 
             return;
         }
-        finally
-        {
-            Mouse.OverrideCursor = null;
-        }
 
         var counts =
             $"{_document.Walls.Count()} walls, " +
@@ -7096,10 +7155,12 @@ public partial class MainWindow : Window
             $"{_document.Levels.Count} storeys";
 
         // The linked models each to a file of its own beside it, put where they are put here.
-        var linked = ExportLinkedIfc(dialog.FileName);
+        var linked = Core.Coordination.ModelLinks.Loaded(_document).Any(entry => entry.Link.ExportToIfc)
+            ? Busy.Run(this, "Export IFC", "Exporting the linked models...", _ => ExportLinkedIfc(path))
+            : Array.Empty<string>();
         StatusHint.Text = $"Exported IFC4: {counts}." + (linked.Count > 0 ? $" The linked models beside it, placed to overlay it: {string.Join(", ", linked)}." : string.Empty);
 
-        OfferToOpen(dialog.FileName);
+        OfferToOpen(path, "Export IFC");
     }
 
     /// <summary>
@@ -7198,20 +7259,20 @@ public partial class MainWindow : Window
             ? $"Exported {sheets[0].Number} to {Path.GetFileName(dialog.FileName)}."
             : $"Exported {sheets.Count} sheets to {Path.GetFileName(dialog.FileName)}.";
 
-        OfferToOpen(dialog.FileName);
+        OfferToOpen(dialog.FileName, "Export to PDF");
     }
 
     /// <summary>
     /// Offers to open what was just written.
     ///
     /// An export nobody looks at is an export nobody checks, and a drawing set is checked by
-    /// reading it rather than by trusting that it came out right.
+    /// reading it rather than by trusting that it came out right. Asked under the title of what wrote it.
     /// </summary>
-    private void OfferToOpen(string path)
+    private void OfferToOpen(string path, string title)
     {
         var answer = MessageBox.Show(this,
             $"Written to:\n{path}\n\nOpen it now?",
-            "Export to PDF", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            title, MessageBoxButton.YesNo, MessageBoxImage.Information);
 
         if (answer != MessageBoxResult.Yes) return;
 
@@ -7223,7 +7284,7 @@ public partial class MainWindow : Window
         {
             MessageBox.Show(this,
                 $"The file was written, but could not be opened.\n\n{exception.Message}",
-                "Export to PDF", MessageBoxButton.OK, MessageBoxImage.Warning);
+                title, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

@@ -210,20 +210,15 @@ public partial class MainWindow
         };
         if (dialog.ShowDialog(this) != true) return;
 
-        Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            CobieExport.Save(_document, dialog.FileName, options);
+            Busy.Run(this, "Export COBie", "Exporting COBie...", _ => CobieExport.Save(_document, dialog.FileName, options));
             StatusHint.Text = $"Exported COBie to {Path.GetFileName(dialog.FileName)}.";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             MessageBox.Show(this, $"Could not write the COBie spreadsheet.\n\n{exception.Message}\n\nIf it is open in a spreadsheet, close it and try again.",
                 "Export COBie", MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
-        finally
-        {
-            Mouse.OverrideCursor = null;
         }
     }
 
@@ -239,11 +234,14 @@ public partial class MainWindow
         };
         if (dialog.ShowDialog(this) != true) return;
 
-        Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            var file = GbXmlExport.Build(_document);
-            file.Save(dialog.FileName);
+            var file = Busy.Run(this, "Export gbXML", "Exporting gbXML...", _ =>
+            {
+                var built = GbXmlExport.Build(_document);
+                built.Save(dialog.FileName);
+                return built;
+            });
             var spaces = file.Descendants(GbXmlExport.Ns + "Space").Count();
             var surfaces = file.Descendants(GbXmlExport.Ns + "Surface").Count();
             StatusHint.Text = spaces == 0
@@ -253,10 +251,6 @@ public partial class MainWindow
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             MessageBox.Show(this, $"Could not write the gbXML file.\n\n{exception.Message}", "Export gbXML", MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
-        finally
-        {
-            Mouse.OverrideCursor = null;
         }
     }
 

@@ -42,11 +42,11 @@ public sealed class SlabEdgeType : ElementType
 
     public Guid MaterialId { get; set; }
 
-    public SlabEdgeType Duplicate(string name) => new(name)
+    public SlabEdgeType Duplicate(string name) => WithCommonOf(new SlabEdgeType(name)
     {
         Shape = Shape, Width = Width, Depth = Depth, FootWidth = FootWidth, MaterialId = MaterialId,
         Description = Description, Cost = Cost, TypeMark = TypeMark
-    };
+    });
 
     public override IEnumerable<ParameterValue> GetTypeParameters(BimDocument? document = null)
     {

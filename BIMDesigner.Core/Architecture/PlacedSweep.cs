@@ -56,9 +56,9 @@ public sealed class SweepProfileType : ElementType
 
     public SweepProfileType Duplicate(string name)
     {
-        var copy = new SweepProfileType(name) { Description = Description };
+        var copy = new SweepProfileType(name);
         copy.Points.AddRange(Points);
-        return copy;
+        return WithCommonOf(copy);
     }
 
     public override IEnumerable<ParameterValue> GetTypeParameters(BimDocument? document = null)
@@ -103,11 +103,11 @@ public sealed class WallSweepType : ElementType
 
     public double Setback { get; set; }
 
-    public WallSweepType Duplicate(string name) => new(name, Kind)
+    public WallSweepType Duplicate(string name) => WithCommonOf(new WallSweepType(name, Kind)
     {
         Profile = Profile, ProfileId = ProfileId, Depth = Depth, Height = Height, MaterialId = MaterialId,
         CutsWall = CutsWall, Cuttable = Cuttable, Setback = Setback, Description = Description, Cost = Cost
-    };
+    });
 
     public override IEnumerable<ParameterValue> GetTypeParameters(BimDocument? document = null)
     {

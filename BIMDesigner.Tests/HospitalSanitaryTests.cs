@@ -131,7 +131,7 @@ public class HospitalSanitaryTests
         var bath = Put(document, narrow, 2000);
         Put(document, Type(document, "Bath - Assisted, Variable Height 2400 x 800"), 6000);
         var shower = Put(document, Type(document, "Shower - Electric 9.5 kW"), 10000);
-        Assert.Equal($"its bath, Bath - 1600 x 650, is 1600 by 650 mm - {Hbn} (2.72, 2.73) asks a bath for unassisted use 700 to 800 mm wide and 1700 mm long, its inside 600 mm wide at the least",
+        Assert.Equal($"its bath, Bath - 1600 x 650, is 1600 by 650 mm - {Hbn} (2.72, 2.73) finds a bath 700 to 800 mm wide and 1700 mm long suitable for all unassisted use, a narrower one restrictive for larger adults - its inside 600 mm wide at the least",
             Assert.Single(Said(document, rooms[0])));
         Assert.Empty(Said(document, rooms[1]));
         Assert.Equal($"its shower, Shower - Electric 9.5 kW, is electric - {Hbn} (2.80) asks a concealed, wall-mounted TMV3-approved thermostatic mixing valve in all showers",

@@ -172,7 +172,7 @@ public sealed class EaveType : ElementType
     /// <summary>Whether its soffit is level, from the roof's edge back to the wall: a box or abbreviated eave.</summary>
     public bool IsLevel => Kind is EaveKind.Box or EaveKind.Abbreviated;
 
-    public EaveType Duplicate(string name) => new(name)
+    public EaveType Duplicate(string name) => WithCommonOf(new EaveType(name)
     {
         Kind = Kind, RafterWidth = RafterWidth, RafterDepth = RafterDepth, RafterSpacing = RafterSpacing, Tail = Tail,
         DeckThickness = DeckThickness, SoffitThickness = SoffitThickness, Board = Board, FreeAirArea = FreeAirArea,
@@ -180,7 +180,7 @@ public sealed class EaveType : ElementType
         Bracket = Bracket, BracketSpacing = BracketSpacing, BracketHeight = BracketHeight, BracketDepth = BracketDepth,
         BracketWidth = BracketWidth, Underside = Underside, MaterialId = MaterialId, SoffitMaterialId = SoffitMaterialId,
         Description = Description, Cost = Cost
-    };
+    });
 
     /// <summary>
     /// Changes the kind, bringing what the new kind is built with when the type has none of it:

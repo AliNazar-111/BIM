@@ -119,13 +119,13 @@ public sealed class ChimneyType : ElementType
         ? $"EN 1443 T{TemperatureClass:000} {PressureClass} {(Wet ? "W" : "D")} {CorrosionClass} {(SootFireResistant ? $"G{ClearanceToCombustibles:0}" : $"O{ClearanceToCombustibles:0}")}"
         : "Ventilation only";
 
-    public ChimneyType Duplicate(string name) => new(name)
+    public ChimneyType Duplicate(string name) => WithCommonOf(new ChimneyType(name)
     {
         Construction = Construction, Width = Width, Depth = Depth, FlueDiameter = FlueDiameter, Flues = Flues, MinimumHeight = MinimumHeight,
         Fireplace = Fireplace, TemperatureClass = TemperatureClass, PressureClass = PressureClass, Wet = Wet, CorrosionClass = CorrosionClass,
         SootFireResistant = SootFireResistant, ClearanceToCombustibles = ClearanceToCombustibles, FireRating = FireRating,
         Description = Description, Cost = Cost
-    };
+    });
 
     public override IEnumerable<ParameterValue> GetTypeParameters(BimDocument? document = null)
     {

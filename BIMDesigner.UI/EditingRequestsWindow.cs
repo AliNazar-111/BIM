@@ -49,9 +49,28 @@ internal sealed class EditingRequestsWindow : System.Windows.Window
             return;
         }
 
-        DialogLook.Say(_said, string.Join(" ", selected.Select(element => session.Request(element.Id, element.Workset,
-            BIMDesigner.Core.Coordination.Comparisons.NameOf(_main.Document, element))).Distinct()));
+        if (!Shared(() => DialogLook.Say(_said, string.Join(" ", selected.Select(element => session.Request(element.Id, element.Workset,
+                BIMDesigner.Core.Coordination.Comparisons.NameOf(_main.Document, element))).Distinct()))))
+            return;
         Refresh();
+    }
+
+    /// <summary>
+    /// Something done with the central model's sharing record: one that cannot be reached - its folder gone, someone else
+    /// synchronising, the record damaged - said here, not raised as something gone wrong. Whether it was done.
+    /// </summary>
+    private bool Shared(Action action)
+    {
+        try
+        {
+            action();
+            return true;
+        }
+        catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException)
+        {
+            DialogLook.Warn(_said, error.Message);
+            return false;
+        }
     }
 
     internal void Refresh()
@@ -63,7 +82,8 @@ internal sealed class EditingRequestsWindow : System.Windows.Window
             return;
         }
 
-        var requests = session.Requests();
+        IReadOnlyList<EditRequest> requests = Array.Empty<EditRequest>();
+        if (!Shared(() => requests = session.Requests())) return;
         foreach (var request in requests) _rows.Children.Add(Row(session, request));
         if (requests.Count == 0) DialogLook.Say(_said, "Nothing asked of you, and nothing of yours answered.");
     }
@@ -90,8 +110,7 @@ internal sealed class EditingRequestsWindow : System.Windows.Window
             panel.Children.Add(new TextBlock { Text = $"{request.To} {request.Answer.ToLowerInvariant()} you {request.Name}.", TextWrapping = TextWrapping.Wrap });
             Add("OK", () =>
             {
-                session.Seen(request.Id);
-                Refresh();
+                if (Shared(() => session.Seen(request.Id))) Refresh();
             });
         }
 
@@ -102,7 +121,7 @@ internal sealed class EditingRequestsWindow : System.Windows.Window
     /// <summary>A request answered. Internal for the harness.</summary>
     internal void Answer(WorkshareSession session, EditRequest request, bool grant)
     {
-        DialogLook.Say(_said, session.Answer(request.Id, grant));
+        if (!Shared(() => DialogLook.Say(_said, session.Answer(request.Id, grant)))) return;
         _main.RefreshWorksharingDisplay();
         Refresh();
     }

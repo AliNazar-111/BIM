@@ -40,7 +40,7 @@ public static class ClinicalSpaces
 
     public static bool Applies(BimDocument document) => HealthCirculation.Applies(document);
 
-    private static bool Named(Room room, params string[] some) => some.Any(word => room.Name.Contains(word, StringComparison.OrdinalIgnoreCase));
+    private static bool Named(Room room, params string[] some) => HealthNames.Named(room, some);
 
     /// <summary>A waiting area's allowance for so many places, m² (7.29, 7.30, Table 1): 22.5 for 10, 39 for 20, 55.5 for 30, 74 for 40.</summary>
     public static double Waiting(int places)

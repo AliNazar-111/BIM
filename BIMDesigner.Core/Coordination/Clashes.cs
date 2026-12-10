@@ -345,9 +345,30 @@ public static class ClashDetective
     }
 
     /// <summary>Runs a test, carrying the statuses of what it found before; returns the clashes open after it.</summary>
-    public static IReadOnlyList<Clash> Run(BimDocument document, ClashTest test, DateTime now, IReadOnlyList<Mesh3D>? meshes = null)
+    public static IReadOnlyList<Clash> Run(BimDocument document, ClashTest test, DateTime now, IReadOnlyList<Mesh3D>? meshes = null) =>
+        Record(document, test, now, Search(document, test, meshes));
+
+    /// <summary>
+    /// What a test finds, worked out apart from being recorded - off the window's thread, the model not changing under it - each pair,
+    /// where, how far apart, and said; stopped part-way where asked, nothing recorded.
+    /// </summary>
+    public static IReadOnlyList<(Guid A, Guid B, Point3D Point, double Distance, string Said)> Search(BimDocument document, ClashTest test, IReadOnlyList<Mesh3D>? meshes = null,
+        CancellationToken cancel = default)
     {
-        var found = Find(document, test, meshes).ToList();
+        var found = new List<(Guid A, Guid B, Point3D Point, double Distance, string Said)>();
+        foreach (var each in Find(document, test, meshes))
+        {
+            cancel.ThrowIfCancellationRequested();
+            found.Add(each);
+        }
+
+        cancel.ThrowIfCancellationRequested();
+        return found;
+    }
+
+    /// <summary>What a test found recorded against it, carrying the statuses of what it found before; the clashes open after it.</summary>
+    public static IReadOnlyList<Clash> Record(BimDocument document, ClashTest test, DateTime now, IReadOnlyList<(Guid A, Guid B, Point3D Point, double Distance, string Said)> found)
+    {
         var before = test.Results.ToDictionary(clash => clash.Id);
         var next = new List<Clash>();
         var number = test.Results.Select(clash => int.TryParse(clash.Name.Replace("Clash", string.Empty), out var n) ? n : 0).DefaultIfEmpty(0).Max();

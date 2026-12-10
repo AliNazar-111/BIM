@@ -81,7 +81,7 @@ public static class CallSystems
             var said = new List<string>();
             void Say(string text) { if (!said.Contains(text)) said.Add(text); }
             var here = held[room];
-            var beds = here.Count(entry => entry.Type.Form == ComponentForm.Bed);
+            var beds = here.Count(entry => entry.Type.Form is ComponentForm.Bed or ComponentForm.Cot);
 
             // Chapter 15: the calls the matrix ticks, for each space.
             if (BedheadServices.RowOf(room) is { } row)

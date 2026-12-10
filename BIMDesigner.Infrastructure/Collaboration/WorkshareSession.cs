@@ -85,7 +85,7 @@ public sealed class WorkshareSession
             version = ShareRegistry.Read(centralPath).Version;
         }
 
-        var document = ProjectFile.FromJson(central);
+        var document = Known(central);
         document.Worksharing.IsCentral = false;
         document.Worksharing.CentralPath = centralPath;
         document.Worksharing.BaseVersion = version;
@@ -120,7 +120,8 @@ public sealed class WorkshareSession
             return null;
         }
 
-        using (ShareRegistry.Lock(CentralPath))
+        // Each edit waits a moment at most for someone else's synchronise, not the window frozen for long: then it is refused.
+        using (ShareRegistry.Lock(CentralPath, TimeSpan.FromSeconds(3)))
         {
             var registry = ShareRegistry.Read(CentralPath);
             var theirs = changed.Select(item => (Item: item, Owner: registry.OwnerOf(item.Id, item.Workset)))
@@ -170,8 +171,9 @@ public sealed class WorkshareSession
         var baseJson = File.Exists(BasePath) ? File.ReadAllText(BasePath) : centralJson;
 
         // What is mine to send: what has changed here since the issue this copy came from.
+        var centralDocument = Known(centralJson);
         var mine = ItemPrints.Changed(ItemPrints.Take(ProjectFile.FromJson(baseJson)), ItemPrints.Take(Document));
-        var theirs = ItemPrints.Changed(ItemPrints.Take(ProjectFile.FromJson(baseJson)), ItemPrints.Take(ProjectFile.FromJson(centralJson)));
+        var theirs = ItemPrints.Changed(ItemPrints.Take(ProjectFile.FromJson(baseJson)), ItemPrints.Take(centralDocument));
 
         var central = JsonNode.Parse(centralJson)!.AsObject();
         var local = Project(ProjectFile.ToJson(Document));
@@ -217,7 +219,7 @@ public sealed class WorkshareSession
         }
 
         var baseJson = File.Exists(BasePath) ? File.ReadAllText(BasePath) : centralJson;
-        var theirs = ItemPrints.Changed(ItemPrints.Take(ProjectFile.FromJson(baseJson)), ItemPrints.Take(ProjectFile.FromJson(centralJson)));
+        var theirs = ItemPrints.Changed(ItemPrints.Take(ProjectFile.FromJson(baseJson)), ItemPrints.Take(Known(centralJson)));
         var merge = JsonMerge.Merge(Project(baseJson), Project(ProjectFile.ToJson(Document)), Project(centralJson));
         var merged = merge.Merged!.AsObject();
         merged["worksharing"] = JsonNode.Parse(centralJson)!["worksharing"]?.DeepClone();
@@ -228,17 +230,38 @@ public sealed class WorkshareSession
             : $"Brought up to the central model, issue {version}: {Count(theirs.Count, "change")} of others' brought in, this copy's own kept.");
     }
 
-    /// <summary>This copy made what has been merged, its base the central as it was, and saved.</summary>
+    /// <summary>
+    /// The central model read - refused where a newer build wrote things into it this one does not
+    /// know: merged here, they would be missing from what is sent, and so taken out of the central.
+    /// </summary>
+    private static BimDocument Known(string centralJson)
+    {
+        var central = ProjectFile.FromJson(centralJson);
+        if (central.NewerFields.Count > 0)
+            throw new ProjectFileException(
+                $"The central model was saved by a newer version of BIMDesigner, with things this build does not know ({string.Join(", ", central.NewerFields.Take(3))}" +
+                $"{(central.NewerFields.Count > 3 ? $" and {central.NewerFields.Count - 3} more" : string.Empty)}). Update BIMDesigner before synchronising: merged here, they would be taken out of the central model.");
+        return central;
+    }
+
+    /// <summary>
+    /// This copy made what has been merged, its base the central as it was, and saved - the copy
+    /// first. A base newer than its copy would make the others' changes look like this person's
+    /// taking them out, and the next synchronise would send that; a copy newer than its base only
+    /// sends again what the central already has.
+    /// </summary>
     private void TakeUp(string projectJson, string baseJson, int version)
     {
         var document = ProjectFile.FromJson(projectJson);
         document.Worksharing.IsCentral = false;
         document.Worksharing.CentralPath = CentralPath;
         document.Worksharing.BaseVersion = version;
-        File.WriteAllText(BasePath, baseJson);
         ProjectFile.Save(document, LocalPath);
         Document = document;
         _prints = ItemPrints.Take(document);
+        var temporary = BasePath + ".tmp";
+        File.WriteAllText(temporary, baseJson);
+        File.Move(temporary, BasePath, overwrite: true);
     }
 
     private static string Count(int count, string what) => $"{count} {what}{(count == 1 ? string.Empty : "s")}";

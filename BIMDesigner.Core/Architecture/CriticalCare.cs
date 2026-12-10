@@ -36,11 +36,11 @@ public static class CriticalCare
 
     public static bool Applies(BimDocument document) => Hospitals.Is(document) && Circulation.Applies(document);
 
-    private static bool Named(Room room, params string[] some) => some.Any(word => room.Name.Contains(word, StringComparison.OrdinalIgnoreCase));
+    private static bool Named(Room room, params string[] some) => HealthNames.Named(room, some);
 
     private static bool Word(Room room, params string[] some)
     {
-        var words = Toilets.WordsOf(room.Name);
+        var words = HealthNames.WordsOf(room.Name);
         return some.Any(words.Contains);
     }
 
@@ -91,7 +91,7 @@ public static class CriticalCare
         foreach (var (room, outline) in outlines.Where(entry => BedArea(entry.Key)).OrderBy(entry => entry.Key.Number, NaturalOrder.Instance).ThenBy(entry => entry.Key.Name, StringComparer.Ordinal))
         {
             var beds = document.All<Component>().Select(piece => (Piece: piece, Type: document.FindType<ComponentType>(piece.TypeId)))
-                .Where(entry => entry.Type?.Form == ComponentForm.Bed && RoomsOf.Holds(document, room, outline, entry.Piece)).ToList();
+                .Where(entry => entry.Type?.Form is ComponentForm.Bed or ComponentForm.Cot && RoomsOf.Holds(document, room, outline, entry.Piece)).ToList();
             var single = InPatientRooms.IsSingle(room, beds.Count);
             var count = beds.Count > 0 ? beds.Count : single ? 1 : room.OccupantCount;
             var area = Polygon2D.Area(outline) / 1e6;

@@ -35,7 +35,11 @@ public partial class MainWindow
         if (_keepTimer is not null) return;
 
         _keepTimer = new DispatcherTimer(DispatcherPriority.ApplicationIdle, Dispatcher) { Interval = KeepEvery };
-        _keepTimer.Tick += (_, _) => KeepWork();
+        _keepTimer.Tick += (_, _) =>
+        {
+            // Not while a long job is under way: the model is being read off the window's thread, and is kept once it is done.
+            if (!Busy.Working) KeepWork();
+        };
         _keepTimer.Start();
         Closed += (_, _) =>
         {

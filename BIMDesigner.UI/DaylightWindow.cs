@@ -126,8 +126,12 @@ internal sealed class DaylightWindow : System.Windows.Window
         _summary.Text = "Work Out to see each room's daylight and sunlight as the model stands.";
     }
 
+    /// <summary>How many times the model has changed while this window was open: a result worked out across one is said to be out of date.</summary>
+    private int _changes;
+
     private void OnHistoryChanged(object? sender, EventArgs e)
     {
+        _changes++;
         Fill();
         if (Result is not null) DialogLook.Say(_problem, "The model or the settings have changed since: Work Out again to see them.");
     }
@@ -165,6 +169,7 @@ internal sealed class DaylightWindow : System.Windows.Window
         var cancel = _cancel = new CancellationTokenSource();
         var document = _main.Document;
         var settings = document.ProjectInformation.Daylight.Copy();
+        var changes = _changes;
         var progress = new Progress<double>(share => DialogLook.Say(_problem, $"Tracing the sky through the model... {share:0%}"));
         _work.IsEnabled = false;
         DialogLook.Say(_problem, "Gathering the model...");
@@ -175,14 +180,19 @@ internal sealed class DaylightWindow : System.Windows.Window
             Result = result;
             Show(result);
             _main.ShowDaylight(_onPlan.IsChecked == true ? result : null);
-            DialogLook.Say(_problem, string.Empty);
+
+            // The model read while it was being changed: what was worked out is from part of each, so said to be out of date.
+            if (_changes != changes) DialogLook.Warn(_problem, "The model changed while this was being worked out: Work Out again to see it as it now stands.");
+            else DialogLook.Say(_problem, string.Empty);
         }
         catch (OperationCanceledException)
         {
         }
         catch (Exception error)
         {
-            DialogLook.Warn(_problem, $"The daylight could not be worked out: {error.Message}");
+            DialogLook.Warn(_problem, _changes != changes
+                ? $"The daylight could not be worked out, the model changing as it was read: Work Out again. ({error.Message})"
+                : $"The daylight could not be worked out: {error.Message}");
         }
         finally
         {

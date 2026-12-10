@@ -41,10 +41,9 @@ public static class BedheadServices
 
     private static bool Has(string text, params string[] some) => some.Any(word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
 
-    private static bool Named(Room room, params string[] some) => Has(room.Name, some);
+    private static bool Named(Room room, params string[] some) => HealthNames.Named(room, some);
 
-    private static bool Word(Room room, params string[] words) =>
-        room.Name.Split(new[] { ' ', '-', ',', '(', ')', '/', '.' }, StringSplitOptions.RemoveEmptyEntries).Any(part => words.Any(word => part.Equals(word, StringComparison.OrdinalIgnoreCase)));
+    private static bool Word(Room room, params string[] words) => HealthNames.Word(room, words);
 
     /// <summary>A room that holds no bedhead services, whatever else its name says.</summary>
     private static bool Support(Room room) =>
@@ -66,11 +65,11 @@ public static class BedheadServices
         if (Named(room, "recovery", "post-anaesthe", "post anaesthe")) return new("post-anaesthetic recovery", 6, "bed space", Staff: true);
         if (Named(room, "dialysis")) return new("dialysis", 14, "station", Nurse: true, Staff: true);
         if (Named(room, "chemotherapy")) return new("a chemotherapy treatment bay", 4, "bed space", Nurse: true, Staff: true);
-        if (Named(room, "admission")) return new("emergency admissions", 14, "bed space", Nurse: true, Staff: true, Cardiac: true);
-        if (Named(room, "birthing", "delivery", "labour")) return new("a birthing room", 4, "room", Nurse: true, Staff: true);
+        if (Named(room, "admission") && !Named(room, "lounge", "discharge")) return new("emergency admissions", 14, "bed space", Nurse: true, Staff: true, Cardiac: true);
+        if (HealthNames.Birthing(room)) return new("a birthing room", 4, "room", Nurse: true, Staff: true);
         if (Named(room, "electroconvulsive") || Word(room, "ect")) return new("an electroconvulsive therapy room", 6, "room", Staff: true);
         if (Named(room, "plaster", "major treatment")) return new("a major treatment or plaster room", 6, "trolley space", Staff: true);
-        if (Named(room, "treatment") && (Named(room, "a&e", "a & e", "accident", "emergency department") || Word(room, "ed")))
+        if (Named(room, "treatment") && (Word(room, "a&e", "ed") || Named(room, "accident", "emergency department")))
             return new("an A&E treatment room", 8, "room", Nurse: true, Staff: true, Attack: true);
         if (Named(room, "treatment")) return new("a treatment room", 8, "room", Staff: true);
         if (Named(room, "mental health")) return new("a mental health single room", 2, "room", Attack: true);
@@ -78,6 +77,11 @@ public static class BedheadServices
         if (InPatientRooms.Bedroom(room)) return new("acute care", 4, "bed space", Nurse: true, Staff: true);
         return null;
     }
+
+    /// <summary>Mental health care - the building or the room named so, psychiatric or secure - where a pull cord is a ligature point.</summary>
+    public static bool MentalHealth(BimDocument document, Room room) =>
+        HealthNames.Has(document.ProjectInformation.BuildingType ?? string.Empty, "mental health", "psychiatric", "secure unit", "medium secure", "low secure")
+        || Named(room, "mental health", "psychiatric", "secure");
 
     /// <summary>How many twin socket-outlets a socket counts for: one, or half where its name says it is a single one.</summary>
     public static double Twins(ComponentType type) => Has(type.Name, "single") ? 0.5 : 1;
@@ -114,7 +118,7 @@ public static class BedheadServices
             void Say(string text) { if (!said.Contains(text)) said.Add(text); }
             var here = pieces.Where(entry => In(room, entry.Piece, entry.Type)).ToList();
             var sockets = here.Where(entry => entry.Type.Form == ComponentForm.Socket).ToList();
-            var beds = here.Where(entry => entry.Type.Form == ComponentForm.Bed).ToList();
+            var beds = here.Where(entry => entry.Type.Form is ComponentForm.Bed or ComponentForm.Cot).ToList();
 
             // Chapter 15: the matrix's twin socket-outlets for each space.
             if (RowOf(room) is { } row)
@@ -164,8 +168,10 @@ public static class BedheadServices
                             + $"{Htm} (7.13) asks no socket-outlet or switch within {ClearOfGas:0} mm of a medical gas terminal unit's centre");
                 }
 
-            // 10.44: a ceiling pull-cord call in a patient's shower, bathroom or toilet - an accessible one's left to Approved Document M.
-            if (PatientSanitary(room) && !(plan.TryGetValue(room, out var fitted) && fitted.Accessible) && !here.Any(entry => entry.Type.Form == ComponentForm.AssistanceAlarm))
+            // 10.44: a ceiling pull-cord call in a patient's shower, bathroom or toilet - an accessible one's left to Approved Document M, and none
+            // asked in mental health care, where a cord is a ligature point.
+            if (PatientSanitary(room) && !MentalHealth(document, room) && !(plan.TryGetValue(room, out var fitted) && fitted.Accessible)
+                && !here.Any(entry => entry.Type.Form == ComponentForm.AssistanceAlarm))
                 Say($"it has no pull-cord call - {Htm} (10.44) asks a patient's shower, bathroom or toilet a ceiling-mounted pull-cord call unit close to the wall, its cord red "
                     + "with two red 50 mm bangles at different heights");
 
