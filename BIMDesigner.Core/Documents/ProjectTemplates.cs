@@ -176,7 +176,13 @@ public static class ProjectTemplates
         "Medical Gas Terminal Unit - Oxygen", "Medical Gas Terminal Unit - Medical Air 400 kPa", "Medical Gas Terminal Unit - Surgical Air 700 kPa",
         "Medical Gas Terminal Unit - Vacuum", "Medical Gas Terminal Unit - AGSS", "Medical Gas Area Valve Service Unit - 4 Gas", "Medical Gas Area Alarm Panel",
         // Healthcare's dirty utilities and cleaners' rooms (round 210).
-        "Slop Hopper - Hospital Pattern 500 x 550", "Macerator - Pulp Disposal 450 x 600", "Janitorial Sink - Floor Standing 600 x 500"
+        "Slop Hopper - Hospital Pattern 500 x 550", "Macerator - Pulp Disposal 450 x 600", "Janitorial Sink - Floor Standing 600 x 500",
+        // Healthcare's Medical IT socket (round 214) and nurse call (round 216).
+        "Socket - Double, Unswitched, Medical IT", "Nurse Call - Bedhead Unit, Patient Call, Staff Emergency and Reset", "Nurse Call - Cardiac Alarm Switch",
+        "Nurse Call - Staff Emergency Switch", "Nurse Call - Reset Unit", "Nurse Call - Overdoor Indicator", "Nurse Call - Staff Base Indicator Panel",
+        "Attack Alarm - Wall Push-Button",
+        // Hospital pattern WCs (round 218).
+        "WC - Back to Wall, Hospital Pattern, Rimless 550", "WC - Wall Hung, Hospital Pattern, Rimless 550", "WC - Back to Wall, Hospital Pattern, Rimless 750, 480 Seat"
     };
 
     /// <summary>

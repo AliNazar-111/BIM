@@ -219,6 +219,13 @@ public static class LibraryClassification
         ["Pr_75_30_30_42"] = "Intercom entrance panels",
         ["Pr_75_30_30_43"] = "Intercom remote handsets",
         ["Pr_75_75_04_28"] = "Emergency assistance call pull cord units",
+        ["Pr_75_75_04_57"] = "Nurse call units",
+        ["Pr_75_75_04_58"] = "Nurse call cardiac alarm switches",
+        ["Pr_75_75_04_60"] = "Nurse call overdoor indicators",
+        ["Pr_75_75_04_64"] = "Nurse call reset units",
+        ["Pr_75_75_04_65"] = "Nurse call indicator panels",
+        ["Pr_75_75_04_66"] = "Nurse call staff emergency switches",
+        ["Pr_75_80_42_22"] = "Deliberately operated intruder alarm devices",
         // Fire
         ["Pr_75_30_23_26"] = "Electromagnetic door holders",
         ["Pr_75_50_76_12"] = "Carbon monoxide detectors",
@@ -466,7 +473,10 @@ public static class LibraryClassification
         ComponentForm.Box => Is(name, "Nappy|Baby Chang") ? "Pr_40_20_76_06" : Is(name, "Examination Couch") ? "Pr_40_50_51_28"
             : Is(name, "Couch") ? "Pr_40_50_51" : Is(name, "Interactive Whiteboard") ? "Pr_40_30_25_42"
             : Is(name, "Terminal Unit") ? "Pr_70_55_51_52" : Is(name, "Area Valve Service Unit") ? "Pr_65_54_33_55" : Is(name, "Area Alarm") ? "Pr_75_50_51_52"
-            : Is(name, "Slop Hopper") ? "Pr_40_20_93_37" : Is(name, "Macerator") ? "Pr_40_20_93_36" : Is(name, "Janitorial") ? "Pr_40_20_96_44" : null,
+            : Is(name, "Slop Hopper") ? "Pr_40_20_93_37" : Is(name, "Macerator") ? "Pr_40_20_93_36" : Is(name, "Janitorial") ? "Pr_40_20_96_44"
+            : Is(name, "Nurse Call - Bedhead Unit") ? "Pr_75_75_04_57" : Is(name, "Cardiac") ? "Pr_75_75_04_58" : Is(name, "Overdoor") ? "Pr_75_75_04_60"
+            : Is(name, "Indicator Panel") ? "Pr_75_75_04_65" : Is(name, "Staff Emergency") ? "Pr_75_75_04_66" : Is(name, "Nurse Call - Reset") ? "Pr_75_75_04_64"
+            : Is(name, "Nurse Call") ? "Pr_75_75_04_57" : Is(name, "Attack Alarm") ? "Pr_75_80_42_22" : null,
         _ => null
     };
 }

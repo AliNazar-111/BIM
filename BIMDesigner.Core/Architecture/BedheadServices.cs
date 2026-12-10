@@ -29,9 +29,10 @@ public static class BedheadServices
 
     /// <summary>
     /// A row of the chapter 15 matrix: what it is called, the twin socket-outlets it suggests, what they are counted by - a bed, cot or trolley
-    /// space, a station, or the room - and, for a nursery, the most spaces counted.
+    /// space, a station, or the room - and, for a nursery, the most spaces counted; and the calls it ticks - nurse call, staff emergency call,
+    /// cardiac call, intruder or attack alarm (a project option, "P", left out).
     /// </summary>
-    public sealed record Row(string Name, double Twin, string Per, int Most = int.MaxValue)
+    public sealed record Row(string Name, double Twin, string Per, int Most = int.MaxValue, bool Nurse = false, bool Staff = false, bool Cardiac = false, bool Attack = false)
     {
         public bool PerRoom => Per == "room";
     }
@@ -54,25 +55,27 @@ public static class BedheadServices
     public static Row? RowOf(Room room)
     {
         if (Support(room) && !Named(room, "dialysis station")) return null;
-        if (Named(room, "neonatal intensive") || Word(room, "nicu")) return new("neonatal intensive care", 10, "cot space");
-        if (Named(room, "neonatal", "special care baby") || Word(room, "scbu")) return new("a neonatal unit", 6, "cot space");
-        if (Named(room, "nursery") && !Named(room, "school")) return new("a maternity nursery", 2, "cot space", 2);
-        if (Named(room, "burns")) return new("a burns unit", 10, "bed space");
-        if (Named(room, "coronary care") || Word(room, "ccu")) return new("a coronary care unit", 14, "bed space");
-        if (Named(room, "high dependency") || Word(room, "hdu")) return new("a high dependency unit", 10, "bed space");
-        if (CriticalCare.BedArea(room)) return new("a critical care area", 14, "bed space");
-        if (Named(room, "resus")) return new("a resuscitation room", 14, "trolley space");
-        if (Named(room, "recovery", "post-anaesthe", "post anaesthe")) return new("post-anaesthetic recovery", 6, "bed space");
-        if (Named(room, "dialysis")) return new("dialysis", 14, "station");
-        if (Named(room, "chemotherapy")) return new("a chemotherapy treatment bay", 4, "bed space");
-        if (Named(room, "admission")) return new("emergency admissions", 14, "bed space");
-        if (Named(room, "birthing", "delivery", "labour")) return new("a birthing room", 4, "room");
-        if (Named(room, "electroconvulsive") || Word(room, "ect")) return new("an electroconvulsive therapy room", 6, "room");
-        if (Named(room, "plaster", "major treatment")) return new("a major treatment or plaster room", 6, "trolley space");
-        if (Named(room, "treatment")) return new("a treatment room", 8, "room");
-        if (Named(room, "mental health")) return new("a mental health single room", 2, "room");
-        if (Named(room, "day patient", "day case", "day unit", "day surgery") && !Named(room, "theatre")) return new("a day patient room", 4, "bed space");
-        if (InPatientRooms.Bedroom(room)) return new("acute care", 4, "bed space");
+        if (Named(room, "neonatal intensive") || Word(room, "nicu")) return new("neonatal intensive care", 10, "cot space", Nurse: true, Staff: true, Cardiac: true);
+        if (Named(room, "neonatal", "special care baby") || Word(room, "scbu")) return new("a neonatal unit", 6, "cot space", Nurse: true, Staff: true);
+        if (Named(room, "nursery") && !Named(room, "school")) return new("a maternity nursery", 2, "cot space", 2, Nurse: true, Staff: true);
+        if (Named(room, "burns")) return new("a burns unit", 10, "bed space", Nurse: true, Staff: true);
+        if (Named(room, "coronary care") || Word(room, "ccu")) return new("a coronary care unit", 14, "bed space", Nurse: true, Staff: true, Cardiac: true);
+        if (Named(room, "high dependency") || Word(room, "hdu")) return new("a high dependency unit", 10, "bed space", Nurse: true, Staff: true, Cardiac: true);
+        if (CriticalCare.BedArea(room)) return new("a critical care area", 14, "bed space", Nurse: true, Staff: true, Cardiac: true);
+        if (Named(room, "resus")) return new("a resuscitation room", 14, "trolley space", Staff: true, Cardiac: true);
+        if (Named(room, "recovery", "post-anaesthe", "post anaesthe")) return new("post-anaesthetic recovery", 6, "bed space", Staff: true);
+        if (Named(room, "dialysis")) return new("dialysis", 14, "station", Nurse: true, Staff: true);
+        if (Named(room, "chemotherapy")) return new("a chemotherapy treatment bay", 4, "bed space", Nurse: true, Staff: true);
+        if (Named(room, "admission")) return new("emergency admissions", 14, "bed space", Nurse: true, Staff: true, Cardiac: true);
+        if (Named(room, "birthing", "delivery", "labour")) return new("a birthing room", 4, "room", Nurse: true, Staff: true);
+        if (Named(room, "electroconvulsive") || Word(room, "ect")) return new("an electroconvulsive therapy room", 6, "room", Staff: true);
+        if (Named(room, "plaster", "major treatment")) return new("a major treatment or plaster room", 6, "trolley space", Staff: true);
+        if (Named(room, "treatment") && (Named(room, "a&e", "a & e", "accident", "emergency department") || Word(room, "ed")))
+            return new("an A&E treatment room", 8, "room", Nurse: true, Staff: true, Attack: true);
+        if (Named(room, "treatment")) return new("a treatment room", 8, "room", Staff: true);
+        if (Named(room, "mental health")) return new("a mental health single room", 2, "room", Attack: true);
+        if (Named(room, "day patient", "day case", "day unit", "day surgery") && !Named(room, "theatre")) return new("a day patient room", 4, "bed space", Nurse: true, Staff: true);
+        if (InPatientRooms.Bedroom(room)) return new("acute care", 4, "bed space", Nurse: true, Staff: true);
         return null;
     }
 

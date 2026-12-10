@@ -2477,6 +2477,16 @@ public sealed class BimDocument
                 Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2340
             },
 
+            // An operating theatre's lamp and its satellite on a ceiling pendant (round 217): a task light, its 160,000 lux at the wound not
+            // counted in the room's general lighting - so no lumens given.
+            new ComponentType("Operating Theatre Light - Twin Head Pendant, LED", BuiltInCategory.LightingFixtures, ComponentForm.CeilingLight, 700, 700, 1100)
+            {
+                TypeMark = "L8", Colour = white, Cost = 28000m, Load = 220,
+                Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 1900,
+                Description = "An operating lamp and satellite lamp on a ceiling pendant, LED, 160,000 lux at the centre of its field; fed from the secondary supply through a dedicated "
+                    + "battery inverter unit lasting 3 h at least, never the Medical IT system - Health Technical Memorandum 06-01 15.82, 15.95"
+            },
+
             // Escape lighting (Approved Document B Volume 2 5.25 to 5.28): a self-contained, non-maintained LED emergency light, three hours off
             // its battery, to BS 5266-1 and BS EN 60598-2-22 - giving no light while the mains are on - and a maintained exit sign over a door out.
             new ComponentType("Emergency Light - Non-maintained LED 3 h", BuiltInCategory.LightingFixtures, ComponentForm.EmergencyLight, 300, 110, 50)
@@ -3003,6 +3013,45 @@ public sealed class BimDocument
                 Description = "A local alarm panel showing each gas's pipeline pressure by the area valve service units it watches: Health Technical Memorandum 02-01 Part A 3.66, Table 23"
             },
 
+            // Healthcare's nurse call (round 216): the call system's points - a bed's call unit with the patient's handset, its staff emergency switch
+            // and reset; a cardiac alarm switch; a staff emergency switch on its own; a reset unit by a door; a lamp over a door; and the staff base's
+            // indicator panel (Health Technical Memorandum 08-03 chapters 9 and 10).
+            new ComponentType("Nurse Call - Bedhead Unit, Patient Call, Staff Emergency and Reset", BuiltInCategory.ElectricalFixtures, ComponentForm.Box, 146, 40, 146)
+            {
+                TypeMark = "NC1", Colour = new ColourRgb(0xF2, 0xF2, 0xF0), Cost = 420m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1300,
+                Description = "A bed's nurse call unit: the patient's call by its handset, amber with a nurse symbol and a reassurance lamp; the staff emergency switch; and the reset with its lamp - Health Technical Memorandum 08-03 10.10 to 10.13, 10.23, 10.30 to 10.43"
+            },
+            new ComponentType("Nurse Call - Cardiac Alarm Switch", BuiltInCategory.ElectricalFixtures, ComponentForm.Box, 86, 40, 86)
+            {
+                TypeMark = "NC2", Colour = new ColourRgb(0x2E, 0x6F, 0xC0), Cost = 160m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1300,
+                Description = "A blue pull-on, push-off switch at the bed position marked 'Cardiac Pull', its call overriding every other and registered at a permanently staffed centre - Health Technical Memorandum 08-03 9.1 to 9.4"
+            },
+            new ComponentType("Nurse Call - Staff Emergency Switch", BuiltInCategory.ElectricalFixtures, ComponentForm.Box, 86, 40, 86)
+            {
+                TypeMark = "NC3", Colour = new ColourRgb(0xC8, 0x2A, 0x2A), Cost = 140m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1300,
+                Description = "A staff-to-staff emergency switch, for a treatment room or wherever staff may need help, its lamps flashing until it is returned - Health Technical Memorandum 08-03 10.23 to 10.28"
+            },
+            new ComponentType("Nurse Call - Reset Unit", BuiltInCategory.ElectricalFixtures, ComponentForm.Box, 86, 40, 86)
+            {
+                TypeMark = "NC4", Colour = new ColourRgb(0xF2, 0xF2, 0xF0), Cost = 95m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1200,
+                Description = "A call reset unit with its lamp, by a patient's sanitary space's entrance door for staff to cancel the call as they come in - Health Technical Memorandum 08-03 3.17, 10.13, 10.18"
+            },
+            new ComponentType("Nurse Call - Overdoor Indicator", BuiltInCategory.ElectricalFixtures, ComponentForm.Box, 150, 60, 80)
+            {
+                TypeMark = "NC5", Colour = new ColourRgb(0xF2, 0xF2, 0xF0), Cost = 110m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 2150,
+                Description = "A lamp outside and above a room's door, lit steady for a call and flashing for an emergency, leading staff to it - Health Technical Memorandum 08-03 10.11, 10.14, 10.19"
+            },
+            new ComponentType("Nurse Call - Staff Base Indicator Panel", BuiltInCategory.ElectricalFixtures, ComponentForm.Box, 300, 50, 200)
+            {
+                TypeMark = "NC6", Colour = new ColourRgb(0xF2, 0xF2, 0xF0), Cost = 1600m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1500,
+                Description = "The staff communications base's indicator and tones, showing each call's kind and room, its night volume never silent - Health Technical Memorandum 08-03 9.2, 10.11, 10.16, 10.21"
+            },
+            new ComponentType("Attack Alarm - Wall Push-Button", BuiltInCategory.ElectricalFixtures, ComponentForm.Box, 86, 40, 86)
+            {
+                TypeMark = "NC7", Colour = new ColourRgb(0x1E, 0x1E, 0x1E), Cost = 180m, AgainstWall = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1300,
+                Description = "A black intruder or personal-attack alarm push-button, supplementing staff's body-worn transmitters where more protection is needed, registering at a permanently staffed position - Health Technical Memorandum 08-03 9.5 to 9.19, Table 1"
+            },
+
             // Healthcare premises' clinical rooms (round 206): the standard three-section couch of Health Building Note 00-03's consulting,
             // examination, treatment and recovery rooms (3.25, 6.8), counted as a recovery room's couches (5.8).
             new ComponentType("Examination Couch - Three-Section 1950 x 700", BuiltInCategory.Furniture, ComponentForm.Box, 1950, 700, 650)
@@ -3017,6 +3066,25 @@ public sealed class BimDocument
             {
                 TypeMark = "P24", Colour = new ColourRgb(0xFF, 0xFF, 0xFF), Cost = 340m, FlowRate = 6, Placement = ComponentPlacement.FaceBased, DefaultElevation = 600,
                 Description = "A clinical wash-hand basin without a plug or an overflow, for staff at the bedside: one in each single-bed room, seen as they come and go, two in a multi-bed room (Health Building Note 04-01 4.33, 4.34)"
+            },
+
+            // Hospital pattern WCs (round 218): rimless wash-down pans, back-to-wall or wall-hung, their cisterns concealed, their seats 478 high
+            // for adults - 550 long for ambulant users, 750 for wheelchair and assisted use as Approved Document M has it (Health Building Note
+            // 00-10 Part C 2.63 to 2.65).
+            new ComponentType("WC - Back to Wall, Hospital Pattern, Rimless 550", BuiltInCategory.PlumbingFixtures, ComponentForm.Toilet, 360, 550, 480)
+            {
+                TypeMark = "P30", Colour = white, Cost = 380m, FlushVolume = 6, PartFlushVolume = 4, SeatHeight = 478,
+                Description = "A rimless wash-down pan back to the wall, its cistern and services concealed in the duct behind, its seat 478 high, no seat cover - for ambulant and semi-ambulant users (Health Building Note 00-10 Part C 2.63 to 2.65)"
+            },
+            new ComponentType("WC - Wall Hung, Hospital Pattern, Rimless 550", BuiltInCategory.PlumbingFixtures, ComponentForm.WallHungToilet, 360, 550, 1000)
+            {
+                TypeMark = "P31", Colour = white, Cost = 460m, FlushVolume = 6, PartFlushVolume = 4, SeatHeight = 478,
+                Description = "A rimless wash-down pan hung on a frame tested to 400 kg (BS EN 997), its cistern concealed, its seat 478 high, no seat cover - for ambulant and semi-ambulant users (Health Building Note 00-10 Part C 2.63 to 2.65)"
+            },
+            new ComponentType("WC - Back to Wall, Hospital Pattern, Rimless 750, 480 Seat", BuiltInCategory.PlumbingFixtures, ComponentForm.Toilet, 380, 750, 480)
+            {
+                TypeMark = "P32", Colour = white, Cost = 520m, FlushVolume = 6, PartFlushVolume = 4, SeatHeight = 480,
+                Description = "A rimless wash-down pan back to the wall projecting 750, its seat 480 high with a padded backrest, its cistern concealed - for wheelchair and assisted use (Health Building Note 00-10 Part C 2.63 to 2.65; Approved Document M Volume 2 Diagram 18)"
             },
 
             // An office's and a bank's (round 174): a workstation, a meeting table, a filing cabinet, a copier, a server rack, a supply diffuser

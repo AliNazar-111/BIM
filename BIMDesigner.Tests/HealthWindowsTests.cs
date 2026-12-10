@@ -114,7 +114,7 @@ public class HealthWindowsTests
         Place(document, wallHung, 5000, 4600, 490);
         Place(document, adjustable, 7000, 4600);
         Place(document, wallHung, 10000, 4600);
-        Place(document, Type("WC - Close Coupled"), 11000, 4500);
+        Place(document, Type("WC - Back to Wall, Hospital Pattern, Rimless 750, 480 Seat"), 11000, 4500);
         Place(document, wallHung, 13000, 4600, 390);
         Place(document, finger, 15000, 4600);
 

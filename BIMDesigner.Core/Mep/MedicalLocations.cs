@@ -32,7 +32,7 @@ public static partial class MedicalLocations
 
     private static bool Named(Room room, params string[] some) => Has(room.Name, some);
 
-    [GeneratedRegex(@"\b(mri|ct|ecg|eeg|icu|itu|nicu|cath)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(mri|ct|ecg|eeg|icu|itu|nicu|cath|ccu|pet|ldrp)\b", RegexOptions.IgnoreCase)]
     private static partial Regex Words();
 
     [GeneratedRegex(@"\bled\b", RegexOptions.IgnoreCase)]
@@ -59,6 +59,24 @@ public static partial class MedicalLocations
             return 1;
         if (Named(room, "consult")) return 0;
         return null;
+    }
+
+    /// <summary>
+    /// A medical location's clinical risk grade from a loss of supply, by its room's name (4.17 to 4.22, Figure 3): A for life support or
+    /// complex surgery - its Group 2 locations, a cardiac ward or coronary care unit, MRI, CT and PET scanners; B for complex treatment and
+    /// diagnostics - labour, delivery and birthing, endoscopy, A&E minors, dialysis, nuclear medicine, radiography, urology, therapy and
+    /// ultrasound; C for general patient care - its other Group 1 locations; D for ambulant care - a consulting room; none for support.
+    /// </summary>
+    public static char? GradeOf(Room room)
+    {
+        if (GroupOf(room) is not { } group) return null;
+        if (group == 2 || Named(room, "coronary care", "cardiac ward", "cardiology ward") || Word(room, "ccu") || Word(room, "mri") || Word(room, "ct") || Word(room, "pet")
+            || Named(room, "magnetic resonance", "computed tomography", "scanner"))
+            return 'A';
+        if (group == 1 && (Named(room, "labour", "delivery", "birthing", "endoscop", "minors", "minor injur", "dialysis", "nuclear", "x-ray", "xray", "radiograph", "imaging",
+                "radiolog", "urology", "therapy", "physio", "ultrasound", "mammograph", "fluoroscop") || Word(room, "ldrp")))
+            return 'B';
+        return group == 1 ? 'C' : 'D';
     }
 
     /// <summary>A room whose imaging may not need a Medical IT system if no life support is used in it: CT, MRI, PET or angiography (4.22).</summary>

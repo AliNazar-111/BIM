@@ -375,6 +375,14 @@ public static class Warnings
         // no light over a patient's head, pull cords in patients' sanitary spaces (HTM 08-03, round 215).
         foreach (var problem in BedheadServices.Problems(document))
             yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // A healthcare building's call systems: the matrix's calls, lamps over doors, the staff base's indicator, reset units by sanitary
+        // spaces' doors (HTM 08-03, round 216).
+        foreach (var problem in CallSystems.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
+        // A healthcare building's lighting circuits: two sources in clinical rooms, all on the secondary supply in grades A and B, 10 A radials,
+        // none on Medical IT, operating lights on their own battery inverter, emergency lights on the secondary supply (HTM 06-01, round 217).
+        foreach (var problem in MedicalLighting.Problems(document))
+            yield return For(problem.Room, Named(problem.Room, problem.Said));
         // A block's flats entered on storeys no lift stops at (Approved Document M 2.6, 3.7, round 163).
         foreach (var problem in Entrances.Problems(document))
             yield return For(problem.Element, Named(problem.Element, problem.Said));
