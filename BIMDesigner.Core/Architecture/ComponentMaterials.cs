@@ -63,6 +63,17 @@ public static class ComponentMaterials
         or ComponentForm.ParkingBay or ComponentForm.AccessibleParkingBay or ComponentForm.WheelchairSpace or ComponentForm.WheelchairStorage or ComponentForm.Tree
         or ComponentForm.Conifer or ComponentForm.Shrub or ComponentForm.EvFutureConnection);
 
+    /// <summary>
+    /// The component types saying nothing of what they are made of given what such things commonly are, as a new project's are: a project saved
+    /// before its library said it (2026-12-09 audit: an older project's sofas, shelves and basins went to IFC made of nothing).
+    /// </summary>
+    public static void Fill(Documents.BimDocument document)
+    {
+        foreach (var type in document.TypesOf<ComponentType>())
+            if (type.MaterialId == Guid.Empty && string.IsNullOrWhiteSpace(type.MadeOf) && Typical(type.Form, type.Access) is { } typical)
+                type.MadeOf = typical.Name;
+    }
+
     /// <summary>The IFC4 category of a material named as a specification names it - steel, aluminium, wood, glass, concrete, plastic, stone, gypsum - or a few more; null where the name says none.</summary>
     public static string? CategoryOf(string name)
     {

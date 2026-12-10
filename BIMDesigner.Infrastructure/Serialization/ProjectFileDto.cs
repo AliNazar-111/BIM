@@ -17,6 +17,9 @@ internal sealed class ProjectFileDto
     /// <summary>Bumped whenever the format changes incompatibly. See <see cref="ProjectFile"/>.</summary>
     public int FormatVersion { get; set; } = ProjectFile.CurrentFormatVersion;
 
+    /// <summary>How far the library's codes and materials the project was brought up to: none in a file from before. See <see cref="ProjectFile.CurrentLibraryEdition"/>.</summary>
+    public int LibraryEdition { get; set; }
+
     public string Application { get; set; } = "BIMDesigner";
 
     public DateTime SavedUtc { get; set; }
@@ -1303,6 +1306,9 @@ internal sealed class ComponentTypeDto
     /// <summary>A family of your own's 3D model, in its box.</summary>
     public ComponentMeshDto? Mesh { get; set; }
 
+    /// <summary>A family of your own's parameters, with this type's values; none written where it has none.</summary>
+    public List<FamilyParameterDto>? Parameters { get; set; }
+
     public Guid MaterialId { get; set; }
     public string Colour { get; set; } = string.Empty;
 
@@ -1404,6 +1410,23 @@ internal sealed class ComponentSolidDto
     public double Front { get; set; }
     public double Bottom { get; set; }
     public double Top { get; set; }
+
+    // Written only for what has them: a sketch's plane, outline and path, a void, formulas.
+    public string? Plane { get; set; }
+    public List<double>? Profile { get; set; }
+    public List<double>? Path { get; set; }
+    public bool? ClosedPath { get; set; }
+    public bool? Void { get; set; }
+    public Dictionary<string, string>? Formulas { get; set; }
+}
+
+/// <summary>A family's parameter: its name, what it holds, a type's value of it, and the formula it is worked out by, if any.</summary>
+internal sealed class FamilyParameterDto
+{
+    public string Name { get; set; } = string.Empty;
+    public string Kind { get; set; } = "Length";
+    public double Value { get; set; }
+    public string? Formula { get; set; }
 }
 
 /// <summary>A family's 3D model, packed: its corners as 32-bit floats and its triangles and edges as 32-bit indices, each in base 64.</summary>

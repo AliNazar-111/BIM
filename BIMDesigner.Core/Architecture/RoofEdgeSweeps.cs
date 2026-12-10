@@ -918,18 +918,24 @@ public static class RoofEdgeSweeps
             var (start, end) = rings[s];
             var count = profile.Count;
 
+            // Faced out whichever way round the profile is wound.
+            var (near, far) = (start.Select(corner => corner.ToPoint()).ToList(), end.Select(corner => corner.ToPoint()).ToList());
+            var outward = Mesh3D.LoftFacesOut(near, far);
+            mesh.AddLoft(near, far, outward);
             for (var k = 0; k < count; k++)
-            {
-                var j = (k + 1) % count;
-                mesh.AddQuad(start[k].ToPoint(), end[k].ToPoint(), end[j].ToPoint(), start[j].ToPoint());
-                if (IsCorner(profile, k)) mesh.AddEdge(start[k].ToPoint(), end[k].ToPoint());
-            }
+                if (IsCorner(profile, k)) mesh.AddEdge(near[k], far[k]);
 
-            // Where a stretch meets the next the mitre is drawn; where the run stops it is closed.
+            // Where the next stretch's profile is not this one's - a fascia turning from the eaves up a verge - the two meet in the
+            // mitre but do not match: the step between them is closed, so the solid has no slit at the corner (2026-12-10).
+            if ((s + 1 < run.Segments.Count || run.Closed) && rings[(s + 1) % run.Segments.Count].Start is { } next
+                && next.Count == count && Enumerable.Range(0, count).Any(k => (next[k] - end[k]).Length > 0.01))
+                mesh.AddLoft(far, next.Select(corner => corner.ToPoint()).ToList(), outward);
+
+            // Where a stretch meets the next the mitre is drawn; where the run stops it is closed, each end facing away from the other.
             var opens = !run.Closed && s == 0;
             var closes = !run.Closed && s == run.Segments.Count - 1;
-            if (opens) Cap(mesh, profile, start);
-            if (closes) Cap(mesh, profile, end);
+            if (opens) mesh.AddCap(Polygon2D.Triangulate(profile), near, far);
+            if (closes) mesh.AddCap(Polygon2D.Triangulate(profile), far, near);
             for (var k = 0; k < count; k++)
             {
                 mesh.AddEdge(end[k].ToPoint(), end[(k + 1) % count].ToPoint());
@@ -1013,12 +1019,6 @@ public static class RoofEdgeSweeps
         var into = (profile[k] - profile[(k - 1 + count) % count]).NormalisedOrDefault(Vector2D.UnitX);
         var outOf = (profile[(k + 1) % count] - profile[k]).NormalisedOrDefault(Vector2D.UnitX);
         return into.Dot(outOf) < Math.Cos(30 * Math.PI / 180);
-    }
-
-    private static void Cap(Mesh3D mesh, IReadOnlyList<Point2D> profile, IReadOnlyList<Vector3> ring)
-    {
-        foreach (var (a, b, c) in Polygon2D.Triangulate(profile))
-            mesh.AddTriangle(ring[a].ToPoint(), ring[b].ToPoint(), ring[c].ToPoint());
     }
 
     /// <summary>

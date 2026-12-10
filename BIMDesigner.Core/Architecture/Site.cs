@@ -327,17 +327,25 @@ public static class PropertyLines
 
         if (outlines.Count == 0) return 0;
         if (outlines.Count == 1) return Polygon2D.Area(outlines[0]);
-        var union = new List<IReadOnlyList<Point2D>> { outlines[0] };
+        // Each piece kept with its extent: one whose extent the next does not reach cannot overlap it, and is passed over without
+        // working out their overlap - a grid of 840 walls took seconds where each was tried against every piece (round 224).
+        static (double MinX, double MinY, double MaxX, double MaxY) Extent(IReadOnlyList<Point2D> outline) =>
+            (outline.Min(p => p.X), outline.Min(p => p.Y), outline.Max(p => p.X), outline.Max(p => p.Y));
+        static bool Reaches((double MinX, double MinY, double MaxX, double MaxY) a, (double MinX, double MinY, double MaxX, double MaxY) b) =>
+            a.MinX <= b.MaxX + 1 && b.MinX <= a.MaxX + 1 && a.MinY <= b.MaxY + 1 && b.MinY <= a.MaxY + 1;
+
+        var union = new List<(IReadOnlyList<Point2D> Outline, (double, double, double, double) Extent)> { (outlines[0], Extent(outlines[0])) };
         foreach (var more in outlines.Skip(1))
         {
             // Merged with each piece it overlaps; kept on its own where it meets none.
-            var touching = union.Where(piece => PolygonBoolean.Combine(piece, more, BooleanOperation.Intersection).Count > 0).ToList();
+            var reach = Extent(more);
+            var touching = union.Where(piece => Reaches(piece.Extent, reach) && PolygonBoolean.Combine(piece.Outline, more, BooleanOperation.Intersection).Count > 0).ToList();
             var merged = touching.Aggregate((IReadOnlyList<Point2D>)more, (sum, piece) =>
-                PolygonBoolean.Combine(sum, piece, BooleanOperation.Union).OrderByDescending(region => Polygon2D.Area(region.Outer)).First().Outer);
-            union = union.Except(touching).Append(merged).ToList();
+                PolygonBoolean.Combine(sum, piece.Outline, BooleanOperation.Union).OrderByDescending(region => Polygon2D.Area(region.Outer)).First().Outer);
+            union = union.Except(touching).Append((merged, Extent(merged))).ToList();
         }
 
-        return union.Sum(Polygon2D.Area);
+        return union.Sum(piece => Polygon2D.Area(piece.Outline));
     }
 
     /// <summary>How much of the plot the building covers: its footprint over the plot's area.</summary>

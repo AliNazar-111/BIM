@@ -1,0 +1,97 @@
+<Window x:Class="BIMDesigner.UI.FamilySketchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:BIMDesigner.UI.Controls"
+        Title="Sketch" Height="640" Width="1000" MinHeight="460" MinWidth="760"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{StaticResource Bg.Window}"
+        Foreground="{StaticResource Text}"
+        FontFamily="{StaticResource UiFont}"
+        FontSize="{StaticResource UiFontSize}"
+        TextOptions.TextFormattingMode="Display"
+        UseLayoutRounding="True">
+
+    <Window.Resources>
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Text.Muted}"/>
+            <Setter Property="FontSize" Value="{StaticResource UiFontSizeSmall}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,14,0,5"/>
+        </Style>
+        <Style x:Key="Small" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Padding" Value="9,4"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- What is wrong with the sketch, if anything; and the buttons that finish. -->
+        <Border DockPanel.Dock="Bottom" Padding="16,9,16,12"
+                Background="{StaticResource Bg.Panel}"
+                BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Text.Muted}"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button Content="OK" Padding="24,5" Margin="0,0,8,0" IsDefault="True" Click="OnOk"/>
+                    <Button Content="Cancel" Padding="18,5" IsCancel="True"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Which way it is drawn, what is being drawn, shapes to start from, and its corners as numbers. -->
+        <Border DockPanel.Dock="Left" Width="260" Padding="16,4,16,12"
+                Background="{StaticResource Bg.Panel}"
+                BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="DRAWN" Style="{StaticResource Caption}"/>
+                    <ComboBox x:Name="PlanePicker" SelectionChanged="OnPlaneChanged"
+                              ToolTip="Which way the sketch is seen: from above, from the front, or from the right side"/>
+
+                    <StackPanel x:Name="SweepPanel">
+                        <TextBlock Text="DRAWING" Style="{StaticResource Caption}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="PathButton" Content="Its path" Margin="0,0,14,0" IsChecked="True" Checked="OnPartChanged"
+                                         ToolTip="The line the section is swept along, in the solid's box"/>
+                            <RadioButton x:Name="SectionButton" Content="Its section" Checked="OnPartChanged"
+                                         ToolTip="The shape swept along the path, round where the path runs"/>
+                        </StackPanel>
+                        <CheckBox x:Name="ClosedBox" Content="The path comes back to its start" Margin="0,8,0,0" Click="OnClosedChanged"
+                                  ToolTip="A loop: a frame, a ring - with no ends"/>
+                    </StackPanel>
+
+                    <TextBlock Text="START FROM" Style="{StaticResource Caption}"/>
+                    <WrapPanel>
+                        <Button Content="Rectangle" Style="{StaticResource Small}" Tag="Rectangle" Click="OnShape"/>
+                        <Button Content="Circle" Style="{StaticResource Small}" Tag="Circle" Click="OnShape"/>
+                        <Button Content="Take Back" Style="{StaticResource Small}" Click="OnTakeBack" ToolTip="The last corner taken away (Backspace)"/>
+                        <Button Content="Clear" Style="{StaticResource Small}" Click="OnClear"/>
+                        <Button Content="Fit" Style="{StaticResource Small}" Click="OnFit" ToolTip="Bring it all into view"/>
+                    </WrapPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                        <TextBlock Text="Snap to" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{StaticResource Text.Muted}"/>
+                        <ComboBox x:Name="SnapPicker" Width="90" SelectionChanged="OnSnapChanged"/>
+                    </StackPanel>
+
+                    <TextBlock Text="CORNERS (MM)" Style="{StaticResource Caption}"/>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                    <Button Content="Use These Numbers" Style="{StaticResource Small}" HorizontalAlignment="Left" Click="OnApplyNumbers"
+                            ToolTip="The corners typed here, across and up, one to a line"/>
+                    <TextBlock x:Name="HowText" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource Text.Muted}"
+                               FontSize="{StaticResource UiFontSizeSmall}"
+                               Text="Click to add a corner; click on a side to put one in it. Drag a corner to move it; right-click it to take it away. The wheel zooms."/>
+                </StackPanel>
+                <TextBox x:Name="NumbersBox" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap" VerticalContentAlignment="Top"
+                         FontFamily="Consolas" MinHeight="80"/>
+            </DockPanel>
+        </Border>
+
+        <controls:SketchBoard x:Name="Board" Background="{StaticResource Bg.Window}" Margin="4"/>
+    </DockPanel>
+</Window>

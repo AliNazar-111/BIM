@@ -253,7 +253,7 @@ public sealed class ClassificationWindow : System.Windows.Window
         dock.Children.Add(DialogLook.Intro("Give each type its code in Type Properties, under Classification - and each room its own. The codes go to IFC as classification references and to COBie as categories. "
                                             + "A file is a code and a title a line, separated by a tab or a comma - NBS's downloads of Uniclass's tables, saved as CSV, read as they are."));
         dock.Children.Add(names);
-        var uncoded = document.ElementTypes.Count(type => string.IsNullOrWhiteSpace(type.ClassificationCode) && LibraryClassification.CodeFor(type) is not null);
+        var uncoded = document.ElementTypes.Count(type => string.IsNullOrWhiteSpace(type.ClassificationCode) && LibraryClassification.CodeFor(type, document) is not null);
         _codeTypes.IsEnabled = uncoded > 0;
         _codeTypes.Content = uncoded > 0 ? $"Give the {uncoded} types with no code the library's Uniclass codes" : "Every type the library has a code for is coded";
         DockPanel.SetDock(_codeTypes, Dock.Top);

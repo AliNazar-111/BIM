@@ -818,8 +818,10 @@ public static class ComponentModel
             }
 
             case ComponentForm.Custom:
-                // Its own solids, at its size; with nothing drawn yet, and no model, a plain box to put down.
-                parts.AddRange(type.Solids.Select(solid => solid.Part(w, d, h)));
+                // Its own solids that are simple shapes, at its size and with its formulas worked
+                // out - those drawn from sketches or cut by voids are its pieces - and with nothing
+                // drawn yet, and no model, a plain box to put down.
+                parts.AddRange(FamilyShapes.Of(type).Parts);
                 if (type.Solids.Count == 0 && type.Mesh is null) Add(-halfW, halfW, -halfD, halfD, 0, h);
                 break;
 
@@ -2390,11 +2392,16 @@ public static class ComponentModel
 
             case ComponentForm.Custom:
             {
-                // Each solid as it is seen from above - round ones round - and a model's outline.
-                foreach (var part in type.Solids.Select(solid => solid.Part(w, d, type.Height)))
+                // Each solid as it is seen from above - round ones round, sketched and cut ones by
+                // their creases and outlines - and a model's outline.
+                var shape = FamilyShapes.Of(type);
+                foreach (var part in shape.Parts)
                     shapes.Add(part.Shape is PartShape.Upright or PartShape.Sphere or PartShape.Cone
                         ? frame.Ellipse(part.From, part.To, part.Back, part.Front, 24)
                         : frame.Outline(part.From, part.To, part.Back, part.Front));
+                foreach (var piece in shape.Pieces)
+                foreach (var (from, to) in piece.Plan)
+                    shapes.Add(frame.Line(from.X, from.Y, to.X, to.Y));
 
                 if (type.Mesh?.PlanHull is { Count: >= 3 } hull)
                     shapes.Add(hull.Select(point => frame.Plan(point.X * w, point.Y * d)).ToList());

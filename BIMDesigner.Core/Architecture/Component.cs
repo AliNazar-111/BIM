@@ -528,6 +528,9 @@ public sealed class ComponentType : ElementType
     /// <summary>For a family of your own, the 3D model loaded into it, in its box likewise; or none.</summary>
     public ComponentMesh? Mesh { get; set; }
 
+    /// <summary>For a family of your own, its parameters - a seat height, a number of shelves - with this type's values of them.</summary>
+    public List<FamilyParameter> Parameters { get; } = new();
+
     /// <summary>
     /// For an extract fan or a cooker hood, how much air it draws out, l/s: what Approved
     /// Document F's rates for a kitchen, a bathroom or a WC are met with.
@@ -784,7 +787,7 @@ public sealed class ComponentType : ElementType
         AutoSwitched = AutoSwitched,
         SeatHeight = SeatHeight,
         KneeRecess = KneeRecess
-    }.WithSolids(Solids));
+    }.WithSolids(Solids).WithParameters(Parameters));
 
     /// <summary>This type, drawn with these solids as well as any it has.</summary>
     public ComponentType WithSolids(IEnumerable<ComponentSolid> solids)
@@ -793,8 +796,48 @@ public sealed class ComponentType : ElementType
         return this;
     }
 
+    /// <summary>This type, with these parameters - copies, its values its own - as well as any it has.</summary>
+    public ComponentType WithParameters(IEnumerable<FamilyParameter> parameters)
+    {
+        Parameters.AddRange(parameters.Select(parameter => parameter.Copy()));
+        return this;
+    }
+
     /// <summary>What a component type is made of when it has no material: its own colour.</summary>
     public const string ByColour = "<by its colour>";
+
+    /// <summary>
+    /// Its family's parameters as Type Properties and schedules see them: found by name each time,
+    /// so a change undone after the family is edited again still finds the one it changed.
+    /// </summary>
+    private IEnumerable<ParameterValue> FamilyParameterValues()
+    {
+        foreach (var name in Parameters.Select(parameter => parameter.Name.Trim()).Where(name => name.Length > 0 && !FamilyParameters.BuiltIn.Contains(name, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+        {
+            FamilyParameter? Find() => Parameters.FirstOrDefault(parameter => string.Equals(parameter.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
+            if (Find() is not { } parameter) continue;
+
+            var definition = new ParameterDefinition(name,
+                parameter.Kind switch { FamilyParameterKind.Length => ParameterDataType.Length, FamilyParameterKind.YesNo => ParameterDataType.YesNo, _ => ParameterDataType.Number },
+                ParameterBinding.Type,
+                parameter.Kind == FamilyParameterKind.Length ? ParameterGroup.Dimensions : ParameterGroup.Other);
+            double Worked() => FamilyShapes.Of(this).Values.TryGetValue(name, out var value) ? value : Find()?.Value ?? 0;
+
+            if (parameter.IsWorkedOut)
+                yield return parameter.Kind == FamilyParameterKind.YesNo
+                    ? ParameterValue.ReadOnly(definition, () => Worked() != 0)
+                    : ParameterValue.ReadOnly(definition, Worked);
+            else if (parameter.Kind == FamilyParameterKind.YesNo)
+                yield return ParameterValue.Bind(definition, () => (Find()?.Value ?? 0) != 0, v => { if (Find() is { } kept) kept.Value = v ? 1 : 0; });
+            else
+                yield return ParameterValue.BindValidated(definition, () => Find()?.Value ?? 0, v =>
+                {
+                    if (!double.IsFinite(v) || Find() is not { } kept) return false;
+                    kept.Value = v;
+                    return true;
+                });
+        }
+    }
 
     public override IEnumerable<ParameterValue> GetTypeParameters(BimDocument? document = null)
     {
@@ -835,6 +878,10 @@ public sealed class ComponentType : ElementType
                     Solids.Count switch { 0 => null, 1 => "1 solid", var n => $"{n} solids" },
                     Mesh is null ? null : $"{Mesh.Source} ({Mesh.TriangleCount:N0} triangles)"
                 }.Where(said => said is not null)) is { Length: > 0 } said ? said : "Nothing yet");
+
+        // A family of your own's parameters, each type's value its own: one worked out by a formula is shown, not typed.
+        if (Form == ComponentForm.Custom)
+            foreach (var parameter in FamilyParameterValues()) yield return parameter;
 
         if (Form is ComponentForm.ExtractFan or ComponentForm.CookerHood)
             yield return ParameterValue.BindScaled(ComponentTypeParameters.ExtractRate, ComponentTypeParameters.ExtractRateCfm, ComponentTypeParameters.CfmPerLitreSecond, 0,

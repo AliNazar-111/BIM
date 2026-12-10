@@ -228,6 +228,39 @@ public sealed class Mesh3D
 
     public bool IsEmpty => _indices.Count == 0;
 
+    /// <summary>
+    /// Whether its triangles close round a solid, wound all one way: every edge - by where its ends are, to a hundredth of a millimetre - run
+    /// as many times one way as the other. A sheet does not (a pane of glass, drawn as its two faces), nor a piece of a solid left open where
+    /// the next piece lies on it (a roof's layer); an IFC file says so of each shape it writes (2026-12-10).
+    /// </summary>
+    public bool IsClosed()
+    {
+        if (_indices.Count < 12) return false;
+
+        var ids = new Dictionary<(long, long, long), int>();
+        int Id(Point3D p)
+        {
+            var key = ((long)Math.Round(p.X * 100), (long)Math.Round(p.Y * 100), (long)Math.Round(p.Z * 100));
+            if (!ids.TryGetValue(key, out var id)) ids[key] = id = ids.Count;
+            return id;
+        }
+
+        var balance = new Dictionary<long, int>();
+        for (var i = 0; i + 2 < _indices.Count; i += 3)
+        {
+            var (a, b, c) = (Id(_positions[_indices[i]]), Id(_positions[_indices[i + 1]]), Id(_positions[_indices[i + 2]]));
+            foreach (var (from, to) in new[] { (a, b), (b, c), (c, a) })
+            {
+                if (from == to) continue;
+                var (low, high, way) = from < to ? (from, to, 1) : (to, from, -1);
+                var key = ((long)low << 32) | (uint)high;
+                balance[key] = balance.GetValueOrDefault(key) + way;
+            }
+        }
+
+        return balance.Values.All(count => count == 0);
+    }
+
     public void AddTriangle(Point3D a, Point3D b, Point3D c)
     {
         var start = _positions.Count;
@@ -257,6 +290,66 @@ public sealed class Mesh3D
         AddTriangle(a, b, c);
         AddTriangle(a, c, d);
     }
+
+    /// <summary>
+    /// The sides of a profile lofted from one ring of its corners to the next, each quad turned to face out of the solid - away
+    /// from the middle of the ring, taken over them all - whichever way round the profile happens to be wound. Lines are left to the caller.
+    /// </summary>
+    public void AddLoft(IReadOnlyList<Point3D> from, IReadOnlyList<Point3D> to) => AddLoft(from, to, LoftFacesOut(from, to));
+
+    /// <summary>
+    /// As above, turned the way given: for a strip that carries on from a loft already made - between one stretch's last ring and the next
+    /// one's first, where their profiles differ - and so is wound as that loft was, sharing its edges the other way round.
+    /// </summary>
+    public void AddLoft(IReadOnlyList<Point3D> from, IReadOnlyList<Point3D> to, bool outward)
+    {
+        for (var k = 0; k < from.Count; k++)
+        {
+            var j = (k + 1) % from.Count;
+            if (outward) AddQuad(from[k], to[k], to[j], from[j]);
+            else AddQuad(from[k], from[j], to[j], to[k]);
+        }
+    }
+
+    /// <summary>Whether the sides lofted from one ring to the next, each quad wound from a corner on to the next ring, across and back, face out.</summary>
+    public static bool LoftFacesOut(IReadOnlyList<Point3D> from, IReadOnlyList<Point3D> to)
+    {
+        var centre = Centre(from);
+        var sum = 0.0;
+        for (var k = 0; k < from.Count; k++)
+        {
+            var j = (k + 1) % from.Count;
+            var middle = new Point3D((from[k].X + from[j].X) / 2 - centre.X, (from[k].Y + from[j].Y) / 2 - centre.Y, (from[k].Z + from[j].Z) / 2 - centre.Z);
+            sum += Dot(Normal(from[k], to[k], from[j]), middle);
+        }
+        return sum >= 0;
+    }
+
+    /// <summary>
+    /// Closes the end of a loft with its profile's triangles, facing away from <paramref name="next"/> - the ring it runs on to - so the two
+    /// ends of a run face opposite ways and the solid is closed outward all round.
+    /// </summary>
+    public void AddCap(IReadOnlyList<(int A, int B, int C)> triangles, IReadOnlyList<Point3D> ring, IReadOnlyList<Point3D> next)
+    {
+        var (from, to) = (Centre(next), Centre(ring));
+        var away = new Point3D(to.X - from.X, to.Y - from.Y, to.Z - from.Z);
+        var facing = triangles.Sum(t => Dot(Normal(ring[t.A], ring[t.B], ring[t.C]), away));
+        foreach (var (a, b, c) in triangles)
+            if (facing >= 0) AddTriangle(ring[a], ring[b], ring[c]);
+            else AddTriangle(ring[a], ring[c], ring[b]);
+    }
+
+    private static Point3D Centre(IReadOnlyList<Point3D> points) =>
+        new(points.Average(p => p.X), points.Average(p => p.Y), points.Average(p => p.Z));
+
+    private static Point3D Normal(Point3D a, Point3D b, Point3D c)
+    {
+        var (ux, uy, uz) = (b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+        var (vx, vy, vz) = (c.X - a.X, c.Y - a.Y, c.Z - a.Z);
+        return new Point3D(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+    }
+
+    private static double Dot(Point3D a, Point3D b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
 
     private int AddPosition(Point3D point)
     {

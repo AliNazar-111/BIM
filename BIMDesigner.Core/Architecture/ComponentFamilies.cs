@@ -26,7 +26,26 @@ public enum SolidShape
     Cone,
 
     /// <summary>A box sloping from its full height at the back down to nothing at the front: a ramp, a desk's slope.</summary>
-    Wedge
+    Wedge,
+
+    /// <summary>An outline of your own drawn on a plane - from above, the front or the side - and drawn out through its box: a bracket, a shaped top, a moulding.</summary>
+    Extrusion,
+
+    /// <summary>A section of your own drawn along a path of your own: a rail, a frame, a handle.</summary>
+    Sweep
+}
+
+/// <summary>Which way a solid's sketch is drawn: seen from above, from the front, or from the right side.</summary>
+public enum SketchPlane
+{
+    /// <summary>Seen from above, the front at the bottom: across, and back.</summary>
+    Top,
+
+    /// <summary>Seen from the front: across, and up.</summary>
+    Front,
+
+    /// <summary>Seen from the right: back, and up.</summary>
+    Side
 }
 
 /// <summary>
@@ -50,7 +69,85 @@ public sealed class ComponentSolid
     public double Bottom { get; set; }
     public double Top { get; set; } = 0.5;
 
-    public ComponentSolid Copy() => (ComponentSolid)MemberwiseClone();
+    /// <summary>For an extrusion or a sweep, which way its sketch is drawn.</summary>
+    public SketchPlane Plane { get; set; }
+
+    /// <summary>
+    /// For an extrusion, its outline: corners as fractions of its box across its sketch's plane,
+    /// 0 to 1 each way as the plane is seen, so it stretches with the box - and is drawn out
+    /// through the box the third way. For a sweep, its section: millimetres either side of its
+    /// path - across it, and out of the plane toward you - the same at any size.
+    /// </summary>
+    public List<Point2D> Profile { get; set; } = new();
+
+    /// <summary>For a sweep, the line its section is drawn along: corners as fractions of its box across its sketch's plane, at the middle of the box the third way.</summary>
+    public List<Point2D> Path { get; set; } = new();
+
+    /// <summary>For a sweep, whether its path comes back round to its start: a frame, a ring.</summary>
+    public bool ClosedPath { get; set; }
+
+    /// <summary>Whether it is a void: not drawn itself, but cut out of the solids it runs into - a hole through a top, a notch out of a leg.</summary>
+    public bool IsVoid { get; set; }
+
+    /// <summary>
+    /// Formulas of the family's parameters driving where it is and how big - by what they drive:
+    /// Across, Forward, Bottom, Width, Depth, Height, millimetres - and Shown, whether it is drawn
+    /// at all (0 is not). What has none is where its fractions of the family's box put it.
+    /// </summary>
+    public Dictionary<string, string> Formulas { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What a solid's formulas can drive.</summary>
+    public static readonly IReadOnlyList<string> Driven = new[] { "Across", "Forward", "Bottom", "Width", "Depth", "Height", "Shown" };
+
+    /// <summary>Whether it is drawn from a sketch of your own, rather than a simple shape filling its box.</summary>
+    public bool IsSketched => Shape is SolidShape.Extrusion or SolidShape.Sweep;
+
+    /// <summary>The formula driving one of its dimensions, or nothing.</summary>
+    public string FormulaOf(string driven) => Formulas.TryGetValue(driven, out var formula) ? formula : string.Empty;
+
+    public ComponentSolid Copy()
+    {
+        var copy = (ComponentSolid)MemberwiseClone();
+        copy.Profile = Profile.ToList();
+        copy.Path = Path.ToList();
+        copy.Formulas = new Dictionary<string, string>(Formulas, StringComparer.OrdinalIgnoreCase);
+        return copy;
+    }
+
+    /// <summary>
+    /// Its box in the family's own frame, millimetres, for a family this size with these values
+    /// of its parameters: where a formula drives a dimension, what it works out at - and where it
+    /// cannot be worked out, what its fractions say.
+    /// </summary>
+    public ComponentModel.Part Part(double width, double depth, double height, IReadOnlyDictionary<string, double>? values)
+    {
+        var part = Part(width, depth, height);
+        if (values is null || Formulas.Count == 0) return part;
+
+        double Driven(string which, double otherwise) => FamilyParameters.Work(FormulaOf(which), values) ?? otherwise;
+        var across = Driven("Across", (part.From + part.To) / 2);
+        var forward = Driven("Forward", (part.Back + part.Front) / 2);
+        var bottom = Driven("Bottom", part.Bottom);
+        var w = Math.Max(0, Driven("Width", part.To - part.From));
+        var d = Math.Max(0, Driven("Depth", part.Front - part.Back));
+        var h = Math.Max(0, Driven("Height", part.Top - part.Bottom));
+        return part with { From = across - w / 2, To = across + w / 2, Back = forward - d / 2, Front = forward + d / 2, Bottom = bottom, Top = bottom + h };
+    }
+
+    /// <summary>Whether it is drawn, with these values of the family's parameters: unless its Shown formula comes to nought.</summary>
+    public bool IsShown(IReadOnlyDictionary<string, double>? values) =>
+        values is null || FamilyParameters.Work(FormulaOf("Shown"), values) is not { } shown || Math.Abs(shown) > 1e-9;
+
+    /// <summary>
+    /// Its box made another, its sketch staying in it: the fractions of the family's box it is
+    /// at, for a box at these millimetres in a family this size.
+    /// </summary>
+    public void Place(ComponentModel.Part box, double width, double depth, double height)
+    {
+        (From, To) = (box.From / width, box.To / width);
+        (Back, Front) = (box.Back / depth, box.Front / depth);
+        (Bottom, Top) = (box.Bottom / height, box.Top / height);
+    }
 
     /// <summary>Its box in the family's own frame, millimetres, for a family this size.</summary>
     public ComponentModel.Part Part(double width, double depth, double height) => new(
@@ -196,7 +293,7 @@ public static class ComponentMeshes
     }
 
     /// <summary>Corners within a tolerance made one, so triangles that meet share them - as an STL file never does.</summary>
-    private static (List<Point3D> Points, List<int> Triangles) Weld(IReadOnlyList<Point3D> points, IReadOnlyList<int> triangles, double tolerance)
+    internal static (List<Point3D> Points, List<int> Triangles) Weld(IReadOnlyList<Point3D> points, IReadOnlyList<int> triangles, double tolerance)
     {
         tolerance = Math.Max(tolerance, 1e-6);
         var index = new Dictionary<(long, long, long), int>();
@@ -286,7 +383,7 @@ public static class ComponentMeshes
     }
 
     /// <summary>The edges a drawing of it shows: where its surface folds by more than a crease, and where it is open.</summary>
-    private static IReadOnlyList<int> Creases(IReadOnlyList<Point3D> points, IReadOnlyList<int> triangles)
+    internal static IReadOnlyList<int> Creases(IReadOnlyList<Point3D> points, IReadOnlyList<int> triangles)
     {
         var normals = new (double X, double Y, double Z)[triangles.Count / 3];
         var sides = new Dictionary<(int, int), List<int>>();
@@ -388,8 +485,15 @@ public static class Families
     /// </summary>
     public static void FitSize(FamilyDefinition family)
     {
-        var parts = family.Solids.Select(solid => solid.Part(family.Width, family.Depth, family.Height)).ToList();
-        var boxes = parts.Select(part => (part.From, part.To, part.Back, part.Front, part.Bottom, part.Top)).ToList();
+        // Where each solid is with its formulas worked out; what is drawn - not a void, not one
+        // hidden - is what the box is made snug round, a sweep's section and all.
+        var values = FamilyParameters.Evaluate(family.Parameters, family.Width, family.Depth, family.Height).Values;
+        var parts = family.Solids.Select(solid => solid.Part(family.Width, family.Depth, family.Height, values)).ToList();
+        var boxes = family.Solids.Zip(parts)
+            .Where(pair => !pair.First.IsVoid && pair.First.IsShown(values))
+            .Select(pair => FamilyShapes.Reach(pair.First, pair.Second))
+            .Select(part => (part.From, part.To, part.Back, part.Front, part.Bottom, part.Top))
+            .ToList();
         if (family.Mesh is { } mesh)
             boxes.Add((mesh.Positions.Min(p => p.X) * family.Width, mesh.Positions.Max(p => p.X) * family.Width,
                 mesh.Positions.Min(p => p.Y) * family.Depth, mesh.Positions.Max(p => p.Y) * family.Depth,
@@ -405,14 +509,12 @@ public static class Families
         var (shiftAcross, shiftForward) = ((from + to) / 2, (back + front) / 2);
 
         foreach (var (solid, part) in family.Solids.Zip(parts))
-        {
-            solid.From = (part.From - shiftAcross) / width;
-            solid.To = (part.To - shiftAcross) / width;
-            solid.Back = (part.Back - shiftForward) / depth;
-            solid.Front = (part.Front - shiftForward) / depth;
-            solid.Bottom = (part.Bottom - bottom) / height;
-            solid.Top = (part.Top - bottom) / height;
-        }
+            solid.Place(part with
+            {
+                From = part.From - shiftAcross, To = part.To - shiftAcross,
+                Back = part.Back - shiftForward, Front = part.Front - shiftForward,
+                Bottom = part.Bottom - bottom, Top = part.Top - bottom
+            }, width, depth, height);
 
         if (family.Mesh is { } model)
             family.Mesh = new ComponentMesh(
@@ -443,7 +545,10 @@ public sealed class FamilyDefinition
     public List<ComponentSolid> Solids { get; set; } = new();
     public ComponentMesh? Mesh { get; set; }
 
-    /// <summary>What a type is now - its solids copied, so editing them leaves it alone.</summary>
+    /// <summary>Its parameters, with this type's values of them.</summary>
+    public List<FamilyParameter> Parameters { get; set; } = new();
+
+    /// <summary>What a type is now - its solids and parameters copied, so editing them leaves it alone.</summary>
     public static FamilyDefinition Of(ComponentType type) => new()
     {
         Name = type.Name, Kind = type.Kind, Form = type.Form,
@@ -451,14 +556,16 @@ public sealed class FamilyDefinition
         Placement = type.Placement, DefaultElevation = type.DefaultElevation, AgainstWall = type.AgainstWall,
         Colour = type.Colour, MaterialId = type.MaterialId,
         Solids = type.Solids.Select(solid => solid.Copy()).ToList(),
-        Mesh = type.Mesh
+        Mesh = type.Mesh,
+        Parameters = type.Parameters.Select(parameter => parameter.Copy()).ToList()
     };
 
-    /// <summary>A copy to edit, its solids its own.</summary>
+    /// <summary>A copy to edit, its solids and parameters its own.</summary>
     public FamilyDefinition Copy()
     {
         var copy = (FamilyDefinition)MemberwiseClone();
         copy.Solids = Solids.Select(solid => solid.Copy()).ToList();
+        copy.Parameters = Parameters.Select(parameter => parameter.Copy()).ToList();
         return copy;
     }
 
@@ -477,6 +584,8 @@ public sealed class FamilyDefinition
         type.Solids.Clear();
         type.Solids.AddRange(Solids.Select(solid => solid.Copy()));
         type.Mesh = Mesh;
+        type.Parameters.Clear();
+        type.Parameters.AddRange(Parameters.Select(parameter => parameter.Copy()));
 
         foreach (var component in document.All<Component>().Where(component => component.TypeId == type.Id))
             component.TypeKind = Kind;

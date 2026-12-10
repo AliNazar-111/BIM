@@ -26,6 +26,7 @@
         <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="7,4"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
         <Setter Property="FontSize" Value="{StaticResource UiFontSize}"/>
         <Setter Property="CaretBrush" Value="{StaticResource Text}"/>
@@ -38,7 +39,7 @@
                             BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="3">
                         <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
                                       Margin="{TemplateBinding Padding}"
-                                      VerticalAlignment="Center"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                       HorizontalScrollBarVisibility="Hidden"
                                       VerticalScrollBarVisibility="Hidden"/>
                     </Border>

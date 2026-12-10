@@ -268,84 +268,94 @@ public static class ModelMeshBuilder
         // Its own colour first: the solid a picked component is known by.
         In(ComponentModel.PartFinish.Body);
 
-        foreach (var part in ComponentModel.Parts(type))
-        {
-            var mesh = In(part.Finish);
-            switch (part.Shape)
-            {
-                case ComponentModel.PartShape.Upright:
-                    // Fine enough that its side reads as one curve, with no line up every facet.
-                    mesh.AddExtrusion(frame.Ellipse(part.From, part.To, part.Back, part.Front, RoundSides), frame.Base + part.Bottom, frame.Base + part.Top);
-                    break;
+        foreach (var part in ComponentModel.Parts(type)) AddPart(In(part.Finish), frame, part);
 
-                case ComponentModel.PartShape.Facing:
-                {
-                    // Built lying down - across and up as if they were a plan, front to back as
-                    // its height - then stood up facing the way the component faces. A mirrored
-                    // one has its disc on the other hand, built there and stood up unmirrored, so
-                    // its faces stay facing out.
-                    var disc = new Mesh3D(component.Id, component.LevelId, MeshKind.Wall, mesh.Colour, mesh.Description);
-                    var across = (part.From + part.To) / 2 * (frame.Mirrored ? -1 : 1);
-                    var up = (part.Bottom + part.Top) / 2;
-                    var upright = frame.Unmirrored;
-                    var (radiusAcross, radiusUp) = ((part.To - part.From) / 2, (part.Top - part.Bottom) / 2);
-                    var ring = Enumerable.Range(0, RoundSides)
-                        .Select(i => 2 * Math.PI * i / RoundSides)
-                        .Select(angle => new Point2D(across + radiusAcross * Math.Cos(angle), up + radiusUp * Math.Sin(angle)))
-                        .ToList();
-                    disc.AddExtrusion(ring, part.Back, part.Front);
-                    disc.Transform(point => Point3D.On(upright.Plan(point.X, point.Z), upright.Base + point.Y));
-                    mesh.Append(disc);
-                    break;
-                }
-
-                case ComponentModel.PartShape.Sphere:
-                    AddTurned(mesh, frame, part, Enumerable.Range(0, 13)
-                        .Select(k => ((1 - Math.Cos(Math.PI * k / 12)) / 2, Math.Sin(Math.PI * k / 12)))
-                        .ToList());
-                    break;
-
-                case ComponentModel.PartShape.Cone:
-                    AddTurned(mesh, frame, part, new[] { (0.0, 1.0), (1.0, 0.0) });
-                    break;
-
-                case ComponentModel.PartShape.Wedge:
-                {
-                    // Its full height at the back, sloping down to nothing at the front.
-                    double Forward(Point2D point) => (point - frame.Centre).Dot(frame.Facing);
-                    var rise = part.Top - part.Bottom;
-                    mesh.AddExtrusion(frame.Outline(part.From, part.To, part.Back, part.Front),
-                        _ => frame.Base + part.Bottom,
-                        point => frame.Base + part.Bottom + Math.Max(0.5, rise * Math.Clamp((part.Front - Forward(point)) / (part.Front - part.Back), 0, 1)));
-                    break;
-                }
-
-                default:
-                    mesh.AddExtrusion(frame.Outline(part.From, part.To, part.Back, part.Front), frame.Base + part.Bottom, frame.Base + part.Top);
-                    break;
-            }
-        }
+        // A family of your own's solids drawn from sketches, or cut by its voids: their triangles, as a model's.
+        if (type.Form == ComponentForm.Custom)
+            foreach (var piece in FamilyShapes.Of(type).Pieces)
+                AddTriangles(In(piece.Finish), frame, piece.Positions.Select(p => Point3D.On(frame.Plan(p.X, p.Y), frame.Base + p.Z)).ToArray(), piece.Triangles, piece.Edges);
 
         // A 3D model loaded into it: its triangles at the family's size, the way it faces -
         // wound the other way round for a mirrored one, so its faces still face out - with the
         // creases a drawing shows.
         if (type.Mesh is { } model)
-        {
-            var mesh = In(ComponentModel.PartFinish.Body);
-            var placed = model.Positions
-                .Select(p => Point3D.On(frame.Plan(p.X * type.Width, p.Y * type.Depth), frame.Base + p.Z * type.Height))
-                .ToArray();
+            AddTriangles(In(ComponentModel.PartFinish.Body), frame,
+                model.Positions.Select(p => Point3D.On(frame.Plan(p.X * type.Width, p.Y * type.Depth), frame.Base + p.Z * type.Height)).ToArray(),
+                model.Triangles, model.Edges);
+    }
 
-            var triangles = model.Triangles;
-            for (var t = 0; t + 2 < triangles.Count; t += 3)
+    /// <summary>Triangles and edges placed in a component's frame - wound the other way round for a mirrored one, so its faces still face out.</summary>
+    private static void AddTriangles(Mesh3D mesh, ComponentModel.Frame frame, Point3D[] placed, IReadOnlyList<int> triangles, IReadOnlyList<int> edges)
+    {
+        for (var t = 0; t + 2 < triangles.Count; t += 3)
+        {
+            var (a, b, c) = (placed[triangles[t]], placed[triangles[t + 1]], placed[triangles[t + 2]]);
+            if (frame.Mirrored) mesh.AddTriangle(a, c, b);
+            else mesh.AddTriangle(a, b, c);
+        }
+
+        for (var e = 0; e + 1 < edges.Count; e += 2)
+            mesh.AddEdge(placed[edges[e]], placed[edges[e + 1]]);
+    }
+
+    /// <summary>
+    /// One part of a component in its frame: a box, a cylinder standing up, a disc facing
+    /// forward, a ball, a cone or a wedge, filling the part's box.
+    /// </summary>
+    internal static void AddPart(Mesh3D mesh, ComponentModel.Frame frame, ComponentModel.Part part)
+    {
+        switch (part.Shape)
+        {
+            case ComponentModel.PartShape.Upright:
+                // Fine enough that its side reads as one curve, with no line up every facet.
+                mesh.AddExtrusion(frame.Ellipse(part.From, part.To, part.Back, part.Front, RoundSides), frame.Base + part.Bottom, frame.Base + part.Top);
+                break;
+
+            case ComponentModel.PartShape.Facing:
             {
-                var (a, b, c) = (placed[triangles[t]], placed[triangles[t + 1]], placed[triangles[t + 2]]);
-                if (frame.Mirrored) mesh.AddTriangle(a, c, b);
-                else mesh.AddTriangle(a, b, c);
+                // Built lying down - across and up as if they were a plan, front to back as
+                // its height - then stood up facing the way the component faces. A mirrored
+                // one has its disc on the other hand, built there and stood up unmirrored, so
+                // its faces stay facing out.
+                var disc = new Mesh3D(mesh.ElementId, mesh.LevelId, MeshKind.Wall, mesh.Colour, mesh.Description);
+                var across = (part.From + part.To) / 2 * (frame.Mirrored ? -1 : 1);
+                var up = (part.Bottom + part.Top) / 2;
+                var upright = frame.Unmirrored;
+                var (radiusAcross, radiusUp) = ((part.To - part.From) / 2, (part.Top - part.Bottom) / 2);
+                var ring = Enumerable.Range(0, RoundSides)
+                    .Select(i => 2 * Math.PI * i / RoundSides)
+                    .Select(angle => new Point2D(across + radiusAcross * Math.Cos(angle), up + radiusUp * Math.Sin(angle)))
+                    .ToList();
+                disc.AddExtrusion(ring, part.Back, part.Front);
+                disc.Transform(point => Point3D.On(upright.Plan(point.X, point.Z), upright.Base + point.Y));
+                mesh.Append(disc);
+                break;
             }
 
-            for (var e = 0; e + 1 < model.Edges.Count; e += 2)
-                mesh.AddEdge(placed[model.Edges[e]], placed[model.Edges[e + 1]]);
+            case ComponentModel.PartShape.Sphere:
+                AddTurned(mesh, frame, part, Enumerable.Range(0, 13)
+                    .Select(k => ((1 - Math.Cos(Math.PI * k / 12)) / 2, Math.Sin(Math.PI * k / 12)))
+                    .ToList());
+                break;
+
+            case ComponentModel.PartShape.Cone:
+                AddTurned(mesh, frame, part, new[] { (0.0, 1.0), (1.0, 0.0) });
+                break;
+
+            case ComponentModel.PartShape.Wedge:
+            {
+                // Its full height at the back, sloping down to nothing at the front.
+                double Forward(Point2D point) => (point - frame.Centre).Dot(frame.Facing);
+                var rise = part.Top - part.Bottom;
+                mesh.AddExtrusion(frame.Outline(part.From, part.To, part.Back, part.Front),
+                    _ => frame.Base + part.Bottom,
+                    point => frame.Base + part.Bottom + Math.Max(0.5, rise * Math.Clamp((part.Front - Forward(point)) / (part.Front - part.Back), 0, 1)));
+                break;
+            }
+
+            default:
+                mesh.AddExtrusion(frame.Outline(part.From, part.To, part.Back, part.Front), frame.Base + part.Bottom, frame.Base + part.Top);
+                break;
         }
     }
 
@@ -1333,15 +1343,16 @@ public static class ModelMeshBuilder
                 return At(at, WallSweeps.Across(type, sweep, o), p);
             }).ToArray()).ToList();
 
+            // Which way round the profile is wound depends on the face it is on, so the sides are
+            // turned to face out of the solid whichever it is.
             for (var s = 0; s + 1 < rings.Count; s++)
-            for (var k = 0; k < shape.Count; k++)
             {
-                var j = (k + 1) % shape.Count;
-                mesh.AddQuad(rings[s][k], rings[s + 1][k], rings[s + 1][j], rings[s][j]);
-                mesh.AddEdge(rings[s][k], rings[s + 1][k]);
+                mesh.AddLoft(rings[s], rings[s + 1]);
+                for (var k = 0; k < shape.Count; k++) mesh.AddEdge(rings[s][k], rings[s + 1][k]);
             }
 
-            foreach (var (ring, end, atStart, along) in new[] { (rings[0], run.Start, true, run.From), (rings[^1], run.End, false, run.To) })
+            foreach (var (ring, next, end, atStart, along) in new[]
+                     { (rings[0], rings[1], run.Start, true, run.From), (rings[^1], rings[^2], run.End, false, run.To) })
             {
                 if (end.Kind == SweepEndKind.Free && sweep.Returns)
                 {
@@ -1349,7 +1360,7 @@ public static class ModelMeshBuilder
                     continue;
                 }
 
-                Cap(mesh, shape, ring);
+                Cap(mesh, shape, ring, next);
             }
         }
 
@@ -1374,23 +1385,19 @@ public static class ModelMeshBuilder
             return new Point3D(plan.X, plan.Y, sweepBottom + p.Up * sweep.Height);
         }).ToArray();
 
-        for (var k = 0; k < shape.Count; k++)
-        {
-            var j = (k + 1) % shape.Count;
-            mesh.AddQuad(corner[k], far[k], far[j], corner[j]);
-            mesh.AddEdge(corner[k], far[k]);
-        }
+        mesh.AddLoft(corner, far);
+        for (var k = 0; k < shape.Count; k++) mesh.AddEdge(corner[k], far[k]);
 
-        Cap(mesh, shape, far);
+        Cap(mesh, shape, far, corner);
     }
 
-    /// <summary>Closes the end of a run with the profile's own shape.</summary>
-    private static void Cap(Mesh3D mesh, IReadOnlyList<(double Out, double Up)> shape, Point3D[] ring)
+    /// <summary>
+    /// Closes the end of a run with the profile's own shape, facing away from <paramref name="next"/> - the ring
+    /// it runs on to - so the two ends of a run face opposite ways and the solid is closed outward all round.
+    /// </summary>
+    private static void Cap(Mesh3D mesh, IReadOnlyList<(double Out, double Up)> shape, Point3D[] ring, Point3D[] next)
     {
-        var profile = shape.Select(p => new Point2D(p.Out, p.Up)).ToList();
-        foreach (var (i, j, k) in Polygon2D.Triangulate(profile))
-            mesh.AddTriangle(ring[i], ring[j], ring[k]);
-
+        mesh.AddCap(Polygon2D.Triangulate(shape.Select(p => new Point2D(p.Out, p.Up)).ToList()), ring, next);
         for (var k = 0; k < ring.Length; k++)
             mesh.AddEdge(ring[k], ring[(k + 1) % ring.Length]);
     }

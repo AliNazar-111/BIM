@@ -41,6 +41,9 @@ public sealed record StairParts(
     public IReadOnlyList<Mesh3D> Stair => Pieces.SelectMany(piece => piece.Meshes).Concat(Stringers).ToList();
 
     public IReadOnlyList<Mesh3D> Railings => Handrails.Concat(Balustrades).Concat(Guarding).ToList();
+
+    /// <summary>How long its handrails, balustrades and guarding run, mm, along their slope: IFC's railings' base quantities (2026-12-09 audit).</summary>
+    public (double Handrails, double Balustrades, double Guarding) RailLengths { get; init; }
 }
 
 /// <summary>
@@ -374,6 +377,7 @@ public static class StairModel
     {
         var (pieces, stringers) = (new List<StairPiece>(), new List<Mesh3D>());
         var (handrails, balustrades, guarding) = (new List<Mesh3D>(), new List<Mesh3D>(), new List<Mesh3D>());
+        var lengths = (Handrails: 0.0, Balustrades: 0.0, Guarding: 0.0);
         var flights = Stairs.Flights(document, stair);
         foreach (var flight in flights)
         {
@@ -384,9 +388,22 @@ public static class StairModel
             handrails.AddRange(parts.Handrails);
             balustrades.AddRange(parts.Balustrades);
             guarding.AddRange(parts.Guarding);
+            lengths = (lengths.Handrails + parts.RailLengths.Handrails, lengths.Balustrades + parts.RailLengths.Balustrades, lengths.Guarding + parts.RailLengths.Guarding);
         }
 
-        return new StairParts(pieces, stringers, handrails, balustrades, guarding);
+        return new StairParts(pieces, stringers, handrails, balustrades, guarding) { RailLengths = lengths };
+    }
+
+    /// <summary>A run of rail's length along its slope, mm: its points on plan, each at the pitch line's height there.</summary>
+    public static double Length(StairRailing railing)
+    {
+        var length = 0.0;
+        for (var i = 0; i + 1 < railing.Points.Count; i++)
+        {
+            var (a, b) = (railing.Points[i], railing.Points[i + 1]);
+            length += Math.Sqrt(Math.Pow(a.At.DistanceTo(b.At), 2) + Math.Pow(b.Height - a.Height, 2));
+        }
+        return length;
     }
 
     /// <summary>The line walked up a stair as it rises - its foot, through each riser at the height of the step above, to its head: what IFC has as its axis.</summary>
@@ -526,12 +543,23 @@ public static class StairModel
         foreach (var newel in layout.Newels)
             balustrades.Rails.AddExtrusion(newel.Outline, layout.Bottom, newel.Top);
 
+        var lengths = (Handrails: 0.0, Balustrades: 0.0, Guarding: 0.0);
         foreach (var railing in Railings(document, stair, layout))
+        {
             AddRailing(railing, type, layout, railing.OnWall ? handrails : balustrades);
+            if (railing.OnWall) lengths.Handrails += Length(railing);
+            else lengths.Balustrades += Length(railing);
+        }
         foreach (var railing in Guarding(document, stair, layout, goingOn))
+        {
             AddRailing(railing, type, layout, guards);
+            lengths.Guarding += Length(railing);
+        }
 
-        return new StairParts(pieces, new[] { strings, plates }.Where(mesh => !mesh.IsEmpty).ToList(), handrails.Meshes(), balustrades.Meshes(), guards.Meshes());
+        return new StairParts(pieces, new[] { strings, plates }.Where(mesh => !mesh.IsEmpty).ToList(), handrails.Meshes(), balustrades.Meshes(), guards.Meshes())
+        {
+            RailLengths = lengths
+        };
     }
 
     /// <summary>

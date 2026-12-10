@@ -364,6 +364,11 @@ public static class AreaPlans
         {
             var middle = wall.Length / 2;
             var at = wall.LocationCurve.PointAt(middle);
+
+            // A wall within a building already found - a partition, or one of its own outside walls - is of that building: its seeds
+            // find only that building's outline again, or another's that its own walls find. Each tried from over the storey cost a
+            // trace round the whole outline: a grid of 840 walls took over three minutes to measure (round 224).
+            if (walked.Contains(wall) || buildings.Any(known => Polygon2D.Contains(known.Gross, at))) continue;
             var across = wall.ExteriorNormalAt(middle) * (Half(document, wall) + 20);
             foreach (var seed in new[] { new Point2D(at.X + 0.37, top), at + across, at - across })
             {

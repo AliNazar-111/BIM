@@ -42,6 +42,17 @@ public static partial class ProjectFile
     /// </summary>
     public const int CurrentFormatVersion = 4;
 
+    /// <summary>
+    /// How far the library's codes and what its fittings are made of have come: a file brought up to them says so, and one from before is
+    /// brought up once as it opens - the types left uncoded given their codes, the fittings saying nothing given what such things are made
+    /// of - and left as its user leaves it after. Raised by one when the library comes to code or say more. Not the format: an older build
+    /// reads a file of a later edition as it reads any field it does not know.
+    ///
+    /// Edition 1 (2026-12-09 audit): checkouts, thermostats, outfalls and downpipes coded; fascias and soffits by their material; walls
+    /// named for nothing by their layers.
+    /// </summary>
+    public const int CurrentLibraryEdition = 1;
+
     public const string Extension = ".bimx";
 
     public const string FileFilter = "BIMDesigner project (*.bimx)|*.bimx|All files (*.*)|*.*";
@@ -85,6 +96,7 @@ public static partial class ProjectFile
         var dto = new ProjectFileDto
         {
             SavedUtc = DateTime.UtcNow,
+            LibraryEdition = CurrentLibraryEdition,
             Project = new ProjectInformationDto
             {
                 Name = document.ProjectInformation.Name,
@@ -1477,7 +1489,20 @@ public static partial class ProjectFile
                 Solids = type.Solids.Count == 0 ? null : type.Solids.Select(solid => new ComponentSolidDto
                 {
                     Name = solid.Name, Shape = solid.Shape.ToString(), Finish = solid.Finish.ToString(),
-                    From = solid.From, To = solid.To, Back = solid.Back, Front = solid.Front, Bottom = solid.Bottom, Top = solid.Top
+                    From = solid.From, To = solid.To, Back = solid.Back, Front = solid.Front, Bottom = solid.Bottom, Top = solid.Top,
+                    Plane = solid.IsSketched && solid.Plane != SketchPlane.Top ? solid.Plane.ToString() : null,
+                    Profile = solid.Profile.Count == 0 ? null : solid.Profile.SelectMany(point => new[] { point.X, point.Y }).ToList(),
+                    Path = solid.Path.Count == 0 ? null : solid.Path.SelectMany(point => new[] { point.X, point.Y }).ToList(),
+                    ClosedPath = solid.ClosedPath ? true : null,
+                    Void = solid.IsVoid ? true : null,
+                    Formulas = solid.Formulas.Count(entry => !string.IsNullOrWhiteSpace(entry.Value)) == 0
+                        ? null
+                        : solid.Formulas.Where(entry => !string.IsNullOrWhiteSpace(entry.Value)).ToDictionary(entry => entry.Key, entry => entry.Value)
+                }).ToList(),
+                Parameters = type.Parameters.Count == 0 ? null : type.Parameters.Select(parameter => new FamilyParameterDto
+                {
+                    Name = parameter.Name, Kind = parameter.Kind.ToString(), Value = parameter.Value,
+                    Formula = parameter.IsWorkedOut ? parameter.Formula : null
                 }).ToList(),
                 Mesh = type.Mesh is not { } model ? null : new ComponentMeshDto
                 {
@@ -1773,9 +1798,13 @@ public static partial class ProjectFile
         _meshesLost = 0;
         var document = FromDto(dto);
 
-        // A project saved before its library's types carried Uniclass codes gets them as a new one
-        // would; from format 4 on, a code left empty was left so.
-        if (dto.FormatVersion < 4) Core.Parameters.LibraryClassification.Classify(document);
+        // A project saved before its library's types carried Uniclass codes, and said what its fittings and furniture are made of - or
+        // before they coded and said what they do now - gets them as a new one would, once; a code or a Made Of left empty after is left so.
+        if (dto.FormatVersion < 4 || dto.LibraryEdition < CurrentLibraryEdition)
+        {
+            Core.Parameters.LibraryClassification.Classify(document);
+            Core.Architecture.ComponentMaterials.Fill(document);
+        }
         document.NewerFields.AddRange(unknown);
         document.OpenNotes.AddRange(Unread(dto, document));
         if (_meshesLost > 0) document.OpenNotes.Add($"{_meshesLost} famil{(_meshesLost == 1 ? "y's" : "ies'")} imported shape could not be read, and {(_meshesLost == 1 ? "is" : "are")} shown as a box");
@@ -3701,8 +3730,22 @@ public static partial class ProjectFile
                 Name = solid.Name,
                 Shape = ParseEnum(solid.Shape, SolidShape.Box),
                 Finish = ParseEnum(solid.Finish, Core.Views.ComponentModel.PartFinish.Body),
-                From = solid.From, To = solid.To, Back = solid.Back, Front = solid.Front, Bottom = solid.Bottom, Top = solid.Top
-            })));
+                From = solid.From, To = solid.To, Back = solid.Back, Front = solid.Front, Bottom = solid.Bottom, Top = solid.Top,
+                Plane = ParseEnum(solid.Plane, SketchPlane.Top),
+                Profile = PointsFrom(solid.Profile),
+                Path = PointsFrom(solid.Path),
+                ClosedPath = solid.ClosedPath == true,
+                IsVoid = solid.Void == true,
+                Formulas = FormulasFrom(solid.Formulas)
+            })).WithParameters((type.Parameters ?? new List<FamilyParameterDto>())
+                .Where(parameter => !string.IsNullOrWhiteSpace(parameter.Name))
+                .Select(parameter => new FamilyParameter
+                {
+                    Name = parameter.Name.Trim(),
+                    Kind = ParseEnum(parameter.Kind, FamilyParameterKind.Length),
+                    Value = double.IsFinite(parameter.Value) ? parameter.Value : 0,
+                    Formula = parameter.Formula ?? string.Empty
+                })));
 
         foreach (var component in dto.Components)
         {
@@ -4417,6 +4460,24 @@ public static partial class ProjectFile
     private static double? Kept(double value) => double.IsFinite(value) && value >= 0 ? value : null;
 
     private static double Water(double? value, double assumed) => value is >= 0 and < 10000 ? value.Value : assumed;
+
+    /// <summary>Corners saved as pairs of numbers, one after the other; a pair that is not two numbers dropped.</summary>
+    private static List<Point2D> PointsFrom(List<double>? numbers)
+    {
+        var points = new List<Point2D>();
+        for (var i = 0; numbers is not null && i + 1 < numbers.Count; i += 2)
+            if (double.IsFinite(numbers[i]) && double.IsFinite(numbers[i + 1])) points.Add(new Point2D(numbers[i], numbers[i + 1]));
+        return points;
+    }
+
+    /// <summary>A solid's formulas by what they drive, empty ones dropped; the first kept where a name comes twice.</summary>
+    private static Dictionary<string, string> FormulasFrom(Dictionary<string, string>? saved)
+    {
+        var formulas = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (driven, formula) in saved ?? new Dictionary<string, string>())
+            if (!string.IsNullOrWhiteSpace(formula)) formulas.TryAdd(driven, formula);
+        return formulas;
+    }
 
     private static T ParseEnum<T>(string? text, T fallback) where T : struct, Enum =>
         Enum.TryParse<T>(text, ignoreCase: true, out var value) ? value : fallback;

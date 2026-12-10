@@ -46,7 +46,8 @@ public static class BaseQuantities
         Ceiling ceiling => Covering(document, ceiling),
         Slab slab => Slab(document, slab),
         Opening opening when opening.Category is BuiltInCategory.Doors or BuiltInCategory.Windows => Opening(document, opening),
-        Railing railing => new QuantitySet("Qto_RailingBaseQuantities", new[] { Length("Length", Railings.Length(railing)) }),
+        RoofWindow window => RoofWindow(document, window),
+        Railing railing => Railing(Railings.Length(railing)),
         Chimney chimney => new QuantitySet("Qto_ChimneyBaseQuantities", new[] { Length("Length", Chimneys.Top(document, chimney) - ((document.FindLevel(chimney.LevelId)?.Elevation ?? 0) + chimney.BaseOffset)) }),
         Room room => Space(document, room),
         Column column => Column(document, column),
@@ -199,6 +200,17 @@ public static class BaseQuantities
         });
     }
 
+    /// <summary>A roof window: its frame's outer width and height up the slope, their perimeter and its area (2026-12-09 audit: it had none).</summary>
+    public static QuantitySet RoofWindow(BimDocument document, RoofWindow window)
+    {
+        var type = document.FindType<RoofWindowType>(window.TypeId);
+        var (width, height) = (window.Width ?? type?.Width ?? 0, window.Height ?? type?.Height ?? 0);
+        return new QuantitySet("Qto_WindowBaseQuantities", new[]
+        {
+            Length("Width", width), Length("Height", height), Length("Perimeter", 2 * (width + height)), Area("Area", width * height)
+        });
+    }
+
     /// <summary>The hole a door or window stands in: its width and height, through the wall's thickness, its area on elevation and its volume.</summary>
     public static QuantitySet Void(BimDocument document, Opening opening)
     {
@@ -218,6 +230,119 @@ public static class BaseQuantities
     {
         var volume = Volume(body);
         return new QuantitySet("Qto_StairFlightBaseQuantities", new[] { Length("Length", treads * going), Volume("GrossVolume", volume), Volume("NetVolume", volume) });
+    }
+
+    /// <summary>
+    /// One face of a pitched roof, as the slab it goes to IFC as (2026-12-09 audit: the faces had none): its build-up's thickness, its outline
+    /// measured in its own plane - its perimeter and its area as it slopes, gross and net alike, the face being cut as built - its volume and weight.
+    /// </summary>
+    public static QuantitySet RoofFace(BimDocument document, SlabType type, IReadOnlyList<Point2D> inPlane)
+    {
+        var thickness = type.Structure.TotalWidth;
+        var area = Polygon2D.Area(inPlane);
+        var density = Density(document, type.Structure);
+        var quantities = new List<Quantity>
+        {
+            Length("Width", thickness), Length("Perimeter", Polygon2D.Perimeter(inPlane)), Area("GrossArea", area), Area("NetArea", area),
+            Volume("GrossVolume", area * thickness), Volume("NetVolume", area * thickness)
+        };
+        if (density > 0) quantities.AddRange(new[] { Weight("GrossWeight", area * thickness / 1e9 * density), Weight("NetWeight", area * thickness / 1e9 * density) });
+        return new QuantitySet("Qto_SlabBaseQuantities", quantities);
+    }
+
+    /// <summary>A stair's or ramp's landing, as the slab it goes to IFC as: its area on plan - its perimeter where it is one piece - and its volume as built.</summary>
+    public static QuantitySet Landing(IReadOnlyList<IReadOnlyList<Point2D>> outlines, IEnumerable<Mesh3D> body)
+    {
+        var area = outlines.Sum(Polygon2D.Area);
+        var volume = Volume(body);
+        var quantities = new List<Quantity>();
+        if (outlines.Count == 1) quantities.Add(Length("Perimeter", Polygon2D.Perimeter(outlines[0])));
+        quantities.AddRange(new[] { Area("GrossArea", area), Area("NetArea", area), Volume("GrossVolume", volume), Volume("NetVolume", volume) });
+        return new QuantitySet("Qto_SlabBaseQuantities", quantities);
+    }
+
+    /// <summary>
+    /// What carries a stair's treads - its strings, or its spine - or runs along a ramp's sides as kerbs, as the one member it goes to IFC as: its
+    /// surface and its volume as built. No one length: it is several lengths, each its own way.
+    /// </summary>
+    public static QuantitySet MemberBody(IReadOnlyList<Mesh3D> body)
+    {
+        var (surface, volume) = (Surface(body), Volume(body));
+        return new QuantitySet("Qto_MemberBaseQuantities", new[]
+        {
+            Area("GrossSurfaceArea", surface), Area("NetSurfaceArea", surface), Volume("GrossVolume", volume), Volume("NetVolume", volume)
+        });
+    }
+
+    /// <summary>
+    /// A footing's wall or pier, stood from the footing up to the wall or column it carries (2026-12-09 audit: they had no quantities): how
+    /// high, its footprint - its volume by its height, each piece of it upright - and its volume. A pier as a column, its height its length.
+    /// </summary>
+    public static QuantitySet Stem(IReadOnlyList<Mesh3D> stems, bool pier)
+    {
+        var (footprint, height, volume) = (0.0, 0.0, 0.0);
+        foreach (var mesh in stems.Where(mesh => mesh.Positions.Count > 0))
+        {
+            var rise = mesh.Positions.Max(point => point.Z) - mesh.Positions.Min(point => point.Z);
+            if (rise <= 0) continue;
+            var held = Volume(new[] { mesh });
+            (footprint, height, volume) = (footprint + held / rise, Math.Max(height, rise), volume + held);
+        }
+        return pier
+            ? new QuantitySet("Qto_ColumnBaseQuantities", new[] { Length("Length", height), Area("CrossSectionArea", footprint), Volume("GrossVolume", volume), Volume("NetVolume", volume) })
+            : new QuantitySet("Qto_WallBaseQuantities", new[]
+            {
+                Length("Height", height), Area("GrossFootprintArea", footprint), Area("NetFootprintArea", footprint), Volume("GrossVolume", volume), Volume("NetVolume", volume)
+            });
+    }
+
+    /// <summary>A railing: how long it runs.</summary>
+    public static QuantitySet Railing(double length) => new("Qto_RailingBaseQuantities", new[] { Length("Length", length) });
+
+    /// <summary>
+    /// A curtain wall's panels, as the plate they go to IFC as (2026-12-09 audit: they had none): their thickness, their area - each panel's
+    /// face - and their volume, each face through its own depth: a laminated pane's thicker than a single one's. Measured from the faces, not
+    /// as solids: a pane of glass is drawn as its two sheets, with nothing round its edges.
+    /// </summary>
+    public static QuantitySet Panels(Wall wall, double thickness, IReadOnlyList<Mesh3D> panels)
+    {
+        var (area, volume) = (0.0, 0.0);
+        foreach (var panel in panels)
+        {
+            var (face, depth) = Face(wall, panel);
+            area += face;
+            volume += face * depth;
+        }
+        return new QuantitySet("Qto_PlateBaseQuantities", new[]
+        {
+            Length("Width", thickness), Area("GrossArea", area), Area("NetArea", area), Volume("GrossVolume", volume), Volume("NetVolume", volume)
+        });
+    }
+
+    /// <summary>
+    /// A curtain wall panel's face - half of what faces across the wall, its front and its back, flat or following the wall's curve - and how
+    /// deep it is through the wall, its face to its back. Its edges left out, whatever it is thick.
+    /// </summary>
+    public static (double Area, double Depth) Face(Wall wall, Mesh3D panel)
+    {
+        var (points, indices) = (panel.Positions, panel.Indices);
+        var (sum, least, most) = (0.0, double.MaxValue, double.MinValue);
+        for (var i = 0; i + 2 < indices.Count; i += 3)
+        {
+            var (a, b, c) = (points[indices[i]], points[indices[i + 1]], points[indices[i + 2]]);
+            var (ux, uy, uz) = (b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+            var (vx, vy, vz) = (c.X - a.X, c.Y - a.Y, c.Z - a.Z);
+            var (x, y, z) = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+            var twice = Math.Sqrt(x * x + y * y + z * z);
+            if (twice <= 1e-9) continue;
+
+            var (along, left) = wall.LocationCurve.Locate(new Point2D((a.X + b.X + c.X) / 3, (a.Y + b.Y + c.Y) / 3));
+            var across = wall.TangentAt(along).PerpendicularLeft();
+            if (Math.Abs((x * across.X + y * across.Y) / twice) < 0.99) continue;
+            sum += twice / 2;
+            (least, most) = (Math.Min(least, left), Math.Max(most, left));
+        }
+        return sum <= 0 ? (0, 0) : (sum / 2, most - least);
     }
 
     /// <summary>A ramp's flight: its length along the walking line on plan, its thickness, its sloping surface and its volume.</summary>

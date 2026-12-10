@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -8,6 +9,7 @@ using BIMDesigner.Core.Architecture;
 using BIMDesigner.Core.Documents;
 using BIMDesigner.Core.Documents.Commands;
 using BIMDesigner.Core.Elements;
+using BIMDesigner.Core.Geometry;
 using BIMDesigner.Core.Parameters;
 using BIMDesigner.Core.Views;
 using BIMDesigner.Infrastructure.Interoperability;
@@ -18,10 +20,13 @@ namespace BIMDesigner.UI;
 
 /// <summary>
 /// A small family editor: a family of your own drawn from simple solids - boxes, cylinders,
-/// discs, spheres, cones, wedges - each placed and sized in millimetres in the family's own
-/// frame and finished in its colour or a fixed finish; or loaded from a 3D model, an OBJ or STL
-/// file, stood up and turned round as it needs. Its box is its size: what it takes in plan,
-/// what it backs onto a wall with - and what it stretches with when a type of it is made bigger.
+/// discs, spheres, cones, wedges - and from sketches of your own, an outline drawn out or a
+/// section swept along a path, each placed and sized in millimetres in the family's own frame
+/// and finished in its colour or a fixed finish; voids cut out of the solids they run into; or
+/// loaded from a 3D model, an OBJ or STL file, stood up and turned round as it needs. Its box is
+/// its size: what it takes in plan, what it backs onto a wall with - and what it stretches with
+/// when a type of it is made bigger. Its parameters - a seat height, whether it has a back - are
+/// each type's own, and drive its solids' places, sizes and whether they are shown by formulas.
 ///
 /// The preview is the 3D view itself, showing the family alone, one piece to each solid, so a
 /// solid is picked by clicking it. Nothing changes in the project until OK, and then as one step.
@@ -35,6 +40,7 @@ public partial class FamilyEditorWindow : System.Windows.Window
     private readonly Dictionary<Guid, int> _solidOf = new();
     private readonly bool _loadAtStart;
     private bool _loading;
+    private string _note = string.Empty;
 
     /// <summary>The family as edited: given to the type, or made a new one, by whoever opened this.</summary>
     public FamilyDefinition Family => _family;
@@ -83,6 +89,8 @@ public partial class FamilyEditorWindow : System.Windows.Window
         CategoryPicker.ItemsSource = ComponentCategories.All.Select(category => EnumText.Humanise(category)).ToList();
         PlacementPicker.ItemsSource = EnumText.Choices<ComponentPlacement>();
         ShapePicker.ItemsSource = Enum.GetValues<SolidShape>().Select(shape => EnumText.Humanise(shape)).ToList();
+        SketchPlanePicker.ItemsSource = new[] { "Above", "Front", "Side" };
+        ParameterKindPicker.ItemsSource = new[] { "A length", "A number", "Yes or no" };
         FinishPicker.ItemsSource = Enum.GetValues<PartFinish>().Select(FinishName).ToList();
         UnitsPicker.ItemsSource = Enum.GetValues<ModelUnits>().Select(units => EnumText.Humanise(units)).ToList();
         UnitsPicker.SelectedIndex = 0;
@@ -93,7 +101,9 @@ public partial class FamilyEditorWindow : System.Windows.Window
             if (hit is { } clicked && _solidOf.TryGetValue(clicked.Id, out var index)) SolidList.SelectedIndex = index;
         };
 
+        _note = Note.Text;
         ShowFamily();
+        RefreshParameters(_family.Parameters.Count > 0 ? 0 : -1);
         RefreshSolids(_family.Solids.Count > 0 ? 0 : -1);
 
         Loaded += (_, _) =>
@@ -139,12 +149,16 @@ public partial class FamilyEditorWindow : System.Windows.Window
     {
         if (_loading) return;
 
+        var was = (_family.Width, _family.Depth, _family.Height);
         if (ParseLength(WidthBox.Text) is { } width and > 0) _family.Width = width;
         if (ParseLength(DepthBox.Text) is { } depth and > 0) _family.Depth = depth;
         if (ParseLength(HeightBox.Text) is { } height and > 0) _family.Height = height;
         ShowFamily();
         ShowSolid();
         RefreshPreview();
+
+        // Made another size, it is seen whole again rather than running out of the preview.
+        if (was != (_family.Width, _family.Depth, _family.Height)) Preview.ZoomToFit();
     }
 
     private void OnFitSize(object sender, RoutedEventArgs e)
@@ -153,6 +167,7 @@ public partial class FamilyEditorWindow : System.Windows.Window
         ShowFamily();
         ShowSolid();
         RefreshPreview();
+        Preview.ZoomToFit();
     }
 
     // ---- the solids ---------------------------------------------------------------
@@ -162,7 +177,7 @@ public partial class FamilyEditorWindow : System.Windows.Window
     private void RefreshSolids(int select)
     {
         _loading = true;
-        SolidList.ItemsSource = _family.Solids.Select(solid => $"{solid.Name}  ·  {EnumText.Humanise(solid.Shape)}").ToList();
+        SolidList.ItemsSource = _family.Solids.Select(solid => $"{solid.Name}  ·  {EnumText.Humanise(solid.Shape)}{(solid.IsVoid ? "  ·  void" : string.Empty)}").ToList();
         SolidList.SelectedIndex = Math.Min(select, _family.Solids.Count - 1);
         _loading = false;
         ShowSolid();
@@ -176,6 +191,16 @@ public partial class FamilyEditorWindow : System.Windows.Window
         SelectInPreview();
     }
 
+    /// <summary>The family's parameters worked out, with its Width, Depth and Height.</summary>
+    private IReadOnlyDictionary<string, double> Values => FamilyParameters.Evaluate(_family.Parameters, _family.Width, _family.Depth, _family.Height).Values;
+
+    /// <summary>The boxes a solid's place and size are typed in, and the formulas beside them, by what they drive.</summary>
+    private IEnumerable<(string Driven, TextBox Number, TextBox Formula)> DrivenBoxes => new[]
+    {
+        ("Across", AcrossBox, AcrossFormula), ("Forward", ForwardBox, ForwardFormula), ("Bottom", BottomBox, BottomFormula),
+        ("Width", SolidWidthBox, WidthFormula), ("Depth", SolidDepthBox, DepthFormula), ("Height", SolidHeightBox, HeightFormula)
+    };
+
     private void ShowSolid()
     {
         var solid = Picked;
@@ -183,23 +208,37 @@ public partial class FamilyEditorWindow : System.Windows.Window
         if (solid is null)
         {
             _loading = true;
-            foreach (var box in new[] { SolidNameBox, AcrossBox, ForwardBox, BottomBox, SolidWidthBox, SolidDepthBox, SolidHeightBox }) box.Text = string.Empty;
-            ShapePicker.SelectedItem = FinishPicker.SelectedItem = null;
+            foreach (var box in new[] { SolidNameBox, ShownFormula }.Concat(DrivenBoxes.SelectMany(row => new[] { row.Number, row.Formula }))) box.Text = string.Empty;
+            ShapePicker.SelectedItem = FinishPicker.SelectedItem = SketchPlanePicker.SelectedItem = null;
+            VoidBox.IsChecked = false;
             _loading = false;
             return;
         }
 
-        var part = solid.Part(_family.Width, _family.Depth, _family.Height);
+        var part = solid.Part(_family.Width, _family.Depth, _family.Height, Values);
         _loading = true;
         SolidNameBox.Text = solid.Name;
         ShapePicker.SelectedItem = EnumText.Humanise(solid.Shape);
         FinishPicker.SelectedItem = FinishName(solid.Finish);
+        VoidBox.IsChecked = solid.IsVoid;
+        SketchPlanePicker.SelectedIndex = (int)solid.Plane;
+        SketchPlanePicker.IsEnabled = SketchButton.IsEnabled = solid.IsSketched;
         AcrossBox.Text = Length((part.From + part.To) / 2);
         ForwardBox.Text = Length((part.Back + part.Front) / 2);
         BottomBox.Text = Length(part.Bottom);
         SolidWidthBox.Text = Length(part.To - part.From);
         SolidDepthBox.Text = Length(part.Front - part.Back);
         SolidHeightBox.Text = Length(part.Top - part.Bottom);
+
+        // A dimension a formula drives shows what it works out at, and is not typed over.
+        foreach (var (driven, number, formula) in DrivenBoxes)
+        {
+            formula.Text = solid.FormulaOf(driven);
+            number.IsReadOnly = formula.Text.Trim().Length > 0;
+            number.ToolTip = number.IsReadOnly ? $"Worked out by its formula: {formula.Text}" : null;
+        }
+
+        ShownFormula.Text = solid.FormulaOf("Shown");
         _loading = false;
     }
 
@@ -207,7 +246,14 @@ public partial class FamilyEditorWindow : System.Windows.Window
     {
         if (_loading || Picked is not { } solid) return;
 
-        if (ShapePicker.SelectedItem is string shape && EnumText.TryParse<SolidShape>(shape, out var picked)) solid.Shape = picked;
+        if (ShapePicker.SelectedItem is string shape && EnumText.TryParse<SolidShape>(shape, out var picked) && picked != solid.Shape)
+        {
+            // Made an extrusion or a sweep from something else, it starts from a sketch of its own.
+            var was = solid.Shape;
+            solid.Shape = picked;
+            if (picked is SolidShape.Extrusion or SolidShape.Sweep && was != picked) StartSketch(solid);
+        }
+
         if (FinishPicker.SelectedIndex >= 0) solid.Finish = Enum.GetValues<PartFinish>()[FinishPicker.SelectedIndex];
         RefreshSolids(SolidList.SelectedIndex);
     }
@@ -217,7 +263,7 @@ public partial class FamilyEditorWindow : System.Windows.Window
     {
         if (_loading || Picked is not { } solid) return;
 
-        var part = solid.Part(_family.Width, _family.Depth, _family.Height);
+        var part = solid.Part(_family.Width, _family.Depth, _family.Height, Values);
         var across = ParseLength(AcrossBox.Text) ?? (part.From + part.To) / 2;
         var forward = ParseLength(ForwardBox.Text) ?? (part.Back + part.Front) / 2;
         var bottom = ParseLength(BottomBox.Text) ?? part.Bottom;
@@ -226,6 +272,12 @@ public partial class FamilyEditorWindow : System.Windows.Window
         var height = ParseLength(SolidHeightBox.Text) is { } h and > 0 ? h : part.Top - part.Bottom;
 
         solid.Name = string.IsNullOrWhiteSpace(SolidNameBox.Text) ? solid.Name : SolidNameBox.Text.Trim();
+        foreach (var (driven, _, formula) in DrivenBoxes.Append(("Shown", ShownFormula, ShownFormula)))
+        {
+            if (formula.Text.Trim() is { Length: > 0 } typed) solid.Formulas[driven] = typed;
+            else solid.Formulas.Remove(driven);
+        }
+
         solid.From = (across - width / 2) / _family.Width;
         solid.To = (across + width / 2) / _family.Width;
         solid.Back = (forward - depth / 2) / _family.Depth;
@@ -241,8 +293,63 @@ public partial class FamilyEditorWindow : System.Windows.Window
         if (sender is not Button { Tag: string tag } || !Enum.TryParse<SolidShape>(tag, out var shape)) return;
 
         var count = _family.Solids.Count(solid => solid.Shape == shape) + 1;
-        _family.Solids.Add(new ComponentSolid { Name = $"{EnumText.Humanise(shape)} {count}", Shape = shape });
+        var added = new ComponentSolid { Name = $"{EnumText.Humanise(shape)} {count}", Shape = shape };
+        if (added.IsSketched) StartSketch(added);
+        _family.Solids.Add(added);
         RefreshSolids(_family.Solids.Count - 1);
+    }
+
+    /// <summary>
+    /// A sketch to start from: for an extrusion, an L filling its box seen from above; for a
+    /// sweep, a round rail 30 across along three sides of its box seen from above - a handle.
+    /// </summary>
+    public static void StartSketch(ComponentSolid solid)
+    {
+        solid.Plane = SketchPlane.Top;
+        solid.ClosedPath = false;
+        if (solid.Shape == SolidShape.Sweep)
+        {
+            solid.Profile = Enumerable.Range(0, 12).Select(i => 2 * Math.PI * i / 12).Select(angle => new Point2D(15 * Math.Cos(angle), 15 * Math.Sin(angle))).ToList();
+            solid.Path = new List<Point2D> { new(0, 0), new(0, 1), new(1, 1), new(1, 0) };
+        }
+        else
+        {
+            solid.Profile = new List<Point2D> { new(0, 0), new(1, 0), new(1, 0.4), new(0.4, 0.4), new(0.4, 1), new(0, 1) };
+            solid.Path = new List<Point2D>();
+        }
+    }
+
+    private void OnVoidChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading || Picked is not { } solid) return;
+        solid.IsVoid = VoidBox.IsChecked == true;
+        RefreshSolids(SolidList.SelectedIndex);
+    }
+
+    private void OnSketchPlaneChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || Picked is not { } solid || SketchPlanePicker.SelectedIndex < 0) return;
+        solid.Plane = (SketchPlane)SketchPlanePicker.SelectedIndex;
+        RefreshSolids(SolidList.SelectedIndex);
+    }
+
+    /// <summary>The picked solid's sketch drawn in its own window; what comes back, its box made what was drawn.</summary>
+    private void OnEditSketch(object sender, RoutedEventArgs e)
+    {
+        if (Picked is not { IsSketched: true } solid) return;
+        OnSolidCommitted(this, e);
+
+        var sketch = new FamilySketchWindow(solid, solid.Part(_family.Width, _family.Depth, _family.Height, Values), _family.Width, _family.Depth, _family.Height) { Owner = this };
+        if (sketch.ShowDialog() != true) return;
+        TakeSketch(solid, sketch.Solid);
+    }
+
+    /// <summary>A solid given a sketch and the box it was drawn in.</summary>
+    private void TakeSketch(ComponentSolid solid, ComponentSolid drawn)
+    {
+        (solid.Plane, solid.Profile, solid.Path, solid.ClosedPath) = (drawn.Plane, drawn.Profile.ToList(), drawn.Path.ToList(), drawn.ClosedPath);
+        (solid.From, solid.To, solid.Back, solid.Front, solid.Bottom, solid.Top) = (drawn.From, drawn.To, drawn.Back, drawn.Front, drawn.Bottom, drawn.Top);
+        RefreshSolids(SolidList.SelectedIndex);
     }
 
     private void OnDuplicateSolid(object sender, RoutedEventArgs e)
@@ -359,14 +466,29 @@ public partial class FamilyEditorWindow : System.Windows.Window
             {
                 Colour = _family.Colour, MaterialId = _family.MaterialId
             };
+            type.WithParameters(_family.Parameters);
             _preview.AddType(type);
             return type;
         }
 
+        // Each solid with the voids cut out of it; each void as glass, to be seen and picked.
+        var voids = _family.Solids.Where(solid => solid.IsVoid).ToList();
         for (var i = 0; i < _family.Solids.Count; i++)
         {
-            var type = Piece(_family.Solids[i].Name);
-            type.Solids.Add(_family.Solids[i]);
+            var solid = _family.Solids[i];
+            var type = Piece(solid.Name);
+            if (solid.IsVoid)
+            {
+                var seen = solid.Copy();
+                (seen.IsVoid, seen.Finish) = (false, PartFinish.Glass);
+                type.Solids.Add(seen);
+            }
+            else
+            {
+                type.Solids.Add(solid);
+                type.Solids.AddRange(voids);
+            }
+
             var piece = new Component { TypeId = type.Id, TypeKind = type.Kind };
             _preview.Add(piece);
             _solidOf[piece.Id] = i;
@@ -382,6 +504,144 @@ public partial class FamilyEditorWindow : System.Windows.Window
         Preview.Document = _preview;
         Preview.Rebuild();
         SelectInPreview();
+        ShowProblems();
+    }
+
+    /// <summary>What cannot be worked out or drawn - a formula, a sketch - or, with nothing wrong, the note as it was.</summary>
+    private IReadOnlyList<string> Problems()
+    {
+        var problems = FamilyShapes.Of(_family.Solids, _family.Parameters, _family.Width, _family.Depth, _family.Height).Problems.ToList();
+        var names = _family.Parameters.Select(parameter => parameter.Name);
+        foreach (var solid in _family.Solids)
+        foreach (var (driven, formula) in solid.Formulas)
+            if (FamilyParameters.Check(formula, names) is { } why) problems.Add($"{solid.Name}'s {driven.ToLowerInvariant()}: {why}");
+        return problems;
+    }
+
+    private void ShowProblems()
+    {
+        var problems = Problems();
+        Note.Text = problems.Count == 0 ? _note : string.Join("  ", problems.Take(3)) + (problems.Count > 3 ? $"  And {problems.Count - 3} more." : string.Empty);
+    }
+
+    // ---- the parameters -----------------------------------------------------------
+
+    private FamilyParameter? PickedParameter => ParameterList.SelectedIndex is var index and >= 0 && index < _family.Parameters.Count ? _family.Parameters[index] : null;
+
+    private void RefreshParameters(int select)
+    {
+        var values = Values;
+        _loading = true;
+        ParameterList.ItemsSource = _family.Parameters.Select(parameter =>
+        {
+            var value = values.TryGetValue(parameter.Name.Trim(), out var worked) ? worked : parameter.Value;
+            var shown = parameter.Kind switch
+            {
+                FamilyParameterKind.YesNo => value != 0 ? "yes" : "no",
+                FamilyParameterKind.Length => $"{Length(value)} mm",
+                _ => Length(value)
+            };
+            return parameter.IsWorkedOut ? $"{parameter.Name} = {parameter.Formula}  ({shown})" : $"{parameter.Name} = {shown}";
+        }).ToList();
+        ParameterList.SelectedIndex = Math.Min(select, _family.Parameters.Count - 1);
+        _loading = false;
+        ShowParameter();
+    }
+
+    private void OnParameterPicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loading) ShowParameter();
+    }
+
+    private void ShowParameter()
+    {
+        var parameter = PickedParameter;
+        ParameterPanel.IsEnabled = RemoveParameterButton.IsEnabled = parameter is not null;
+        _loading = true;
+        ParameterNameBox.Text = parameter?.Name ?? string.Empty;
+        ParameterKindPicker.SelectedIndex = parameter is null ? -1 : (int)parameter.Kind;
+        ParameterValueBox.Text = parameter is null ? string.Empty
+            : parameter.Kind == FamilyParameterKind.YesNo ? (parameter.Value != 0 ? "yes" : "no")
+            : Length(parameter.Value);
+        ParameterFormulaBox.Text = parameter?.Formula ?? string.Empty;
+        _loading = false;
+    }
+
+    private void OnAddParameter(object sender, RoutedEventArgs e)
+    {
+        var number = 1;
+        while (_family.Parameters.Any(parameter => string.Equals(parameter.Name, $"Parameter {number}", StringComparison.OrdinalIgnoreCase))) number++;
+        _family.Parameters.Add(new FamilyParameter { Name = $"Parameter {number}", Kind = FamilyParameterKind.Length, Value = 0 });
+        RefreshParameters(_family.Parameters.Count - 1);
+        ParameterNameBox.Focus();
+        ParameterNameBox.SelectAll();
+    }
+
+    private void OnRemoveParameter(object sender, RoutedEventArgs e)
+    {
+        if (PickedParameter is not { } parameter) return;
+        var index = ParameterList.SelectedIndex;
+        _family.Parameters.Remove(parameter);
+        RefreshParameters(Math.Max(0, index - 1));
+        RefreshSolids(SolidList.SelectedIndex);
+    }
+
+    private void OnParameterKindChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || PickedParameter is not { } parameter || ParameterKindPicker.SelectedIndex < 0) return;
+        parameter.Kind = (FamilyParameterKind)ParameterKindPicker.SelectedIndex;
+        if (parameter.Kind == FamilyParameterKind.YesNo) parameter.Value = parameter.Value != 0 ? 1 : 0;
+        RefreshParameters(ParameterList.SelectedIndex);
+        RefreshSolids(SolidList.SelectedIndex);
+    }
+
+    /// <summary>A parameter's name, value or formula typed in. Renamed, the formulas that name it follow it.</summary>
+    private void OnParameterCommitted(object sender, RoutedEventArgs e)
+    {
+        if (_loading || PickedParameter is not { } parameter) return;
+
+        var name = ParameterNameBox.Text.Trim();
+        if (name.Length > 0 && !string.Equals(name, parameter.Name, StringComparison.Ordinal))
+        {
+            var taken = FamilyParameters.BuiltIn.Contains(name, StringComparer.OrdinalIgnoreCase) ||
+                        _family.Parameters.Any(other => other != parameter && string.Equals(other.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
+            if (taken) MessageBox.Show(this, $"The family already has a parameter called {name}.", "Family Editor", MessageBoxButton.OK, MessageBoxImage.Information);
+            else
+            {
+                Rename(parameter.Name, name);
+                parameter.Name = name;
+            }
+        }
+
+        var typed = ParameterValueBox.Text.Trim();
+        switch (parameter.Kind)
+        {
+            case FamilyParameterKind.YesNo:
+                if (typed.ToLowerInvariant() is "yes" or "y" or "1" or "true" or "on") parameter.Value = 1;
+                else if (typed.ToLowerInvariant() is "no" or "n" or "0" or "false" or "off") parameter.Value = 0;
+                break;
+            case FamilyParameterKind.Length:
+                if (ParseLength(typed) is { } length) parameter.Value = length;
+                break;
+            default:
+                if (double.TryParse(typed, NumberStyles.Float, CultureInfo.CurrentCulture, out var value) && double.IsFinite(value)) parameter.Value = value;
+                break;
+        }
+
+        parameter.Formula = ParameterFormulaBox.Text.Trim();
+        RefreshParameters(ParameterList.SelectedIndex);
+        RefreshSolids(SolidList.SelectedIndex);
+    }
+
+    /// <summary>Every formula naming a parameter made to name it by its new name.</summary>
+    private void Rename(string from, string to)
+    {
+        if (from.Trim().Length == 0) return;
+        var pattern = new Regex($@"(?<![\w]){Regex.Escape(from.Trim())}(?![\w])", RegexOptions.IgnoreCase);
+        foreach (var parameter in _family.Parameters) parameter.Formula = pattern.Replace(parameter.Formula, _ => to);
+        foreach (var solid in _family.Solids)
+        foreach (var driven in solid.Formulas.Keys.ToList())
+            solid.Formulas[driven] = pattern.Replace(solid.Formulas[driven], _ => to);
     }
 
     private void SelectInPreview() =>
@@ -442,6 +702,7 @@ public partial class FamilyEditorWindow : System.Windows.Window
         // What was being typed counts.
         OnSizeCommitted(this, e);
         if (Picked is not null) OnSolidCommitted(this, e);
+        if (PickedParameter is not null) OnParameterCommitted(this, e);
 
         var name = NameBox.Text.Trim();
         if (name.Length == 0)
@@ -459,6 +720,12 @@ public partial class FamilyEditorWindow : System.Windows.Window
         if (_family.Solids.Count == 0 && _family.Mesh is null)
         {
             MessageBox.Show(this, "Draw it with a solid, or load a 3D model, first.", "Family Editor", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (Problems() is { Count: > 0 } problems)
+        {
+            MessageBox.Show(this, "Put these right first:\n\n" + string.Join("\n", problems), "Family Editor", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 

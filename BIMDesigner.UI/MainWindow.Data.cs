@@ -165,7 +165,7 @@ public partial class MainWindow
         // The types with no code given the library's, and their codes put in the table where it has not got them - one step with the table.
         var coded = window.CodeTypes
             ? _document.ElementTypes.Where(type => string.IsNullOrWhiteSpace(type.ClassificationCode))
-                .Select(type => (Type: type, Code: LibraryClassification.CodeFor(type))).Where(entry => entry.Code is not null).Select(entry => (entry.Type, Code: entry.Code!)).ToList()
+                .Select(type => (Type: type, Code: LibraryClassification.CodeFor(type, _document))).Where(entry => entry.Code is not null).Select(entry => (entry.Type, Code: entry.Code!)).ToList()
             : new List<(ElementType Type, string Code)>();
         foreach (var code in coded.Select(entry => entry.Code).Distinct())
             if (after.Find(code) is null && LibraryClassification.Titles.TryGetValue(code, out var title)) after.Entries.Add(new ClassificationEntry(code, title));

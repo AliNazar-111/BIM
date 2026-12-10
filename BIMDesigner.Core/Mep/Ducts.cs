@@ -280,14 +280,11 @@ public static class DuctModel
         var (w, h) = (width / 2, height / 2);
         var near = new[] { Corner(start, -w, -h), Corner(start, w, -h), Corner(start, w, h), Corner(start, -w, h) };
         var far = new[] { Corner(end, -w, -h), Corner(end, w, -h), Corner(end, w, h), Corner(end, -w, h) };
-        for (var i = 0; i < 4; i++)
-        {
-            var j = (i + 1) % 4;
-            mesh.AddQuad(near[i], near[j], far[j], far[i]);
-        }
-
-        mesh.AddQuad(near[3], near[2], near[1], near[0]);
-        mesh.AddQuad(far[0], far[1], far[2], far[3]);
+        // Faced out whichever way it runs: level, the corners go round it the other way to upright.
+        mesh.AddLoft(near, far);
+        var square = new[] { (0, 1, 2), (0, 2, 3) };
+        mesh.AddCap(square, near, far);
+        mesh.AddCap(square, far, near);
     }
 }
 

@@ -98,6 +98,9 @@ public static class Ifc2x3Export
         model.Header.FileName.Name = document.ProjectInformation.Name;
         model.Header.FileName.OriginatingSystem = $"{options.ApplicationName} {options.ApplicationVersion}";
 
+        // What is asked of the model again and again - each wall's joins and openings, each storey's outline - worked out once for
+        // the export: the model does not change while it is written.
+        using (ModelCache.Begin(document))
         using (var transaction = model.BeginTransaction("Export IFC2x3"))
         {
             new Exporter(model, document) { Progress = options.Progress, Cancel = options.Cancel }.Run();
@@ -150,6 +153,9 @@ public static class Ifc2x3Export
                 if (!_done.Contains(group.Key) && _document.FindElement(group.Key) is { } element)
                     ExportShape(element, group.ToList());
 
+            // What each element still with no material is made of (2026-12-09 audit: only the fittings and furniture had one).
+            ExportMaterials();
+
             Step("Classification", 0.75);
             ExportClassifications();
 
@@ -196,6 +202,10 @@ public static class Ifc2x3Export
                     "Qto_SpaceBaseQuantities" => product is IfcSpace,
                     "Qto_ColumnBaseQuantities" => product is IfcColumn,
                     "Qto_BeamBaseQuantities" => product is IfcBeam,
+                    // 2026-12-09 audit: railings, footings and piles went out with none.
+                    "Qto_RailingBaseQuantities" => product is IfcRailing,
+                    "Qto_FootingBaseQuantities" => product is Xbim.Ifc2x3.StructuralElementsDomain.IfcFooting,
+                    "Qto_PileBaseQuantities" => product is Xbim.Ifc2x3.StructuralElementsDomain.IfcPile,
                     _ => false
                 };
                 if (!fits) continue;
@@ -329,13 +339,26 @@ public static class Ifc2x3Export
             var products = _model.Instances.OfType<IfcRoot>().OfType<IfcObjectDefinition>()
                 .GroupBy(item => item.GlobalId.ToString()).ToDictionary(group => group.Key, group => group.First());
             var coded = new Dictionary<string, List<IfcObjectDefinition>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var element in _document.Elements)
+            void Code(string? code, Guid id)
             {
-                var code = element is Room room ? room.ClassificationCode : _document.ElementTypes.FirstOrDefault(type => type.Id == element.TypeId)?.ClassificationCode ?? string.Empty;
-                if (string.IsNullOrWhiteSpace(code) || !products.TryGetValue(element.Id.ToIfc2x3().ToString(), out var item)) continue;
+                if (string.IsNullOrWhiteSpace(code) || !products.TryGetValue(id.ToIfc2x3().ToString(), out var item)) return;
                 if (!coded.TryGetValue(code.Trim(), out var list)) coded[code.Trim()] = list = new List<IfcObjectDefinition>();
-                list.Add(item);
+                if (!list.Contains(item)) list.Add(item);
             }
+
+            foreach (var element in _document.Elements)
+                Code(element is Room room ? room.ClassificationCode : LibraryClassification.CodeOf(_document, element), element.Id);
+
+            // The pipe and duct fittings, as their runs' types' fittings are - as the IFC4 file has them (2026-12-09 audit: they had none here).
+            foreach (var fitting in _fittings)
+                Code(LibraryClassification.FittingCode(_document.ElementTypes.FirstOrDefault(type => type.Id == fitting.Owner.TypeId)?.ClassificationCode), fitting.Id);
+
+            // The downpipes, by what their gutters are made of - in Uniclass, whose codes these are.
+            var uniclass = table.System.StartsWith("Uniclass", StringComparison.OrdinalIgnoreCase);
+            if (uniclass)
+                foreach (var pipe in _document.All<Downpipe>())
+                    if (_document.Find<Gutter>(pipe.GutterId) is { } gutter && _document.FindType<GutterType>(gutter.TypeId) is { } gutterType)
+                        Code(LibraryClassification.DownpipeCode(gutterType, _document), pipe.Id);
 
             if (coded.Count == 0) return;
             var system = New<Xbim.Ifc2x3.ExternalReferenceResource.IfcClassification>(c =>
@@ -350,7 +373,7 @@ public static class Ifc2x3Export
                 var reference = New<Xbim.Ifc2x3.ExternalReferenceResource.IfcClassificationReference>(r =>
                 {
                     r.ItemReference = code;
-                    r.Name = table.Find(code)?.Title;
+                    r.Name = table.Find(code)?.Title ?? (uniclass ? LibraryClassification.TitleOf(code) : null);
                     r.ReferencedSource = system;
                 });
                 New<IfcRelAssociatesClassification>(relation =>
@@ -736,11 +759,19 @@ public static class Ifc2x3Export
             {
                 r.ContextOfItems = _context;
                 r.RepresentationIdentifier = "Body";
-                r.RepresentationType = "Brep";
-                foreach (var mesh in meshes) r.Items.Add(Brep(mesh, elevation));
+                Body(r, meshes, elevation);
             })));
             var placement = New<IfcLocalPlacement>(p => { p.PlacementRelTo = StoreyOf(element)?.ObjectPlacement; p.RelativePlacement = Placement(0, 0, 0); });
-            var name = _document.ElementTypes.FirstOrDefault(type => type.Id == element.TypeId)?.Name ?? element.ToString() ?? element.Category.ToString();
+            // Its type's name - a stair's, ramp's, railing's or chimney's the one it is built as, set or not - else what it is, in words
+            // (2026-12-09 audit: one with no type of its own went out named for the class it is in the code).
+            var name = _document.ElementTypes.FirstOrDefault(type => type.Id == element.TypeId)?.Name ?? element switch
+            {
+                Stair stair => Stairs.TypeOf(_document, stair).Name,
+                Ramp ramp => Ramps.TypeOf(_document, ramp).Name,
+                Railing railing => Railings.TypeOf(_document, railing).Name,
+                Chimney chimney => Chimneys.TypeOf(_document, chimney).Name,
+                _ => System.Text.RegularExpressions.Regex.Replace(element.GetType().Name, "(?<=[a-z])(?=[A-Z])", " ")
+            };
 
             void Set(IfcProduct product)
             {
@@ -759,6 +790,25 @@ public static class Ifc2x3Export
                 Column => New<IfcColumn>(Set),
                 Roof => New<IfcRoof>(Set),
                 CoreWall or PolygonWall => New<IfcWall>(Set),
+                // A roof window as the window it is, and the foundations as IFC2x3 has them (2026-12-09 audit: proxies, so with no quantities of their kind).
+                RoofWindow => New<IfcWindow>(Set),
+                RaftFoundation => New<IfcSlab>(slab => { Set(slab); slab.PredefinedType = IfcSlabTypeEnum.BASESLAB; }),
+                Pile => New<Xbim.Ifc2x3.StructuralElementsDomain.IfcPile>(pile =>
+                {
+                    Set(pile);
+                    pile.PredefinedType = Xbim.Ifc2x3.StructuralElementsDomain.IfcPileTypeEnum.NOTDEFINED;
+                    pile.ConstructionType = Xbim.Ifc2x3.StructuralElementsDomain.IfcPileConstructionEnum.CAST_IN_PLACE;
+                }),
+                PadFooting or WallFooting or GroundBeam => New<Xbim.Ifc2x3.StructuralElementsDomain.IfcFooting>(footing =>
+                {
+                    Set(footing);
+                    footing.PredefinedType = element switch
+                    {
+                        PadFooting => Xbim.Ifc2x3.StructuralElementsDomain.IfcFootingTypeEnum.PAD_FOOTING,
+                        GroundBeam => Xbim.Ifc2x3.StructuralElementsDomain.IfcFootingTypeEnum.FOOTING_BEAM,
+                        _ => Xbim.Ifc2x3.StructuralElementsDomain.IfcFootingTypeEnum.STRIP_FOOTING
+                    };
+                }),
                 Component component when _document.FindType<ComponentType>(component.TypeId) is { Kind: BuiltInCategory.Furniture or BuiltInCategory.Casework } => New<IfcFurnishingElement>(Set),
                 Component component when _document.FindType<ComponentType>(component.TypeId) is { Kind: BuiltInCategory.PlumbingFixtures or BuiltInCategory.LightingFixtures or BuiltInCategory.MechanicalEquipment or BuiltInCategory.ElectricalFixtures } => New<Xbim.Ifc2x3.SharedBldgServiceElements.IfcFlowTerminal>(Set),
                 _ => New<IfcBuildingElementProxy>(Set)
@@ -770,6 +820,9 @@ public static class Ifc2x3Export
                 Properties(placed, element, null, new Dictionary<string, IfcValue?>());
                 if (element is Component fitted && _document.FindType<ComponentType>(fitted.TypeId) is { } fittedType) MadeOf(placed, fittedType);
             }
+
+            // What goes out as a proxy, measured by the surface and volume of its body, as the IFC4 file has it (2026-12-09 audit: none here).
+            if (made is IfcBuildingElementProxy && element is not CoreWall) WriteQuantities(made, BaseQuantities.Proxy(meshes));
         }
 
         // ---- the services (2026-12-04 audit: pipes, ducts, trays and fittings went out as proxies) -----------------
@@ -815,8 +868,7 @@ public static class Ifc2x3Export
                 {
                     r.ContextOfItems = _context;
                     r.RepresentationIdentifier = "Body";
-                    r.RepresentationType = "Brep";
-                    foreach (var mesh in meshes) r.Items.Add(Brep(mesh, elevation));
+                    Body(r, meshes, elevation);
                 })));
             });
             Contain(element, product);
@@ -887,7 +939,11 @@ public static class Ifc2x3Export
             foreach (var fitting in fittings)
             {
                 if (Core.Mep.ServiceFittings.Mesh(fitting) is not { } mesh) continue;
+                _fittings.Add(fitting);
                 var product = Service<Xbim.Ifc2x3.SharedBldgServiceElements.IfcFlowFitting>(fitting, new[] { mesh }, $"{fitting.Name} {fitting.SizeName}");
+
+                // Made of what its run is, as the IFC4 file has it (2026-12-09 audit: none here).
+                if (IfcMaterials.Of(_document, fitting.Owner) is { } made) MadeOfNamed(product, made.Name, made.Id);
                 var runType = _document.ElementTypes.FirstOrDefault(type => type.Id == fitting.Owner.TypeId);
                 var kind = fitting.Kind switch
                 {
@@ -925,6 +981,9 @@ public static class Ifc2x3Export
             }
         }
 
+        /// <summary>The fittings written, to be classified as their runs are.</summary>
+        private readonly List<Core.Mep.ServiceFitting> _fittings = new();
+
         /// <summary>A base quantity set as IFC2x3 keeps them: an IfcElementQuantity named BaseQuantities, in the file's mm, m², m³ and kg.</summary>
         private void WriteQuantities(IfcObject product, QuantitySet set) =>
             Quantities(product, set.Quantities.Where(quantity => double.IsFinite(quantity.Value) && quantity.Value >= 0 && quantity.Kind is not QuantityKind.Count)
@@ -939,6 +998,99 @@ public static class Ifc2x3Export
         private readonly Dictionary<string, IfcRelAssociatesMaterial> _madeOf = new();
 
         /// <summary>A fitting, piece of furniture or equipment associated with what it is made of (round 184): its type's Material, else its Made Of by name.</summary>
+        /// <summary>
+        /// What each element still with no material is made of: a roof's or a shaped wall's build-up of layers, a curtain wall's framing,
+        /// glass and infill, else what <see cref="IfcMaterials"/> says it is made of - as the IFC4 file has them.
+        /// </summary>
+        private void ExportMaterials()
+        {
+            var products = _model.Instances.OfType<IfcProduct>().GroupBy(product => product.GlobalId.ToString()).ToDictionary(group => group.Key, group => group.First());
+            var made = _model.Instances.OfType<IfcRelAssociatesMaterial>().SelectMany(relation => relation.RelatedObjects).OfType<IfcProduct>().ToHashSet();
+            foreach (var element in _document.Elements)
+            {
+                if (element is Room || !products.TryGetValue(element.Id.ToIfc2x3().ToString(), out var product) || made.Contains(product)) continue;
+                if (element is CoreWall curtain && _document.FindType<CurtainWallType>(curtain.TypeId) is { } curtainType)
+                {
+                    MadeOfAll(product, CurtainMaterials(curtain, curtainType));
+                    continue;
+                }
+
+                var layered = element switch
+                {
+                    Roof roof when _document.FindType<SlabType>(roof.TypeId) is { } roofType => (roofType.Id, roofType.Structure),
+                    CoreWall wall when _document.GetWallType(wall) is { } wallType => (wallType.Id, wallType.Structure),
+                    _ => ((Guid, CompoundStructure)?)null
+                };
+                if (layered is var (typeId, structure) && structure.Layers.Count > 0 && product is IfcBuildingElement built)
+                {
+                    // Its body a solid of triangles, not a sweep its layers could be set out along: the set itself, with no usage.
+                    var set = LayerSet(typeId, structure);
+                    New<IfcRelAssociatesMaterial>(relation => { relation.RelatingMaterial = set; relation.RelatedObjects.Add(built); });
+                    continue;
+                }
+
+                if (IfcMaterials.Of(_document, element) is { } material) MadeOfNamed(product, material.Name, material.Id);
+            }
+        }
+
+        /// <summary>A curtain wall's framing - each kind of mullion's - its glazing, and its infill where that has a material of its own.</summary>
+        private List<IfcMaterials.Made> CurtainMaterials(CoreWall wall, CurtainWallType type)
+        {
+            var found = new List<IfcMaterials.Made>();
+            if (ModelMeshBuilder.CurtainWallParts(_document, wall) is { } parts)
+                found.AddRange(parts.Mullions.Where(mullion => !mullion.Mesh.IsEmpty).Select(mullion => IfcMaterials.Mullion(mullion.Type)));
+            var built = ModelMeshBuilder.BuildWall(_document, wall);
+            if (built.Any(mesh => mesh.Kind == MeshKind.Glazing)) found.Add(IfcMaterials.Glazing(type));
+            if (built.Any(mesh => mesh.Kind == MeshKind.Wall) && _document.FindMaterial(type.SolidMaterialId) is not null) found.Add(new IfcMaterials.Made(type.SolidMaterialId, string.Empty));
+            return found;
+        }
+
+        private readonly Dictionary<string, IfcMaterial> _named = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>A material by id or name: the project's of that id, or of that name, where it has one; else one of that name, one a name.</summary>
+        private (string Key, IfcMaterial Material)? MaterialFor(string name, Guid materialId)
+        {
+            var own = materialId != Guid.Empty && _materials.ContainsKey(materialId) ? materialId
+                : _document.Materials.FirstOrDefault(material => string.Equals(material.Name, name.Trim(), StringComparison.OrdinalIgnoreCase))?.Id;
+            if (own is { } id && _materials.ContainsKey(id)) return (id.ToString(), _materials[id]);
+            if (name.Trim().Length == 0) return null;
+            if (!_named.TryGetValue(name.Trim(), out var made)) _named[name.Trim()] = made = New<IfcMaterial>(m => m.Name = name.Trim());
+            return (name.Trim(), made);
+        }
+
+        /// <summary>A product made of one material by id or name: one association a material, holding all made of it.</summary>
+        private void MadeOfNamed(IfcProduct product, string name, Guid materialId)
+        {
+            if (MaterialFor(name, materialId) is not { } found) return;
+            if (_madeOf.TryGetValue(found.Key, out var association))
+            {
+                association.RelatedObjects.Add(product);
+                return;
+            }
+
+            _madeOf[found.Key] = New<IfcRelAssociatesMaterial>(relation =>
+            {
+                relation.RelatingMaterial = found.Material;
+                relation.RelatedObjects.Add(product);
+            });
+        }
+
+        /// <summary>A product made of several materials, as IFC2x3 lists them; just the one where they are all one.</summary>
+        private void MadeOfAll(IfcProduct product, IEnumerable<IfcMaterials.Made> materials)
+        {
+            var found = materials.Where(made => !made.IsNothing).Select(made => (Made: made, Found: MaterialFor(made.Name, made.Id)))
+                .Where(each => each.Found is not null).GroupBy(each => each.Found!.Value.Key, StringComparer.OrdinalIgnoreCase).Select(group => group.First()).ToList();
+            if (found.Count == 0) return;
+            if (found.Count == 1)
+            {
+                MadeOfNamed(product, found[0].Made.Name, found[0].Made.Id);
+                return;
+            }
+
+            var list = New<IfcMaterialList>(l => { foreach (var each in found) l.Materials.Add(each.Found!.Value.Material); });
+            New<IfcRelAssociatesMaterial>(relation => { relation.RelatingMaterial = list; relation.RelatedObjects.Add(product); });
+        }
+
         private void MadeOf(IfcProduct product, ComponentType type)
         {
             var own = type.MaterialId != Guid.Empty ? _materials.GetValueOrDefault(type.MaterialId) : null;
@@ -958,24 +1110,39 @@ public static class Ifc2x3Export
             });
         }
 
-        /// <summary>A mesh as a faceted solid: a closed shell of its triangles, each a face of three corners.</summary>
-        private IfcFacetedBrep Brep(Mesh3D mesh, double elevation)
+        /// <summary>
+        /// Meshes as a body: each closed one a faceted solid, a closed shell of its triangles; each open one - a sheet, as a pane of glass is
+        /// drawn, or a piece of a solid left open where the next lies on it, as a roof's layer is - a surface model of an open shell, which is
+        /// all it is. The representation is a surface model where any is (2026-12-10: every one went out as a closed shell, closed or not).
+        /// </summary>
+        private void Body(IfcShapeRepresentation r, IReadOnlyList<Mesh3D> meshes, double elevation)
+        {
+            var closed = meshes.Select(mesh => mesh.IsClosed()).ToList();
+            r.RepresentationType = closed.All(each => each) ? "Brep" : "SurfaceModel";
+            for (var m = 0; m < meshes.Count; m++)
+            {
+                var faces = Faces(meshes[m], elevation);
+                if (closed[m]) r.Items.Add(New<IfcFacetedBrep>(brep => brep.Outer = New<IfcClosedShell>(shell => shell.CfsFaces.AddRange(faces))));
+                else r.Items.Add(New<IfcShellBasedSurfaceModel>(model => model.SbsmBoundary.Add(New<IfcOpenShell>(shell => shell.CfsFaces.AddRange(faces)))));
+            }
+        }
+
+        /// <summary>A mesh's triangles, each a face of three corners.</summary>
+        private List<IfcFace> Faces(Mesh3D mesh, double elevation)
         {
             var points = mesh.Positions.Select(p => Point(p.X, p.Y, p.Z - elevation)).ToList();
-            var shell = New<IfcClosedShell>(s =>
+            var faces = new List<IfcFace>();
+            for (var i = 0; i + 2 < mesh.Indices.Count; i += 3)
             {
-                for (var i = 0; i + 2 < mesh.Indices.Count; i += 3)
+                var (a, b, c) = (mesh.Indices[i], mesh.Indices[i + 1], mesh.Indices[i + 2]);
+                if (a == b || b == c || a == c) continue;
+                faces.Add(New<IfcFace>(face => face.Bounds.Add(New<IfcFaceOuterBound>(bound =>
                 {
-                    var (a, b, c) = (mesh.Indices[i], mesh.Indices[i + 1], mesh.Indices[i + 2]);
-                    if (a == b || b == c || a == c) continue;
-                    s.CfsFaces.Add(New<IfcFace>(face => face.Bounds.Add(New<IfcFaceOuterBound>(bound =>
-                    {
-                        bound.Orientation = true;
-                        bound.Bound = New<IfcPolyLoop>(loop => { loop.Polygon.Add(points[a]); loop.Polygon.Add(points[b]); loop.Polygon.Add(points[c]); });
-                    }))));
-                }
-            });
-            return New<IfcFacetedBrep>(brep => brep.Outer = shell);
+                    bound.Orientation = true;
+                    bound.Bound = New<IfcPolyLoop>(loop => { loop.Polygon.Add(points[a]); loop.Polygon.Add(points[b]); loop.Polygon.Add(points[c]); });
+                }))));
+            }
+            return faces;
         }
 
         // ---- materials and properties ------------------------------------------------------------
@@ -985,21 +1152,7 @@ public static class Ifc2x3Export
         private void AssignLayers(IfcBuildingElement element, Guid typeId, CompoundStructure structure, bool flipped, LayerDirection direction = LayerDirection.Axis2)
         {
             if (structure.Layers.Count == 0) return;
-            if (!_layerSets.TryGetValue(typeId, out var set))
-            {
-                set = New<IfcMaterialLayerSet>(s =>
-                {
-                    s.LayerSetName = _document.ElementTypes.FirstOrDefault(type => type.Id == typeId)?.Name;
-                    foreach (var layer in structure.Layers)
-                        s.MaterialLayers.Add(New<IfcMaterialLayer>(l =>
-                        {
-                            l.Material = _materials.GetValueOrDefault(layer.MaterialId);
-                            l.LayerThickness = layer.Thickness;
-                        }));
-                });
-                _layerSets[typeId] = set;
-            }
-
+            var set = LayerSet(typeId, structure);
             var usage = New<IfcMaterialLayerSetUsage>(u =>
             {
                 u.ForLayerSet = set;
@@ -1008,6 +1161,23 @@ public static class Ifc2x3Export
                 u.OffsetFromReferenceLine = direction == LayerDirection.Axis2 ? (flipped ? 1 : -1) * structure.TotalWidth / 2 : 0;
             });
             New<IfcRelAssociatesMaterial>(r => { r.RelatingMaterial = usage; r.RelatedObjects.Add(element); });
+        }
+
+        /// <summary>A type's build-up of layers, one set a type.</summary>
+        private IfcMaterialLayerSet LayerSet(Guid typeId, CompoundStructure structure)
+        {
+            if (_layerSets.TryGetValue(typeId, out var set)) return set;
+            set = New<IfcMaterialLayerSet>(s =>
+            {
+                s.LayerSetName = _document.ElementTypes.FirstOrDefault(type => type.Id == typeId)?.Name;
+                foreach (var layer in structure.Layers)
+                    s.MaterialLayers.Add(New<IfcMaterialLayer>(l =>
+                    {
+                        l.Material = _materials.GetValueOrDefault(layer.MaterialId);
+                        l.LayerThickness = layer.Thickness;
+                    }));
+            });
+            return _layerSets[typeId] = set;
         }
 
         private void Properties(IfcObject product, Element element, string? standardSet, Dictionary<string, IfcValue?> standard)

@@ -660,7 +660,8 @@ public static class Clearances
         static List<(IReadOnlyList<Point2D> Outline, double Bottom, double Top, Rect2 Box)> Solid(Component piece, ComponentType type, double bottom)
         {
             var frame = ComponentModel.FrameOf(piece, bottom);
-            var parts = ComponentModel.Parts(type).Where(part => (part.To - part.From) * (part.Front - part.Back) >= 50 * 50).ToList();
+            IEnumerable<ComponentModel.Part> drawn = type.Form == ComponentForm.Custom ? FamilyShapes.Of(type).Boxes : ComponentModel.Parts(type);
+            var parts = drawn.Where(part => (part.To - part.From) * (part.Front - part.Back) >= 50 * 50).ToList();
             if (parts.Count == 0) parts.Add(new ComponentModel.Part(-type.Width / 2, type.Width / 2, -type.Depth / 2, type.Depth / 2, 0, type.Height));
 
             return parts.Select(part =>

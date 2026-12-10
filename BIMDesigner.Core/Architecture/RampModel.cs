@@ -18,6 +18,9 @@ public sealed record RampParts(IReadOnlyList<(RampPiece Piece, Mesh3D Body)> Pie
 {
     public IReadOnlyList<Mesh3D> All =>
         Pieces.Select(piece => piece.Body).Concat(Kerbs).Concat(Handrails).Concat(Guarding).Where(mesh => !mesh.IsEmpty).ToList();
+
+    /// <summary>How long its handrails and its guarding run, mm, along their slope: IFC's railings' base quantities (2026-12-09 audit).</summary>
+    public (double Handrails, double Guarding) RailLengths { get; init; }
 }
 
 /// <summary>
@@ -91,8 +94,11 @@ public static class RampModel
         var rails = Rail();
         var (left, right) = Ramps.Handrails(document, ramp, layout);
         var radius = type.HandrailDiameter / 2;
+        var lengths = (Handrails: 0.0, Guarding: 0.0);
         foreach (var run in HandrailRuns(document, ramp, layout, sides))
         {
+            for (var i = 0; i + 1 < run.Count; i++)
+                lengths.Handrails += Math.Sqrt(Math.Pow(run[i + 1].X - run[i].X, 2) + Math.Pow(run[i + 1].Y - run[i].Y, 2) + Math.Pow(run[i + 1].Z - run[i].Z, 2));
             var path = run.ToList();
             path.Insert(0, path[0] with { Z = path[0].Z - 100 });
             path.Add(path[^1] with { Z = path[^1].Z - 100 });
@@ -150,6 +156,7 @@ public static class RampModel
                 var (a, b) = (points[i], points[i + 1]);
                 var length = a.At.DistanceTo(b.At);
                 if (length < 1) continue;
+                lengths.Guarding += Math.Sqrt(length * length + (b.Height - a.Height) * (b.Height - a.Height));
                 var along = (b.At - a.At) / length;
                 if (type.Guarding == RampGuarding.Glass)
                 {
@@ -172,7 +179,7 @@ public static class RampModel
 
         guarding.Add(guardRails);
         guarding.Add(glass);
-        return new RampParts(pieces, new[] { kerbs }, new[] { rails }, guarding);
+        return new RampParts(pieces, new[] { kerbs }, new[] { rails }, guarding) { RailLengths = lengths };
     }
 
     /// <summary>

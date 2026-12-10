@@ -146,20 +146,21 @@ public static class ScheduleFormula
     private static readonly string[] Functions = { "if", "and", "or", "not", "rounddown", "roundup", "round", "abs", "min", "max", "sqrt" };
 
     /// <summary>Works a formula out, its fields read through a lookup; the reason in a <see cref="FormulaException"/> where it cannot be.</summary>
-    public static double Evaluate(string formula, IReadOnlyCollection<string> fields, Func<string, double?> value)
+    /// <param name="unknown">What a name it does not know is not: a field of this schedule, a parameter of this family.</param>
+    public static double Evaluate(string formula, IReadOnlyCollection<string> fields, Func<string, double?> value, string unknown = "a field of this schedule")
     {
-        var parser = new Parser(formula, fields, value);
+        var parser = new Parser(formula, fields, value, unknown);
         var result = parser.Expression();
         parser.End();
         return result;
     }
 
     /// <summary>Why a formula cannot be read, with the fields it may use - or null where it can.</summary>
-    public static string? Check(string formula, IReadOnlyCollection<string> fields)
+    public static string? Check(string formula, IReadOnlyCollection<string> fields, string unknown = "a field of this schedule")
     {
         try
         {
-            Evaluate(formula, fields, _ => 1);
+            Evaluate(formula, fields, _ => 1, unknown);
             return null;
         }
         catch (FormulaException problem)
@@ -173,11 +174,12 @@ public static class ScheduleFormula
         private readonly string _text;
         private readonly IReadOnlyList<string> _fields;
         private readonly Func<string, double?> _value;
+        private readonly string _unknown;
         private int _at;
 
-        public Parser(string text, IReadOnlyCollection<string> fields, Func<string, double?> value)
+        public Parser(string text, IReadOnlyCollection<string> fields, Func<string, double?> value, string unknown)
         {
-            (_text, _value) = (text ?? string.Empty, value);
+            (_text, _value, _unknown) = (text ?? string.Empty, value, unknown);
 
             // The longest names first, so "Clear Width" is read before "Width".
             _fields = fields.OrderByDescending(field => field.Length).ToList();
@@ -298,14 +300,28 @@ public static class ScheduleFormula
                 return Field(field);
             }
 
-            var end = _at;
-            while (end < _text.Length && (char.IsLetterOrDigit(_text[end]) || _text[end] == '_')) end++;
-            throw new FormulaException($"'{(end > _at ? _text[_at..end] : _text[_at].ToString())}' is not a field of this schedule.");
+            // The whole of a name of several words, "Shelf Height", not its first word.
+            var end = Word(_at);
+            while (end > _at)
+            {
+                var next = end;
+                while (next < _text.Length && _text[next] == ' ') next++;
+                if (next == end || next >= _text.Length || !char.IsLetter(_text[next])) break;
+                end = Word(next);
+            }
+
+            throw new FormulaException($"'{(end > _at ? _text[_at..end] : _text[_at].ToString())}' is not {_unknown}.");
+        }
+
+        private int Word(int from)
+        {
+            while (from < _text.Length && (char.IsLetterOrDigit(_text[from]) || _text[from] == '_')) from++;
+            return from;
         }
 
         private double Field(string name)
         {
-            if (!_fields.Contains(name, StringComparer.OrdinalIgnoreCase)) throw new FormulaException($"'{name}' is not a field of this schedule.");
+            if (!_fields.Contains(name, StringComparer.OrdinalIgnoreCase)) throw new FormulaException($"'{name}' is not {_unknown}.");
             return _value(name) ?? throw new FormulaException($"{name} has no number here.");
         }
 

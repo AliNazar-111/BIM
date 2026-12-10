@@ -86,7 +86,33 @@ public static class LibraryClassification
         ["Pr_65_50_35_92"] = "Unplasticized polyvinyl chloride (PVC-U) eaves gutters",
         ["Pr_65_50_35_98"] = "Zinc eaves gutters",
         ["Pr_35_90_28_02"] = "Aluminium fascias",
+        ["Pr_35_90_28_11"] = "Carbon steel fascias",
+        ["Pr_35_90_28_83"] = "Stainless steel fascias",
+        ["Pr_35_90_28_97"] = "Wood trim boards",
+        ["Pr_35_90_28"] = "External trims and sills",
+        // Skirtings, cornices and mouldings
+        ["Pr_35_90_43"] = "Interior wall and ceiling trims",
+        ["Pr_35_90_43_02"] = "Aluminium skirtings",
+        ["Pr_35_90_43_54"] = "Medium-density fibreboard (MDF) mouldings and trims",
+        ["Pr_35_90_43_58"] = "Medium-density fibreboard (MDF) skirtings",
+        ["Pr_35_90_43_59"] = "Metal skirtings",
+        ["Pr_35_90_43_62"] = "Plaster cornices",
+        ["Pr_35_90_43_63"] = "Plastics skirtings",
+        ["Pr_35_90_43_67"] = "Preformed plasterboard cornices",
+        ["Pr_35_90_43_74"] = "Rubber cove skirtings",
+        ["Pr_35_90_43_85"] = "Stainless steel skirtings",
+        ["Pr_35_90_43_94"] = "Wood mouldings and trims",
+        ["Pr_35_90_43_98"] = "Wood skirtings",
+        ["Pr_25_93_51_56"] = "Natural stone cornices",
+        ["Pr_65_50_35_02"] = "Aluminium combined fascias, soffits and gutters",
         ["Pr_65_50_35_91"] = "Unplasticized polyvinyl chloride (PVC-U) combined fascias, soffits and gutters",
+        ["Pr_65_52_03_04"] = "Aluminium rainwater pipes and fittings",
+        ["Pr_65_52_03_11"] = "Cast iron rainwater pipes and fittings",
+        ["Pr_65_52_03_19"] = "Copper rainwater pipes and fittings",
+        ["Pr_65_52_03_31"] = "Galvanized steel rainwater pipes and fittings",
+        ["Pr_65_52_03_80"] = "Stainless steel rainwater pipes and fittings",
+        ["Pr_65_52_03_88"] = "Unplasticized polyvinyl chloride (PVC-U) rainwater pipes and fittings",
+        ["Pr_65_52_03_99"] = "Zinc rainwater pipes and fittings",
         ["Pr_35_90_43_58"] = "Medium-density fibreboard (MDF) skirtings",
         ["Pr_35_90_43_51"] = "Medium-density fibreboard (MDF) dado rails",
         ["Pr_35_90_43_62"] = "Plaster cornices",
@@ -134,6 +160,7 @@ public static class LibraryClassification
         ["Pr_40_30_78_35"] = "Gym weights storage racks",
         ["Pr_40_30_30_79"] = "Servery counters",
         ["Pr_40_30_75_38"] = "Home and office safes",
+        ["Pr_40_30_65_65"] = "Point of sale units",
         ["Pr_40_50_06"] = "Beds",
         ["Pr_40_50_06_10"] = "Bunk beds",
         ["Pr_40_50_06_16"] = "Cots",
@@ -188,6 +215,7 @@ public static class LibraryClassification
         ["Pr_65_52_25_06"] = "Below-ground grease separators and converters",
         ["Pr_65_52_25_32"] = "Free-standing grease separators and converters",
         ["Pr_70_55_76_62"] = "Private packaged pumping stations",
+        ["Ss_50_70_05_95"] = "Below-ground drainage outfall systems",
         // Heating and hot water
         ["Pr_60_60_08"] = "Boilers",
         ["Pr_60_60_08_15"] = "Combination gas-fired condensing boilers",
@@ -226,6 +254,7 @@ public static class LibraryClassification
         ["Pr_75_75_04_65"] = "Nurse call indicator panels",
         ["Pr_75_75_04_66"] = "Nurse call staff emergency switches",
         ["Pr_75_80_42_22"] = "Deliberately operated intruder alarm devices",
+        ["Pr_75_50_20"] = "Controllers and control components",
         // Fire
         ["Pr_75_30_23_26"] = "Electromagnetic door holders",
         ["Pr_75_50_76_12"] = "Carbon monoxide detectors",
@@ -257,19 +286,43 @@ public static class LibraryClassification
     public static void Classify(BimDocument document)
     {
         foreach (var type in document.ElementTypes)
-            if (string.IsNullOrWhiteSpace(type.ClassificationCode) && CodeFor(type) is { } code)
+            if (string.IsNullOrWhiteSpace(type.ClassificationCode) && CodeFor(type, document) is { } code)
                 type.ClassificationCode = code;
     }
 
     private static bool Is(string name, string pattern) => Regex.IsMatch(name, pattern, RegexOptions.IgnoreCase);
 
-    /// <summary>A type's code, by what it is: its class, its function or kind, and its name - none where the tables name nothing like it.</summary>
-    public static string? CodeFor(ElementType type)
+    /// <summary>A material's name, or nothing: what a type's name and its material together say it is made of.</summary>
+    private static string Named(BimDocument? document, Guid materialId) => document?.FindMaterial(materialId)?.Name ?? string.Empty;
+
+    /// <summary>
+    /// What an element is coded as in an IFC file: its type's code - or, a stair, ramp, railing or chimney with no type set, built and named
+    /// as the library's own, the code the library gives that (2026-12-10: a chimney placed with none went out named for it but uncoded).
+    /// </summary>
+    public static string? CodeOf(BimDocument document, Element element)
+    {
+        if (document.ElementTypes.FirstOrDefault(type => type.Id == element.TypeId) is { } own) return own.ClassificationCode;
+        ElementType? builtAs = element switch
+        {
+            Stair stair => Stairs.TypeOf(document, stair),
+            Ramp ramp => Ramps.TypeOf(document, ramp),
+            Railing railing => Railings.TypeOf(document, railing),
+            Chimney chimney => Chimneys.TypeOf(document, chimney),
+            _ => null
+        };
+        return builtAs is null ? null : builtAs.ClassificationCode is { Length: > 0 } code ? code : CodeFor(builtAs, document);
+    }
+
+    /// <summary>
+    /// A type's code, by what it is: its class, its function or kind, and its name - none where the tables name nothing like it. Given the
+    /// project, a fascia's or soffit's material says what it is where its name does not, and a wall named for nothing is coded by its layers.
+    /// </summary>
+    public static string? CodeFor(ElementType type, BimDocument? document = null)
     {
         var name = type.Name;
         return type switch
         {
-            WallType wall => Wall(wall, name),
+            WallType wall => Wall(wall, name) ?? WallByLayers(wall, document),
             CurtainWallType => Is(name, "Stick") ? "Ss_25_10_20_85" : Is(name, "Storefront") ? "Ss_25_10_35_35" : "Ss_25_10_20",
             FloorType => Is(name, "Joist|Timber") ? "Ss_30_12_33_90" : "Ss_30_12_85_70",
             RoofType => Roof(name),
@@ -297,8 +350,9 @@ public static class LibraryClassification
             ChimneyType => Is(name, "Masonry|Pumice|Brick") ? "Ss_37_17_13_50" : "Ss_37_17_13",
             GutterType => Is(name, "Aluminium") ? "Pr_65_50_35_06" : Is(name, "Copper") ? "Pr_65_50_35_15" : Is(name, "Galvanised") ? "Pr_65_50_35_31"
                 : Is(name, "Zinc") ? "Pr_65_50_35_98" : "Pr_65_50_35_92",
-            FasciaType => Is(name, "Aluminium") ? "Pr_35_90_28_02" : Is(name, "uPVC") ? "Pr_65_50_35_91" : null,
-            SoffitType => Is(name, "uPVC") ? "Pr_65_50_35_91" : null,
+            FasciaType fascia => Fascia($"{name} {Named(document, fascia.MaterialId)}"),
+            SoffitType soffit => Soffit($"{name} {Named(document, soffit.MaterialId)}"),
+            WallSweepType sweep => SweepCode(sweep.Kind, sweep.Profile, $"{name} {Named(document, sweep.MaterialId)}"),
             EaveType => "Ss_30_40_95_74",
             MullionType => Is(name, "Timber") ? "Pr_20_76_88_89" : "Pr_20_76_51_51",
             WallSweepType or SweepProfileType => Is(name, "Skirting") ? "Pr_35_90_43_58" : Is(name, "Dado") ? "Pr_35_90_43_51" : Is(name, "Cornice") ? "Pr_35_90_43_62" : null,
@@ -350,6 +404,59 @@ public static class LibraryClassification
         if (Is(name, "Block")) return wall.Function == WallFunction.Interior ? "Ss_25_13_50_56" : "Ss_25_13_50";
         return null;
     }
+
+    /// <summary>A wall whose name says nothing - "Generic - 200mm" - by what it is built of: all of concrete, a concrete wall (2026-12-09 audit).</summary>
+    private static string? WallByLayers(WallType wall, BimDocument? document)
+    {
+        var layers = wall.Structure.Layers.Select(layer => Named(document, layer.MaterialId)).ToList();
+        return layers.Count > 0 && layers.All(material => Is(material, "Concrete")) ? "Ss_25_11_16_70" : null;
+    }
+
+    /// <summary>
+    /// A fascia by what its name and material say it is: aluminium, stainless or carbon steel, PVC-U, or a timber board - else an external trim,
+    /// as fascias are, whatever it is made of.
+    /// </summary>
+    private static string Fascia(string said) =>
+        Is(said, "Aluminium") ? "Pr_35_90_28_02" : Is(said, "Stainless") ? "Pr_35_90_28_83" : Is(said, "Steel") ? "Pr_35_90_28_11"
+        : Is(said, @"uPVC|PVC-U|\bPVC\b") ? "Pr_65_50_35_91" : Is(said, "Timber|Wood|Softwood") ? "Pr_35_90_28_97" : "Pr_35_90_28";
+
+    /// <summary>
+    /// A soffit by what its name and material say it is: PVC-U or aluminium, as fascias, soffits and gutters are; a timber board - else an
+    /// external trim, a fibre cement board as much as any.
+    /// </summary>
+    private static string Soffit(string said) =>
+        Is(said, @"uPVC|PVC-U|\bPVC\b") ? "Pr_65_50_35_91" : Is(said, "Aluminium") ? "Pr_65_50_35_02" : Is(said, "Timber|Wood|Softwood") ? "Pr_35_90_28_97" : "Pr_35_90_28";
+
+    /// <summary>
+    /// A sweep by its profile and what it is made of (2026-12-09 audit: none was coded): a skirting of MDF, wood, aluminium, stainless or other
+    /// metal, plastics or rubber, else an interior trim; a cornice of plasterboard, plaster or stone, else an interior trim; a moulding or a rail
+    /// of MDF or wood - one of anything else, a brick band as likely as a dado, left uncoded. A reveal is cut, not put up: none.
+    /// </summary>
+    public static string? SweepCode(SweepKind kind, SweepProfile profile, string said) => kind == SweepKind.Reveal ? null : profile switch
+    {
+        SweepProfile.Skirting => Is(said, @"\bMDF\b|fibreboard") ? "Pr_35_90_43_58" : Is(said, "Aluminium") ? "Pr_35_90_43_02" : Is(said, "Stainless") ? "Pr_35_90_43_85"
+            : Is(said, "Steel|Metal") ? "Pr_35_90_43_59" : Is(said, @"\bPVC|Plastic|Vinyl") ? "Pr_35_90_43_63" : Is(said, "Rubber") ? "Pr_35_90_43_74"
+            : Is(said, "Timber|Wood|Oak|Pine|Softwood|Hardwood") ? "Pr_35_90_43_98" : "Pr_35_90_43",
+        SweepProfile.Cornice => Is(said, "Plasterboard") ? "Pr_35_90_43_67" : Is(said, "Plaster") ? "Pr_35_90_43_62" : Is(said, "Stone") ? "Pr_25_93_51_56" : "Pr_35_90_43",
+        _ => Is(said, @"\bMDF\b|fibreboard") ? "Pr_35_90_43_54" : Is(said, "Timber|Wood|Oak|Pine|Softwood|Hardwood") ? "Pr_35_90_43_94" : null
+    };
+
+    /// <summary>A sweep a wall's type carries, which has no type of its own: by its profile and its material, as a placed one is by its type's.</summary>
+    public static string? SweepCode(WallSweep sweep, BimDocument? document = null) => SweepCode(sweep.Kind, sweep.Profile, Named(document, sweep.MaterialId));
+
+    /// <summary>
+    /// A downpipe's code, by what its gutter is made of (2026-12-09 audit: they had none): the rainwater pipes and fittings of that material,
+    /// PVC-U where nothing says otherwise, as a gutter is.
+    /// </summary>
+    public static string DownpipeCode(GutterType gutter, BimDocument? document = null)
+    {
+        var said = $"{gutter.Name} {Named(document, gutter.MaterialId)}";
+        return Is(said, "Aluminium") ? "Pr_65_52_03_04" : Is(said, "Cast Iron|Iron") ? "Pr_65_52_03_11" : Is(said, "Copper") ? "Pr_65_52_03_19"
+            : Is(said, "Galvani[sz]ed") ? "Pr_65_52_03_31" : Is(said, "Stainless") ? "Pr_65_52_03_80" : Is(said, "Zinc") ? "Pr_65_52_03_99" : "Pr_65_52_03_88";
+    }
+
+    /// <summary>A code's title as the library has it, or none.</summary>
+    public static string? TitleOf(string code) => Titles.TryGetValue(code.Trim(), out var title) ? title : null;
 
     private static string Roof(string name) =>
         Is(name, "Thatch") ? "Ss_30_40_92_85"
@@ -413,6 +520,9 @@ public static class LibraryClassification
         ComponentForm.Locker => "Pr_40_30_87_48",
         ComponentForm.Wardrobe => "Pr_40_30_87_96",
         ComponentForm.ServiceCounter => "Pr_40_30_30_79",
+        ComponentForm.Checkout => "Pr_40_30_65_65",
+        ComponentForm.Thermostat => "Pr_75_50_20",
+        ComponentForm.FoulOutfall or ComponentForm.SurfaceWaterOutfall => "Ss_50_70_05_95",
         ComponentForm.DumbbellRack => "Pr_40_30_78_35",
         ComponentForm.ExerciseBike => "Pr_40_70_84_27",
         ComponentForm.Treadmill => "Pr_40_70_84_91",
