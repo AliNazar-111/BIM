@@ -134,8 +134,10 @@ public static class ComponentModel
     /// <summary>
     /// The boxes a component of this type is built from. The whole form is one list, so the
     /// same description draws it in 3D, measures its footprint and answers what it covers.
+    /// A family of your own's is drawn for the component given, with its own values of the
+    /// family's instance parameters; with none, as the type is.
     /// </summary>
-    public static IReadOnlyList<Part> Parts(ComponentType type)
+    public static IReadOnlyList<Part> Parts(ComponentType type, Component? component = null)
     {
         var w = type.Width;
         var d = type.Depth;
@@ -821,7 +823,7 @@ public static class ComponentModel
                 // Its own solids that are simple shapes, at its size and with its formulas worked
                 // out - those drawn from sketches or cut by voids are its pieces - and with nothing
                 // drawn yet, and no model, a plain box to put down.
-                parts.AddRange(FamilyShapes.Of(type).Parts);
+                parts.AddRange(FamilyShapes.Of(type, component).Parts);
                 if (type.Solids.Count == 0 && type.Mesh is null) Add(-halfW, halfW, -halfD, halfD, 0, h);
                 break;
 
@@ -1753,7 +1755,7 @@ public static class ComponentModel
     /// it to tell one from another - the back of a chair, the bowl of a basin, the spread of a
     /// tree. Each is a closed outline in plan, ready to be stroked.
     /// </summary>
-    public static IReadOnlyList<IReadOnlyList<Point2D>> PlanOutlines(ComponentType type, Frame frame)
+    public static IReadOnlyList<IReadOnlyList<Point2D>> PlanOutlines(ComponentType type, Frame frame, Component? component = null)
     {
         var w = type.Width;
         var d = type.Depth;
@@ -2394,7 +2396,7 @@ public static class ComponentModel
             {
                 // Each solid as it is seen from above - round ones round, sketched and cut ones by
                 // their creases and outlines - and a model's outline.
-                var shape = FamilyShapes.Of(type);
+                var shape = FamilyShapes.Of(type, component);
                 foreach (var part in shape.Parts)
                     shapes.Add(part.Shape is PartShape.Upright or PartShape.Sphere or PartShape.Cone
                         ? frame.Ellipse(part.From, part.To, part.Back, part.Front, 24)

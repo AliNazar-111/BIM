@@ -65,6 +65,17 @@
                                   ToolTip="A loop: a frame, a ring - with no ends"/>
                     </StackPanel>
 
+                    <StackPanel x:Name="HolesPanel">
+                        <TextBlock Text="DRAWING" Style="{StaticResource Caption}"/>
+                        <ComboBox x:Name="LoopPicker" SelectionChanged="OnLoopPicked"
+                                  ToolTip="The outline, or one of the holes through it: each is drawn here as the outline is"/>
+                        <WrapPanel Margin="0,6,0,0">
+                            <Button Content="+ Hole" Style="{StaticResource Small}" Click="OnAddHole"
+                                    ToolTip="A hole through the outline - an opening in a frame, a fixing hole in a plate - started as a rectangle in its middle"/>
+                            <Button x:Name="RemoveHoleButton" Content="Remove Hole" Style="{StaticResource Small}" Click="OnRemoveHole"/>
+                        </WrapPanel>
+                    </StackPanel>
+
                     <TextBlock Text="START FROM" Style="{StaticResource Caption}"/>
                     <WrapPanel>
                         <Button Content="Rectangle" Style="{StaticResource Small}" Tag="Rectangle" Click="OnShape"/>
@@ -82,13 +93,14 @@
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
                     <Button Content="Use These Numbers" Style="{StaticResource Small}" HorizontalAlignment="Left" Click="OnApplyNumbers"
-                            ToolTip="The corners typed here, across and up, one to a line"/>
+                            ToolTip="The corners typed here, across and up, one to a line - and a third number to bow the side to the next corner into an arc: how far its middle stands out, mm"/>
                     <TextBlock x:Name="HowText" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource Text.Muted}"
                                FontSize="{StaticResource UiFontSizeSmall}"
                                Text="Click to add a corner; click on a side to put one in it. Drag a corner to move it; right-click it to take it away. The wheel zooms."/>
                 </StackPanel>
                 <TextBox x:Name="NumbersBox" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap" VerticalContentAlignment="Top"
-                         FontFamily="Consolas" MinHeight="80"/>
+                         FontFamily="Consolas" MinHeight="80"
+                         ToolTip="Across, up - and, for a side bowed into an arc, how far its middle stands out, mm: out of the outline plus, into it minus"/>
             </DockPanel>
         </Border>
 

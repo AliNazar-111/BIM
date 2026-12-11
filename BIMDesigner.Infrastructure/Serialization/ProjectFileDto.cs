@@ -1344,6 +1344,9 @@ internal sealed class ComponentTypeDto
     /// <summary>A family of your own's parameters, with this type's values; none written where it has none.</summary>
     public List<FamilyParameterDto>? Parameters { get; set; }
 
+    /// <summary>What a family of your own's Width, Depth or Height is worked out from, by name; none where none is.</summary>
+    public Dictionary<string, string>? SizeFormulas { get; set; }
+
     public Guid MaterialId { get; set; }
     public string Colour { get; set; } = string.Empty;
 
@@ -1387,6 +1390,9 @@ internal sealed class ComponentDto
 
     /// <summary>A parking space's: whom it is for - a dwelling, or the premises that are not one; none in older files.</summary>
     public string? AssignedTo { get; set; }
+
+    /// <summary>One of a family of your own: its own values of the family's instance parameters, by name; none where it has none.</summary>
+    public Dictionary<string, double>? FamilyValues { get; set; }
 
     public string Mark { get; set; } = string.Empty;
     public string Comments { get; set; } = string.Empty;
@@ -1453,6 +1459,20 @@ internal sealed class ComponentSolidDto
     public bool? ClosedPath { get; set; }
     public bool? Void { get; set; }
     public Dictionary<string, string>? Formulas { get; set; }
+
+    /// <summary>How much each side of its outline or section, and each stretch of its path, bows into an arc; none where none does.</summary>
+    public List<double>? ProfileBulges { get; set; }
+    public List<double>? PathBulges { get; set; }
+
+    /// <summary>An extrusion's holes; none where it has none.</summary>
+    public List<SketchLoopDto>? Holes { get; set; }
+}
+
+/// <summary>A hole through an extrusion: its corners as pairs of numbers, fractions of its box, and how much each side bows.</summary>
+internal sealed class SketchLoopDto
+{
+    public List<double> Points { get; set; } = new();
+    public List<double>? Bulges { get; set; }
 }
 
 /// <summary>A family's parameter: its name, what it holds, a type's value of it, and the formula it is worked out by, if any.</summary>
@@ -1462,6 +1482,9 @@ internal sealed class FamilyParameterDto
     public string Kind { get; set; } = "Length";
     public double Value { get; set; }
     public string? Formula { get; set; }
+
+    /// <summary>Whether each component has its own value of it; written only where it does.</summary>
+    public bool? Instance { get; set; }
 }
 
 /// <summary>A family's 3D model, packed: its corners as 32-bit floats and its triangles and edges as 32-bit indices, each in base 64.</summary>

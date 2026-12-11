@@ -5753,7 +5753,7 @@ public partial class PlanView : FrameworkElement
         if (ComponentHosting.HostOf(Document, moved) is { } host) DrawHoverOutline(dc, host);
 
         var frame = ComponentModel.FrameOf(moved, 0);
-        foreach (var outline in ComponentModel.PlanOutlines(type, frame))
+        foreach (var outline in ComponentModel.PlanOutlines(type, frame, component))
             dc.DrawGeometry(null, _previewPen, _renderer.BuildOutline(outline));
     }
 

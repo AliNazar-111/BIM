@@ -226,7 +226,8 @@ public static class ElementCopy
             FlipFacing = component.FlipFacing,
             FlipHand = component.FlipHand,
             StandsOn = component.StandsOn,
-            AssignedTo = component.AssignedTo
+            AssignedTo = component.AssignedTo,
+            FamilyValues = new Dictionary<string, double>(component.FamilyValues, StringComparer.OrdinalIgnoreCase)
         }, component),
 
         Room room => CarryCommon(new Room

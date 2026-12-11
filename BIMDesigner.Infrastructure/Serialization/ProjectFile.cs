@@ -1497,6 +1497,13 @@ public static partial class ProjectFile
                     Path = solid.Path.Count == 0 ? null : solid.Path.SelectMany(point => new[] { point.X, point.Y }).ToList(),
                     ClosedPath = solid.ClosedPath ? true : null,
                     Void = solid.IsVoid ? true : null,
+                    ProfileBulges = SketchArcs.AnyArc(solid.ProfileBulges) ? solid.ProfileBulges.ToList() : null,
+                    PathBulges = SketchArcs.AnyArc(solid.PathBulges) ? solid.PathBulges.ToList() : null,
+                    Holes = solid.Holes.Count == 0 ? null : solid.Holes.Select(hole => new SketchLoopDto
+                    {
+                        Points = hole.Points.SelectMany(point => new[] { point.X, point.Y }).ToList(),
+                        Bulges = SketchArcs.AnyArc(hole.Bulges) ? hole.Bulges.ToList() : null
+                    }).ToList(),
                     Formulas = solid.Formulas.Count(entry => !string.IsNullOrWhiteSpace(entry.Value)) == 0
                         ? null
                         : solid.Formulas.Where(entry => !string.IsNullOrWhiteSpace(entry.Value)).ToDictionary(entry => entry.Key, entry => entry.Value)
@@ -1504,8 +1511,12 @@ public static partial class ProjectFile
                 Parameters = type.Parameters.Count == 0 ? null : type.Parameters.Select(parameter => new FamilyParameterDto
                 {
                     Name = parameter.Name, Kind = parameter.Kind.ToString(), Value = parameter.Value,
-                    Formula = parameter.IsWorkedOut ? parameter.Formula : null
+                    Formula = parameter.IsWorkedOut ? parameter.Formula : null,
+                    Instance = parameter.Instance ? true : null
                 }).ToList(),
+                SizeFormulas = type.SizeFormulas.Count(entry => !string.IsNullOrWhiteSpace(entry.Value)) == 0
+                    ? null
+                    : type.SizeFormulas.Where(entry => !string.IsNullOrWhiteSpace(entry.Value)).ToDictionary(entry => entry.Key, entry => entry.Value),
                 Mesh = type.Mesh is not { } model ? null : new ComponentMeshDto
                 {
                     Source = model.Source,
@@ -1544,6 +1555,7 @@ public static partial class ProjectFile
                 FlipFacing = component.FlipFacing,
                 FlipHand = component.FlipHand,
                 AssignedTo = component.AssignedTo.Length > 0 ? component.AssignedTo : null,
+                FamilyValues = component.FamilyValues.Count == 0 ? null : component.FamilyValues.Where(entry => double.IsFinite(entry.Value)).ToDictionary(entry => entry.Key, entry => entry.Value),
                 Mark = component.Mark,
                 Comments = component.Comments,
                 Workset = component.Workset,
@@ -3741,6 +3753,11 @@ public static partial class ProjectFile
                 Path = PointsFrom(solid.Path),
                 ClosedPath = solid.ClosedPath == true,
                 IsVoid = solid.Void == true,
+                ProfileBulges = BulgesFrom(solid.ProfileBulges),
+                PathBulges = BulgesFrom(solid.PathBulges),
+                Holes = (solid.Holes ?? new List<SketchLoopDto>())
+                    .Select(hole => new SketchLoop { Points = PointsFrom(hole.Points), Bulges = BulgesFrom(hole.Bulges) })
+                    .Where(hole => hole.Points.Count >= 2).ToList(),
                 Formulas = FormulasFrom(solid.Formulas)
             })).WithParameters((type.Parameters ?? new List<FamilyParameterDto>())
                 .Where(parameter => !string.IsNullOrWhiteSpace(parameter.Name))
@@ -3749,8 +3766,9 @@ public static partial class ProjectFile
                     Name = parameter.Name.Trim(),
                     Kind = ParseEnum(parameter.Kind, FamilyParameterKind.Length),
                     Value = double.IsFinite(parameter.Value) ? parameter.Value : 0,
-                    Formula = parameter.Formula ?? string.Empty
-                })));
+                    Formula = parameter.Formula ?? string.Empty,
+                    Instance = parameter.Instance == true
+                })).WithSizeFormulas(type.SizeFormulas ?? new Dictionary<string, string>()));
 
         foreach (var component in dto.Components)
         {
@@ -3781,6 +3799,9 @@ public static partial class ProjectFile
                 FlipFacing = component.FlipFacing,
                 FlipHand = component.FlipHand,
                 AssignedTo = component.AssignedTo ?? string.Empty,
+                FamilyValues = new Dictionary<string, double>(
+                    (component.FamilyValues ?? new Dictionary<string, double>()).Where(entry => !string.IsNullOrWhiteSpace(entry.Key) && double.IsFinite(entry.Value))
+                    .Select(entry => new KeyValuePair<string, double>(entry.Key.Trim(), entry.Value)), StringComparer.OrdinalIgnoreCase),
                 Mark = component.Mark,
                 Comments = component.Comments,
                 Workset = component.Workset,
@@ -4467,6 +4488,10 @@ public static partial class ProjectFile
     private static double Water(double? value, double assumed) => value is >= 0 and < 10000 ? value.Value : assumed;
 
     /// <summary>Corners saved as pairs of numbers, one after the other; a pair that is not two numbers dropped.</summary>
+    /// <summary>Bulges as saved: any that is not a number made straight.</summary>
+    private static List<double> BulgesFrom(List<double>? bulges) =>
+        (bulges ?? new List<double>()).Select(bulge => double.IsFinite(bulge) ? Math.Clamp(bulge, -SketchArcs.MostBulge, SketchArcs.MostBulge) : 0).ToList();
+
     private static List<Point2D> PointsFrom(List<double>? numbers)
     {
         var points = new List<Point2D>();

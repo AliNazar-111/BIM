@@ -39,11 +39,13 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="8"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="6"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <StackPanel Orientation="Horizontal">
                 <TextBlock Text="NAME" Style="{StaticResource Caption}"/>
-                <TextBox x:Name="NameBox" Width="230" Padding="4,1" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                <TextBox x:Name="NameBox" Width="230" Padding="4,1" Margin="0,0,16,0" VerticalAlignment="Center" TextChanged="OnNameTyped"/>
                 <TextBlock Text="CATEGORY" Style="{StaticResource Caption}"/>
                 <ComboBox x:Name="CategoryPicker" Width="170" Margin="0,0,16,0" SelectionChanged="OnFamilyChoiceChanged"/>
                 <TextBlock Text="PLACED" Style="{StaticResource Caption}"/>
@@ -66,6 +68,18 @@
                         ToolTip="Make the box snug round its solids and model, nothing moving"/>
                 <TextBlock x:Name="SizeHint" Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource Text.Muted}"
                            Text="Changing the size stretches what it is drawn with."/>
+            </StackPanel>
+
+            <!-- What the size is worked out from, where it is: kept in step as the family's parameters change. -->
+            <StackPanel Grid.Row="4" Orientation="Horizontal">
+                <TextBlock Text="SIZE FROM" Style="{StaticResource Caption}"
+                           ToolTip="A formula of the family's parameters for its Width, Depth or Height - Seat Height + 450 - which each type's then follows; leave empty to type it"/>
+                <TextBlock Text="Width =" Style="{StaticResource Caption}"/>
+                <TextBox x:Name="WidthFormulaBox" Style="{StaticResource Field}" Width="170" Tag="Width" LostFocus="OnSizeFormulaCommitted" KeyDown="OnFieldKey"/>
+                <TextBlock Text="Depth =" Style="{StaticResource Caption}"/>
+                <TextBox x:Name="DepthFormulaBox" Style="{StaticResource Field}" Width="170" Tag="Depth" LostFocus="OnSizeFormulaCommitted" KeyDown="OnFieldKey"/>
+                <TextBlock Text="Height =" Style="{StaticResource Caption}"/>
+                <TextBox x:Name="HeightFormulaBox" Style="{StaticResource Field}" Width="170" Tag="Height" LostFocus="OnSizeFormulaCommitted" KeyDown="OnFieldKey"/>
             </StackPanel>
         </Grid>
 
@@ -240,6 +254,7 @@
                             <RowDefinition Height="30"/>
                             <RowDefinition Height="30"/>
                             <RowDefinition Height="30"/>
+                            <RowDefinition Height="30"/>
                         </Grid.RowDefinitions>
                         <TextBlock Text="Name" Style="{StaticResource Caption}"/>
                         <TextBox x:Name="ParameterNameBox" Grid.Column="1" Padding="4,1" VerticalAlignment="Center" LostFocus="OnParameterCommitted" KeyDown="OnFieldKey"/>
@@ -249,9 +264,13 @@
                         <TextBox x:Name="ParameterValueBox" Grid.Row="2" Grid.Column="1" Padding="4,1" VerticalAlignment="Center" LostFocus="OnParameterCommitted" KeyDown="OnFieldKey"/>
                         <TextBlock Grid.Row="3" Text="Formula" Style="{StaticResource Caption}" ToolTip="Worked out from the others, Width, Depth and Height; leave empty for a value of its own"/>
                         <TextBox x:Name="ParameterFormulaBox" Grid.Row="3" Grid.Column="1" Padding="4,1" VerticalAlignment="Center" LostFocus="OnParameterCommitted" KeyDown="OnFieldKey"/>
+                        <TextBlock Grid.Row="4" Text="Instance" Style="{StaticResource Caption}"
+                                   ToolTip="Each component put down has its own value, changed in its Properties; the value above is what a new one starts with"/>
+                        <CheckBox x:Name="ParameterInstanceBox" Grid.Row="4" Grid.Column="1" VerticalAlignment="Center" Content="Each component has its own"
+                                  Click="OnParameterInstanceChanged"/>
                     </Grid>
                     <TextBlock x:Name="ParameterHint" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource Text.Muted}"
-                               Text="Each type made from the family has its own values, changed in Type Properties; one worked out by a formula follows the others."/>
+                               Text="Each type made from the family has its own values, changed in Type Properties - or, ticked Instance, each component its own, in its Properties. One worked out by a formula follows the others."/>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

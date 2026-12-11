@@ -94,21 +94,47 @@ public static class FamilyShapes
 
     private static readonly ConditionalWeakTable<ComponentType, Kept> Known = new();
 
+    /// <summary>Each component's that has values of its own, kept likewise.</summary>
+    private static readonly ConditionalWeakTable<Component, Kept> KnownFor = new();
+
     /// <summary>What a type of a family of your own is drawn with now.</summary>
     public static FamilyShape Of(ComponentType type)
     {
-        var key = KeyOf(type.Solids, type.Parameters, type.Width, type.Depth, type.Height);
+        var key = KeyOf(type.Solids, type.Parameters, type.Width, type.Depth, type.Height, type.SizeFormulas, null);
         if (Known.TryGetValue(type, out var kept) && kept.Key == key) return kept.Shape;
 
-        var shape = Of(type.Solids, type.Parameters, type.Width, type.Depth, type.Height);
+        var shape = Of(type.Solids, type.Parameters, type.Width, type.Depth, type.Height, type.SizeFormulas);
         Known.AddOrUpdate(type, new Kept(key, shape));
         return shape;
     }
 
-    /// <summary>What solids and parameters are drawn as, in a family this size.</summary>
-    public static FamilyShape Of(IReadOnlyList<ComponentSolid> solids, IReadOnlyList<FamilyParameter> parameters, double width, double depth, double height)
+    /// <summary>
+    /// What one component of a type is drawn with: with its own values of the family's instance
+    /// parameters - a shelf at its own height. One with none of its own is drawn as its type is.
+    /// </summary>
+    public static FamilyShape Of(ComponentType type, Component? component)
     {
-        var (values, worked) = FamilyParameters.Evaluate(parameters, width, depth, height);
+        if (component is null || component.FamilyValues.Count == 0 ||
+            !type.Parameters.Any(parameter => parameter.Instance && component.FamilyValues.ContainsKey(parameter.Name.Trim())))
+            return Of(type);
+
+        var key = KeyOf(type.Solids, type.Parameters, type.Width, type.Depth, type.Height, type.SizeFormulas, component.FamilyValues);
+        if (KnownFor.TryGetValue(component, out var kept) && kept.Key == key) return kept.Shape;
+
+        var shape = Of(type.Solids, type.Parameters, type.Width, type.Depth, type.Height, type.SizeFormulas, component.FamilyValues);
+        KnownFor.AddOrUpdate(component, new Kept(key, shape));
+        return shape;
+    }
+
+    /// <summary>
+    /// What solids and parameters are drawn as, in a family this size - its size worked out by its
+    /// formulas where it has them, and its instance parameters from one component's own values.
+    /// </summary>
+    public static FamilyShape Of(IReadOnlyList<ComponentSolid> solids, IReadOnlyList<FamilyParameter> parameters, double width, double depth, double height,
+        IReadOnlyDictionary<string, string>? sizeFormulas = null, IReadOnlyDictionary<string, double>? own = null)
+    {
+        var (values, worked) = FamilyParameters.Evaluate(parameters, width, depth, height, sizeFormulas, own);
+        (width, depth, height) = (values["Width"], values["Depth"], values["Height"]);
         var problems = worked.ToList();
         var parts = new List<PartBox>();
         var pieces = new List<FamilyPiece>();
@@ -188,8 +214,8 @@ public static class FamilyShapes
         {
             case SolidShape.Extrusion:
             {
-                var mesh = Extruded(solid, part);
-                if (mesh is null) problems?.Add($"{solid.Name}'s outline is not one: it needs three corners or more, and not to cross itself.");
+                var (mesh, why) = Extruded(solid, part);
+                if (mesh is null) problems?.Add(why ?? $"{solid.Name}'s outline is not one: it needs three corners or more, and not to cross itself.");
                 return mesh;
             }
 
@@ -211,34 +237,55 @@ public static class FamilyShapes
 
     private static double Lerp(double from, double to, double at) => from + (to - from) * at;
 
-    /// <summary>An outline drawn out through its box: from above, up through its height; from the front, back through its depth; from the side, across its width.</summary>
-    private static TriangleSolid? Extruded(ComponentSolid solid, PartBox part)
+    /// <summary>
+    /// A corner of a sketch, a fraction of its box across the sketch's plane, in millimetres in that
+    /// plane as it is seen: across and up from the front, back and up from the side, across and
+    /// back from above.
+    /// </summary>
+    private static Point2D InPlane(SketchPlane plane, PartBox part, Point2D p) => plane switch
     {
-        var profile = solid.Profile;
-        if (profile.Count < 3 || Polygon2D.Area(profile) < 1e-9 || Crosses(profile, closed: true)) return null;
+        SketchPlane.Front => new Point2D(Lerp(part.From, part.To, p.X), Lerp(part.Bottom, part.Top, p.Y)),
+        SketchPlane.Side => new Point2D(Lerp(-part.Front, -part.Back, p.X), Lerp(part.Bottom, part.Top, p.Y)),
+        _ => new Point2D(Lerp(part.From, part.To, p.X), Lerp(-part.Front, -part.Back, p.Y))
+    };
+
+    /// <summary>
+    /// An outline drawn out through its box - from above, up through its height; from the front,
+    /// back through its depth; from the side, across its width - its sides bowed where they are
+    /// arcs, and its holes through it. None, with why, where it is not an outline.
+    /// </summary>
+    private static (TriangleSolid? Solid, string? Why) Extruded(ComponentSolid solid, PartBox part)
+    {
+        var outline = SketchArcs.Expand(solid.Profile.Select(p => InPlane(solid.Plane, part, p)).ToList(), solid.ProfileBulges, closed: true);
+        if (outline.Count < 3 || Polygon2D.Area(outline) < 1e-9 || Crosses(outline, closed: true)) return (null, null);
+
+        var holes = solid.Holes.Where(hole => hole.Points.Count >= 2)
+            .Select(hole => (IReadOnlyList<Point2D>)SketchArcs.Expand(hole.Points.Select(p => InPlane(solid.Plane, part, p)).ToList(), hole.Bulges, closed: true))
+            .ToList();
+        if (SketchArcs.HoleProblem(outline, holes) is { } why) return (null, $"{solid.Name}: {why}");
 
         var mesh = new Mesh3D(Guid.Empty, Guid.Empty, MeshKind.Wall, default, string.Empty);
         switch (solid.Plane)
         {
             case SketchPlane.Front:
                 // Across to the right and up, seen from the front; drawn out front to back, then stood up.
-                mesh.AddExtrusion(profile.Select(p => new Point2D(Lerp(part.From, part.To, p.X), Lerp(part.Bottom, part.Top, p.Y))).ToList(), part.Back, part.Front);
+                mesh.AddExtrusion(outline, holes, part.Back, part.Front);
                 mesh.Transform(p => new Point3D(p.X, -p.Z, p.Y));
                 break;
 
             case SketchPlane.Side:
                 // Back to the right and up, seen from the right; drawn out across, then turned.
-                mesh.AddExtrusion(profile.Select(p => new Point2D(Lerp(-part.Front, -part.Back, p.X), Lerp(part.Bottom, part.Top, p.Y))).ToList(), part.From, part.To);
+                mesh.AddExtrusion(outline, holes, part.From, part.To);
                 mesh.Transform(p => new Point3D(p.Z, p.X, p.Y));
                 break;
 
             default:
                 // Across to the right and back up the page, seen from above; drawn up.
-                mesh.AddExtrusion(profile.Select(p => new Point2D(Lerp(part.From, part.To, p.X), Lerp(-part.Front, -part.Back, p.Y))).ToList(), part.Bottom, part.Top);
+                mesh.AddExtrusion(outline, holes, part.Bottom, part.Top);
                 break;
         }
 
-        return mesh.IsEmpty ? null : TriangleSolid.Of(mesh.Positions, mesh.Indices);
+        return mesh.IsEmpty ? (null, null) : (TriangleSolid.Of(mesh.Positions, mesh.Indices), null);
     }
 
     /// <summary>
@@ -248,17 +295,19 @@ public static class FamilyShapes
     /// </summary>
     private static TriangleSolid? Swept(ComponentSolid solid, PartBox part)
     {
-        var section = solid.Profile;
+        var section = SketchArcs.Expand(solid.Profile, solid.ProfileBulges, closed: true);
         if (section.Count < 3 || Polygon2D.Area(section) < 1e-9 || Crosses(section, closed: true)) return null;
         if (Polygon2D.SignedArea(section) < 0) section = Enumerable.Reverse(section).ToList();
 
-        // The path in the plane of its sketch, at the middle of the box through it; and the way out of the plane, toward whoever drew it.
-        Point3D On(Point2D p) => solid.Plane switch
+        // The path in the plane of its sketch, at the middle of the box through it - its stretches
+        // bowed where they are arcs - and the way out of the plane, toward whoever drew it.
+        Point3D Lift(Point2D q) => solid.Plane switch
         {
-            SketchPlane.Front => new Point3D(Lerp(part.From, part.To, p.X), -(part.Back + part.Front) / 2, Lerp(part.Bottom, part.Top, p.Y)),
-            SketchPlane.Side => new Point3D((part.From + part.To) / 2, Lerp(-part.Front, -part.Back, p.X), Lerp(part.Bottom, part.Top, p.Y)),
-            _ => new Point3D(Lerp(part.From, part.To, p.X), Lerp(-part.Front, -part.Back, p.Y), (part.Bottom + part.Top) / 2)
+            SketchPlane.Front => new Point3D(q.X, -(part.Back + part.Front) / 2, q.Y),
+            SketchPlane.Side => new Point3D((part.From + part.To) / 2, q.X, q.Y),
+            _ => new Point3D(q.X, q.Y, (part.Bottom + part.Top) / 2)
         };
+        var drawn = SketchArcs.Expand(solid.Path.Select(p => InPlane(solid.Plane, part, p)).ToList(), solid.PathBulges, solid.ClosedPath);
         var normal = solid.Plane switch
         {
             SketchPlane.Front => new Point3D(0, -1, 0),
@@ -267,7 +316,7 @@ public static class FamilyShapes
         };
 
         var path = new List<Point3D>();
-        foreach (var point in solid.Path.Select(On))
+        foreach (var point in drawn.Select(Lift))
             if (path.Count == 0 || Distance(path[^1], point) > 0.01) path.Add(point);
         var closed = solid.ClosedPath && path.Count >= 3;
         if (closed && Distance(path[0], path[^1]) <= 0.01) path.RemoveAt(path.Count - 1);
@@ -453,7 +502,8 @@ public static class FamilyShapes
     // ---- what it is made from -----------------------------------------------------------
 
     /// <summary>Everything a type's shape is made from, as text: the same text, the same shape.</summary>
-    private static string KeyOf(IReadOnlyList<ComponentSolid> solids, IReadOnlyList<FamilyParameter> parameters, double width, double depth, double height)
+    private static string KeyOf(IReadOnlyList<ComponentSolid> solids, IReadOnlyList<FamilyParameter> parameters, double width, double depth, double height,
+        IReadOnlyDictionary<string, string> sizeFormulas, IReadOnlyDictionary<string, double>? own)
     {
         var text = new StringBuilder(64 + solids.Count * 96);
         void Number(double value) => text.Append(value.ToString("R", CultureInfo.InvariantCulture)).Append(',');
@@ -461,11 +511,17 @@ public static class FamilyShapes
         Number(width);
         Number(depth);
         Number(height);
+        foreach (var (name, formula) in sizeFormulas) text.Append("|=").Append(name).Append(':').Append(formula);
         foreach (var parameter in parameters)
         {
-            text.Append('|').Append(parameter.Name).Append('=').Append((int)parameter.Kind).Append(':');
+            text.Append('|').Append(parameter.Name).Append('=').Append((int)parameter.Kind).Append(parameter.Instance ? 'i' : 't').Append(':');
             Number(parameter.Value);
             text.Append(parameter.Formula);
+            if (parameter.Instance && own is not null && own.TryGetValue(parameter.Name.Trim(), out var mine))
+            {
+                text.Append("|own:");
+                Number(mine);
+            }
         }
 
         foreach (var solid in solids)
@@ -489,6 +545,24 @@ public static class FamilyShapes
             {
                 Number(point.X);
                 Number(point.Y);
+            }
+
+            // Its arcs and holes.
+            text.Append("|b:");
+            foreach (var bulge in solid.ProfileBulges) Number(bulge);
+            text.Append("|pb:");
+            foreach (var bulge in solid.PathBulges) Number(bulge);
+            foreach (var hole in solid.Holes)
+            {
+                text.Append("|h:");
+                foreach (var point in hole.Points)
+                {
+                    Number(point.X);
+                    Number(point.Y);
+                }
+
+                text.Append(':');
+                foreach (var bulge in hole.Bulges) Number(bulge);
             }
 
             foreach (var (driven, formula) in solid.Formulas) text.Append('/').Append(driven).Append('=').Append(formula);

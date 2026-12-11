@@ -532,6 +532,19 @@ public sealed class ComponentType : ElementType
     public List<FamilyParameter> Parameters { get; } = new();
 
     /// <summary>
+    /// For a family of your own, what its Width, Depth or Height is worked out from, where it is -
+    /// "Seat Height + 450" - by the name of each: kept in step as its parameters change.
+    /// </summary>
+    public Dictionary<string, string> SizeFormulas { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether its Width, Depth or Height is worked out by a formula, not typed.</summary>
+    public bool IsSizeWorkedOut(string name) => SizeFormulas.TryGetValue(name, out var formula) && !string.IsNullOrWhiteSpace(formula);
+
+    /// <summary>Its Width, Depth and Height made what their formulas come to, where they have them.</summary>
+    public void SettleSize() =>
+        (Width, Depth, Height) = FamilyParameters.Size(Parameters, Width, Depth, Height, SizeFormulas);
+
+    /// <summary>
     /// For an extract fan or a cooker hood, how much air it draws out, l/s: what Approved
     /// Document F's rates for a kitchen, a bathroom or a WC are met with.
     /// </summary>
@@ -787,7 +800,16 @@ public sealed class ComponentType : ElementType
         AutoSwitched = AutoSwitched,
         SeatHeight = SeatHeight,
         KneeRecess = KneeRecess
-    }.WithSolids(Solids).WithParameters(Parameters));
+    }.WithSolids(Solids).WithParameters(Parameters).WithSizeFormulas(SizeFormulas));
+
+    /// <summary>This type, its Width, Depth or Height worked out by these formulas.</summary>
+    public ComponentType WithSizeFormulas(IEnumerable<KeyValuePair<string, string>> formulas)
+    {
+        foreach (var (name, formula) in formulas)
+            if (FamilyParameters.BuiltIn.Contains(name, StringComparer.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(formula))
+                SizeFormulas[name] = formula.Trim();
+        return this;
+    }
 
     /// <summary>This type, drawn with these solids as well as any it has.</summary>
     public ComponentType WithSolids(IEnumerable<ComponentSolid> solids)
@@ -810,17 +832,18 @@ public sealed class ComponentType : ElementType
     /// Its family's parameters as Type Properties and schedules see them: found by name each time,
     /// so a change undone after the family is edited again still finds the one it changed.
     /// </summary>
+    /// <remarks>
+    /// An instance parameter is each component's, in its Properties, so is not among them. A
+    /// change to one kept here works out again any of Width, Depth and Height that follows it.
+    /// </remarks>
     private IEnumerable<ParameterValue> FamilyParameterValues()
     {
-        foreach (var name in Parameters.Select(parameter => parameter.Name.Trim()).Where(name => name.Length > 0 && !FamilyParameters.BuiltIn.Contains(name, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+        foreach (var name in Parameters.Where(parameter => !parameter.Instance).Select(parameter => parameter.Name.Trim()).Where(name => name.Length > 0 && !FamilyParameters.BuiltIn.Contains(name, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
         {
-            FamilyParameter? Find() => Parameters.FirstOrDefault(parameter => string.Equals(parameter.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
+            FamilyParameter? Find() => Parameters.FirstOrDefault(parameter => !parameter.Instance && string.Equals(parameter.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
             if (Find() is not { } parameter) continue;
 
-            var definition = new ParameterDefinition(name,
-                parameter.Kind switch { FamilyParameterKind.Length => ParameterDataType.Length, FamilyParameterKind.YesNo => ParameterDataType.YesNo, _ => ParameterDataType.Number },
-                ParameterBinding.Type,
-                parameter.Kind == FamilyParameterKind.Length ? ParameterGroup.Dimensions : ParameterGroup.Other);
+            var definition = FamilyParameters.DefinitionOf(parameter, ParameterBinding.Type);
             double Worked() => FamilyShapes.Of(this).Values.TryGetValue(name, out var value) ? value : Find()?.Value ?? 0;
 
             if (parameter.IsWorkedOut)
@@ -828,16 +851,32 @@ public sealed class ComponentType : ElementType
                     ? ParameterValue.ReadOnly(definition, () => Worked() != 0)
                     : ParameterValue.ReadOnly(definition, Worked);
             else if (parameter.Kind == FamilyParameterKind.YesNo)
-                yield return ParameterValue.Bind(definition, () => (Find()?.Value ?? 0) != 0, v => { if (Find() is { } kept) kept.Value = v ? 1 : 0; });
+                yield return ParameterValue.Bind(definition, () => (Find()?.Value ?? 0) != 0, v =>
+                {
+                    if (Find() is not { } kept) return;
+                    kept.Value = v ? 1 : 0;
+                    SettleSize();
+                });
             else
                 yield return ParameterValue.BindValidated(definition, () => Find()?.Value ?? 0, v =>
                 {
                     if (!double.IsFinite(v) || Find() is not { } kept) return false;
                     kept.Value = v;
+                    SettleSize();
                     return true;
                 });
         }
     }
+
+    /// <summary>Width, Depth or Height in Type Properties: typed, or shown as its formula works it out.</summary>
+    private ParameterValue SizeValue(ParameterDefinition definition, string name, Func<double> get, Action<double> set) =>
+        IsSizeWorkedOut(name)
+            ? ParameterValue.ReadOnly(definition, get)
+            : ParameterValue.BindValidated(definition, get, v => Positive(v, x =>
+            {
+                set(x);
+                SettleSize();
+            }));
 
     public override IEnumerable<ParameterValue> GetTypeParameters(BimDocument? document = null)
     {
@@ -853,9 +892,10 @@ public sealed class ComponentType : ElementType
             v => { if (EnumText.TryParse<ComponentForm>(v, out var f)) Form = f; },
             EnumText.Choices<ComponentForm>());
 
-        yield return ParameterValue.BindValidated(ComponentTypeParameters.Width, () => Width, v => Positive(v, x => Width = x));
-        yield return ParameterValue.BindValidated(ComponentTypeParameters.Depth, () => Depth, v => Positive(v, x => Depth = x));
-        yield return ParameterValue.BindValidated(ComponentTypeParameters.Height, () => Height, v => Positive(v, x => Height = x));
+        // A family of your own's may be worked out from its parameters: shown, not typed, then.
+        yield return SizeValue(ComponentTypeParameters.Width, "Width", () => Width, x => Width = x);
+        yield return SizeValue(ComponentTypeParameters.Depth, "Depth", () => Depth, x => Depth = x);
+        yield return SizeValue(ComponentTypeParameters.Height, "Height", () => Height, x => Height = x);
 
         yield return ParameterValue.BindChoice(
             ComponentTypeParameters.Placement,
@@ -1209,6 +1249,12 @@ public sealed class Component : Element, IHostedElement
     /// </summary>
     public string AssignedTo { get; set; } = string.Empty;
 
+    /// <summary>
+    /// For one of a family of your own, its own values of the family's instance parameters, by
+    /// name - a shelf's height in this bookcase. One not here has the value its type starts it with.
+    /// </summary>
+    public Dictionary<string, double> FamilyValues { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Whether a face is carrying it at the moment.</summary>
     public bool IsHosted => HostId != Guid.Empty;
 
@@ -1289,6 +1335,38 @@ public sealed class Component : Element, IHostedElement
         SitAgainst(document, wall, type, Math.Clamp(along, 0, wall.Length));
     }
 
+    /// <summary>
+    /// Its family's instance parameters as Properties and a schedule see them: its own value of
+    /// each, typed in - or, for one worked out by a formula, what that comes to with its values.
+    /// </summary>
+    private IEnumerable<ParameterValue> FamilyValueParameters(ComponentType type)
+    {
+        foreach (var name in type.Parameters.Where(parameter => parameter.Instance).Select(parameter => parameter.Name.Trim())
+                     .Where(name => name.Length > 0 && !FamilyParameters.BuiltIn.Contains(name, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+        {
+            FamilyParameter? Find() => type.Parameters.FirstOrDefault(parameter => parameter.Instance && string.Equals(parameter.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
+            if (Find() is not { } parameter) continue;
+
+            var definition = FamilyParameters.DefinitionOf(parameter, ParameterBinding.Instance);
+            double Own() => FamilyValues.TryGetValue(name, out var mine) ? mine : Find()?.Value ?? 0;
+            double Worked() => FamilyShapes.Of(type, this).Values.TryGetValue(name, out var value) ? value : Own();
+
+            if (parameter.IsWorkedOut)
+                yield return parameter.Kind == FamilyParameterKind.YesNo
+                    ? ParameterValue.ReadOnly(definition, () => Worked() != 0)
+                    : ParameterValue.ReadOnly(definition, Worked);
+            else if (parameter.Kind == FamilyParameterKind.YesNo)
+                yield return ParameterValue.Bind(definition, () => Own() != 0, v => FamilyValues[name] = v ? 1 : 0);
+            else
+                yield return ParameterValue.BindValidated(definition, Own, v =>
+                {
+                    if (!double.IsFinite(v)) return false;
+                    FamilyValues[name] = v;
+                    return true;
+                });
+        }
+    }
+
     public override IEnumerable<ParameterValue> GetInstanceParameters(BimDocument document)
     {
         var type = document.FindType<ComponentType>(TypeId);
@@ -1348,6 +1426,10 @@ public sealed class Component : Element, IHostedElement
             v => { Rotation = ((v % 360) + 360) % 360; return true; });
 
         yield return ParameterValue.Bind(ComponentParameters.FlipHand, () => FlipHand, v => FlipHand = v);
+
+        // A family of your own's instance parameters: this one's own values, and those worked out from them.
+        if (type?.Form == ComponentForm.Custom)
+            foreach (var parameter in FamilyValueParameters(type)) yield return parameter;
 
         // A parking space: whom it is for, where a building has homes and premises that are not (Approved Document S, S6, 5.3).
         if (type?.Form is ComponentForm.ParkingBay or ComponentForm.AccessibleParkingBay)

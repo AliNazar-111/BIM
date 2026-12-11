@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using BIMDesigner.Core.Architecture;
 using BIMDesigner.Core.Geometry;
 using BIMDesigner.UI.Rendering;
 
@@ -13,6 +14,9 @@ namespace BIMDesigner.UI.Controls;
 /// back on itself, or a path left open - seen square on, in millimetres, with the solid's box and
 /// the family's drawn behind for reference. A click on a side puts a corner in it, a click near a
 /// corner picks it up to drag, a right click takes it away, and Backspace takes the last one back.
+/// The small square in the middle of each side bows it into an arc, dragged out to where the arc
+/// is to run through; a right click on it makes the side straight again. Other loops of the same
+/// sketch - an outline's holes, or the outline a hole is in - are drawn behind, not to be changed.
 ///
 /// It is fitted to what is drawn when it is first shown and when asked; not after every click,
 /// which would move the drawing under the hand drawing it.
@@ -31,10 +35,13 @@ public sealed class SketchBoard : Control
     private readonly Brush _handle;
     private readonly Brush _first;
     private readonly Brush _label;
+    private readonly Pen _other;
+    private readonly Pen _middle;
 
     private double _scale = 0.5;
     private Point2D _centre;
     private int? _dragging;
+    private int? _bending;
     private Point2D? _cursor;
 
     public SketchBoard()
@@ -50,6 +57,8 @@ public sealed class SketchBoard : Control
         _handle = RenderPens.Fill(ink.Selected);
         _first = RenderPens.Fill(ink.Preview);
         _label = RenderPens.Fill(ink.RoomTagText);
+        _other = RenderPens.Solid(ink.WallOutline, 1.0);
+        _middle = RenderPens.Solid(ink.Selected, 1.2);
 
         Focusable = true;
         ClipToBounds = true;
@@ -62,6 +71,23 @@ public sealed class SketchBoard : Control
 
     /// <summary>The corners, in millimetres: across to the right, up the board.</summary>
     public List<Point2D> Points { get; } = new();
+
+    /// <summary>How much each side bows into an arc, from each corner to the next (<see cref="SketchArcs"/>): one to a corner, 0 straight.</summary>
+    public List<double> Bulges { get; } = new();
+
+    /// <summary>The other loops of the sketch, as drawn - an outline's holes, or the outline a hole is in - drawn behind, not changed here.</summary>
+    public List<IReadOnlyList<Point2D>> Others { get; } = new();
+
+    /// <summary>What is drawn: the corners with each side that bows made a run of short ones along its arc.</summary>
+    public List<Point2D> Drawn => SketchArcs.Expand(Points, Kept(), Closed);
+
+    /// <summary>The bulges, one to each corner: those missing made straight, those past the last corner let go.</summary>
+    private List<double> Kept()
+    {
+        while (Bulges.Count < Points.Count) Bulges.Add(0);
+        if (Bulges.Count > Points.Count) Bulges.RemoveRange(Points.Count, Bulges.Count - Points.Count);
+        return Bulges;
+    }
 
     /// <summary>Whether the corners close back round to the first: an outline, or a path that is a loop.</summary>
     public bool Closed { get; set; } = true;
@@ -86,7 +112,8 @@ public sealed class SketchBoard : Control
     /// <summary>Everything drawn - the corners and the boxes - brought into view with a margin round it.</summary>
     public void Fit()
     {
-        var all = Points.ToList();
+        var all = Drawn;
+        foreach (var other in Others) all.AddRange(other);
         if (Box is { } box) all.AddRange(new[] { box.Min, box.Max });
         if (FamilyBox is { } family) all.AddRange(new[] { family.Min, family.Max });
         if (Section) all.Add(new Point2D(0, 0));
@@ -100,11 +127,14 @@ public sealed class SketchBoard : Control
         InvalidateVisual();
     }
 
-    /// <summary>The corners replaced, the board fitted to them.</summary>
-    public void Load(IEnumerable<Point2D> points)
+    /// <summary>The corners replaced - and how much each side bows, straight where not said - the board fitted to them.</summary>
+    public void Load(IEnumerable<Point2D> points, IEnumerable<double>? bulges = null)
     {
         Points.Clear();
         Points.AddRange(points);
+        Bulges.Clear();
+        if (bulges is not null) Bulges.AddRange(bulges);
+        Kept();
         Fit();
         PointsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -117,13 +147,37 @@ public sealed class SketchBoard : Control
         Changed();
     }
 
+    /// <summary>A side bowed out through a point - straight again where the point is on it - as dragging its middle does.</summary>
+    public void Bend(int side, Point2D through)
+    {
+        if (side < 0 || side >= Points.Count || (!Closed && side >= Points.Count - 1)) return;
+        var (a, b) = (Points[side], Points[(side + 1) % Points.Count]);
+        var bulge = SketchArcs.Through(a, b, through);
+
+        // Within a few pixels of the straight, it is straight.
+        Kept()[side] = Math.Abs(SketchArcs.Sagitta(a, b, bulge)) * _scale < 3 ? 0 : bulge;
+        Changed();
+    }
+
     private void Changed()
     {
+        Kept();
         InvalidateVisual();
         PointsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     // ---- where things are ------------------------------------------------------------
+
+    /// <summary>
+    /// Where the pointer is taken to be, on the board, in place of the mouse: so a script - a test, a
+    /// session played back - can click and drag at points of its choosing. Null to follow the mouse.
+    /// </summary>
+    public Point? PointerAt { get; set; }
+
+    private Point Pointer(MouseEventArgs e) => PointerAt ?? e.GetPosition(this);
+
+    /// <summary>Where a point of the sketch is on the board.</summary>
+    public Point ScreenFor(Point2D p) => ToScreen(p);
 
     private Point ToScreen(Point2D p) => new(ActualWidth / 2 + (p.X - _centre.X) * _scale, ActualHeight / 2 - (p.Y - _centre.Y) * _scale);
 
@@ -138,13 +192,30 @@ public sealed class SketchBoard : Control
         return null;
     }
 
-    /// <summary>The side a click is on, to put a corner into: the one after which it goes.</summary>
+    private int Sides => Points.Count < 2 ? 0 : Closed ? Points.Count : Points.Count - 1;
+
+    /// <summary>The middle of a side, where it is dragged to bow it: on its arc, for one that bows.</summary>
+    private Point2D MiddleOf(int side) => SketchArcs.Middle(Points[side], Points[(side + 1) % Points.Count], SketchArcs.BulgeOf(Kept(), side));
+
+    /// <summary>Whether a side is long enough on the board to show its middle apart from its corners.</summary>
+    private bool Long(int side) => Points[side].DistanceTo(Points[(side + 1) % Points.Count]) * _scale >= 24;
+
+    /// <summary>The side whose middle a click is on.</summary>
+    private int? MiddleAt(Point screen)
+    {
+        for (var i = 0; i < Sides; i++)
+            if (Long(i) && (ToScreen(MiddleOf(i)) - screen).Length <= Reach - 1) return i;
+        return null;
+    }
+
+    /// <summary>The side a click is on, to put a corner into: the one after which it goes. One bowed into an arc takes none.</summary>
     private int? SideAt(Point screen)
     {
-        var sides = Closed ? Points.Count : Points.Count - 1;
+        var sides = Sides;
         if (Points.Count < 2) return null;
         for (var i = 0; i < sides; i++)
         {
+            if (SketchArcs.BulgeOf(Kept(), i) != 0) continue;
             var (a, b) = (ToScreen(Points[i]), ToScreen(Points[(i + 1) % Points.Count]));
             var along = b - a;
             var squared = along.LengthSquared;
@@ -163,15 +234,21 @@ public sealed class SketchBoard : Control
     {
         base.OnMouseLeftButtonDown(e);
         Focus();
-        var at = e.GetPosition(this);
+        var at = Pointer(e);
 
         if (CornerAt(at) is { } corner)
         {
             _dragging = corner;
             CaptureMouse();
         }
+        else if (MiddleAt(at) is { } middle)
+        {
+            _bending = middle;
+            CaptureMouse();
+        }
         else if (SideAt(at) is { } side)
         {
+            Kept().Insert(side + 1, 0);
             Points.Insert(side + 1, Snapped(ToModel(at)));
             _dragging = side + 1;
             CaptureMouse();
@@ -189,12 +266,19 @@ public sealed class SketchBoard : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        var at = e.GetPosition(this);
+        var at = Pointer(e);
         _cursor = Snapped(ToModel(at));
-        if (_dragging is { } corner && corner < Points.Count && e.LeftButton == MouseButtonState.Pressed)
+        // Held since the button went down - let go when it comes up, or the board loses the mouse.
+        if (_dragging is { } corner && corner < Points.Count)
         {
             Points[corner] = _cursor.Value;
             Changed();
+            return;
+        }
+
+        if (_bending is { } side)
+        {
+            Bend(side, ToModel(at));
             return;
         }
 
@@ -205,16 +289,36 @@ public sealed class SketchBoard : Control
     {
         base.OnMouseLeftButtonUp(e);
         _dragging = null;
+        _bending = null;
         ReleaseMouseCapture();
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        _dragging = null;
+        _bending = null;
     }
 
     protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseRightButtonDown(e);
-        if (CornerAt(e.GetPosition(this)) is not { } corner) return;
-        Points.RemoveAt(corner);
-        Changed();
-        e.Handled = true;
+        var at = Pointer(e);
+        if (CornerAt(at) is { } corner)
+        {
+            // The side before it now runs on to the corner after, bowing as it did.
+            Kept().RemoveAt(corner);
+            Points.RemoveAt(corner);
+            Changed();
+            e.Handled = true;
+        }
+        else if (MiddleAt(at) is { } side && SketchArcs.BulgeOf(Kept(), side) != 0)
+        {
+            // An arc made straight again.
+            Kept()[side] = 0;
+            Changed();
+            e.Handled = true;
+        }
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
@@ -222,7 +326,7 @@ public sealed class SketchBoard : Control
         base.OnMouseWheel(e);
 
         // Zoomed about the cursor: what is under it stays under it.
-        var at = e.GetPosition(this);
+        var at = Pointer(e);
         var before = ToModel(at);
         _scale = Math.Clamp(_scale * (e.Delta > 0 ? 1.2 : 1 / 1.2), 1e-4, 100);
         var after = ToModel(at);
@@ -259,17 +363,33 @@ public sealed class SketchBoard : Control
             Text(dc, "path", new Point(origin.X + 8, origin.Y + 2));
         }
 
-        if (Points.Count >= 2)
+        // The material: what this loop and the others enclose, a hole's inside left empty.
+        var drawn = Drawn;
+        var filled = Closed && drawn.Count >= 3;
+        if (filled || Others.Count > 0)
         {
-            var geometry = new StreamGeometry();
-            using (var context = geometry.Open())
-            {
-                context.BeginFigure(ToScreen(Points[0]), Closed && Points.Count >= 3, Closed);
-                context.PolyLineTo(Points.Skip(1).Select(ToScreen).ToList(), true, true);
-            }
+            var material = new StreamGeometry { FillRule = FillRule.EvenOdd };
+            using (var context = material.Open())
+                foreach (var loop in Others.Append(filled ? drawn : new List<Point2D>()).Where(loop => loop.Count >= 3))
+                {
+                    context.BeginFigure(ToScreen(loop[0]), true, true);
+                    context.PolyLineTo(loop.Skip(1).Select(ToScreen).ToList(), true, true);
+                }
 
-            geometry.Freeze();
-            dc.DrawGeometry(Closed && Points.Count >= 3 ? _fill : null, _outline, geometry);
+            material.Freeze();
+            dc.DrawGeometry(_fill, null, material);
+        }
+
+        foreach (var other in Others.Where(loop => loop.Count >= 2)) dc.DrawGeometry(null, _other, Line(other, closed: true));
+        if (drawn.Count >= 2) dc.DrawGeometry(null, _outline, Line(drawn, Closed && Points.Count >= 2));
+
+        // A side's middle, to bow it by: hollow on a straight side, filled on an arc.
+        for (var i = 0; i < Sides; i++)
+        {
+            if (!Long(i)) continue;
+            var middle = ToScreen(MiddleOf(i));
+            var bowed = SketchArcs.BulgeOf(Kept(), i) != 0;
+            dc.DrawRectangle(bowed ? _handle : null, _middle, new Rect(middle.X - 3, middle.Y - 3, 6, 6));
         }
 
         for (var i = 0; i < Points.Count; i++)
@@ -278,6 +398,19 @@ public sealed class SketchBoard : Control
         var said = $"{Axes.Right} →   {Axes.Up} ↑";
         if (_cursor is { } cursor) said += $"     {Number(cursor.X)}, {Number(cursor.Y)}";
         Text(dc, said, new Point(8, ActualHeight - 20));
+    }
+
+    private Geometry Line(IReadOnlyList<Point2D> points, bool closed)
+    {
+        var geometry = new StreamGeometry();
+        using (var context = geometry.Open())
+        {
+            context.BeginFigure(ToScreen(points[0]), false, closed);
+            context.PolyLineTo(points.Skip(1).Select(ToScreen).ToList(), true, true);
+        }
+
+        geometry.Freeze();
+        return geometry;
     }
 
     private void DrawGrid(DrawingContext dc)

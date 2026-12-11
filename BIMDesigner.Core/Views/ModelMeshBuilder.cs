@@ -268,11 +268,11 @@ public static class ModelMeshBuilder
         // Its own colour first: the solid a picked component is known by.
         In(ComponentModel.PartFinish.Body);
 
-        foreach (var part in ComponentModel.Parts(type)) AddPart(In(part.Finish), frame, part);
+        foreach (var part in ComponentModel.Parts(type, component)) AddPart(In(part.Finish), frame, part);
 
         // A family of your own's solids drawn from sketches, or cut by its voids: their triangles, as a model's.
         if (type.Form == ComponentForm.Custom)
-            foreach (var piece in FamilyShapes.Of(type).Pieces)
+            foreach (var piece in FamilyShapes.Of(type, component).Pieces)
                 AddTriangles(In(piece.Finish), frame, piece.Positions.Select(p => Point3D.On(frame.Plan(p.X, p.Y), frame.Base + p.Z)).ToArray(), piece.Triangles, piece.Edges);
 
         // A 3D model loaded into it: its triangles at the family's size, the way it faces -

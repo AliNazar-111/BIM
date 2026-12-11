@@ -1844,7 +1844,7 @@ public sealed partial class PlanRenderer
         if (type.Width <= 0 || type.Depth <= 0) return;
 
         var frame = ComponentModel.FrameOf(component, 0);
-        var outlines = ComponentModel.PlanOutlines(type, frame);
+        var outlines = ComponentModel.PlanOutlines(type, frame, component);
 
         // Hung above where the plan cuts - a wall unit - it is seen from below, dashed and
         // unfilled, as a plan draws what is overhead; a light or a socket keeps its symbol. Looking

@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using BIMDesigner.Core;
 using BIMDesigner.Core.Architecture;
 using BIMDesigner.Core.Documents;
@@ -127,12 +128,30 @@ public partial class FamilyEditorWindow : System.Windows.Window
         WidthBox.Text = Length(_family.Width);
         DepthBox.Text = Length(_family.Depth);
         HeightBox.Text = Length(_family.Height);
+        foreach (var (name, number, formula) in SizeBoxes)
+        {
+            formula.Text = _family.SizeFormulas.TryGetValue(name, out var said) ? said : string.Empty;
+
+            // One worked out is shown, not typed.
+            number.IsReadOnly = formula.Text.Trim().Length > 0;
+            number.Foreground = number.IsReadOnly ? (Brush)FindResource("Text.Muted") : (Brush)FindResource("Text");
+            number.ToolTip = number.IsReadOnly ? $"Worked out from {formula.Text.Trim()}" : null;
+        }
         _loading = false;
 
         ModelText.Text = _family.Mesh is { } mesh
             ? $"{mesh.Source}: {mesh.TriangleCount:N0} triangles."
             : "None loaded. An OBJ or STL file's shape can be loaded, as well as or instead of solids.";
         StandUpButton.IsEnabled = TurnButton.IsEnabled = RemoveModelButton.IsEnabled = _family.Mesh is not null;
+    }
+
+    /// <summary>
+    /// The name as it is typed, kept with the family: what it is shown with afresh - as its size or
+    /// a parameter changes - then shows it, not the name it had.
+    /// </summary>
+    private void OnNameTyped(object sender, TextChangedEventArgs e)
+    {
+        if (!_loading && NameBox.Text.Trim() is { Length: > 0 } name) _family.Name = name;
     }
 
     private void OnFamilyChoiceChanged(object sender, RoutedEventArgs e)
@@ -144,16 +163,45 @@ public partial class FamilyEditorWindow : System.Windows.Window
         _family.AgainstWall = AgainstWallBox.IsChecked == true;
     }
 
+    /// <summary>Its Width, Depth and Height: the boxes each is typed in, and the formula it may be worked out from instead.</summary>
+    private IEnumerable<(string Name, TextBox Number, TextBox Formula)> SizeBoxes => new[]
+    {
+        ("Width", WidthBox, WidthFormulaBox), ("Depth", DepthBox, DepthFormulaBox), ("Height", HeightBox, HeightFormulaBox)
+    };
+
     /// <summary>Its box made another size: what it is drawn with stretches to it.</summary>
     private void OnSizeCommitted(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
 
         var was = (_family.Width, _family.Depth, _family.Height);
-        if (ParseLength(WidthBox.Text) is { } width and > 0) _family.Width = width;
-        if (ParseLength(DepthBox.Text) is { } depth and > 0) _family.Depth = depth;
-        if (ParseLength(HeightBox.Text) is { } height and > 0) _family.Height = height;
+        if (!WidthBox.IsReadOnly && ParseLength(WidthBox.Text) is { } width and > 0) _family.Width = width;
+        if (!DepthBox.IsReadOnly && ParseLength(DepthBox.Text) is { } depth and > 0) _family.Depth = depth;
+        if (!HeightBox.IsReadOnly && ParseLength(HeightBox.Text) is { } height and > 0) _family.Height = height;
+        Resized(was);
+    }
+
+    /// <summary>A formula typed for its Width, Depth or Height - or taken away, leaving the size as it is to be typed.</summary>
+    private void OnSizeFormulaCommitted(object sender, RoutedEventArgs e)
+    {
+        if (_loading || sender is not TextBox { Tag: string name } box) return;
+
+        var said = box.Text.Trim();
+        var was = (_family.Width, _family.Depth, _family.Height);
+        if (said.Length == 0) _family.SizeFormulas.Remove(name);
+        else _family.SizeFormulas[name] = said;
+        Resized(was);
+    }
+
+    /// <summary>
+    /// Its size worked out again from its formulas - what one changed, or a parameter, comes to -
+    /// and what it is drawn with stretched to it.
+    /// </summary>
+    private void Resized((double, double, double) was)
+    {
+        _family.SettleSize();
         ShowFamily();
+        RefreshParameters(ParameterList.SelectedIndex);
         ShowSolid();
         RefreshPreview();
 
@@ -177,7 +225,8 @@ public partial class FamilyEditorWindow : System.Windows.Window
     private void RefreshSolids(int select)
     {
         _loading = true;
-        SolidList.ItemsSource = _family.Solids.Select(solid => $"{solid.Name}  ·  {EnumText.Humanise(solid.Shape)}{(solid.IsVoid ? "  ·  void" : string.Empty)}").ToList();
+        SolidList.ItemsSource = _family.Solids.Select(solid => $"{solid.Name}  ·  {EnumText.Humanise(solid.Shape)}{(solid.IsVoid ? "  ·  void" : string.Empty)}" +
+            (solid.Shape == SolidShape.Extrusion && solid.Holes.Count > 0 ? $"  ·  {solid.Holes.Count} hole{(solid.Holes.Count == 1 ? string.Empty : "s")}" : string.Empty)).ToList();
         SolidList.SelectedIndex = Math.Min(select, _family.Solids.Count - 1);
         _loading = false;
         ShowSolid();
@@ -192,7 +241,7 @@ public partial class FamilyEditorWindow : System.Windows.Window
     }
 
     /// <summary>The family's parameters worked out, with its Width, Depth and Height.</summary>
-    private IReadOnlyDictionary<string, double> Values => FamilyParameters.Evaluate(_family.Parameters, _family.Width, _family.Depth, _family.Height).Values;
+    private IReadOnlyDictionary<string, double> Values => FamilyParameters.Evaluate(_family.Parameters, _family.Width, _family.Depth, _family.Height, _family.SizeFormulas).Values;
 
     /// <summary>The boxes a solid's place and size are typed in, and the formulas beside them, by what they drive.</summary>
     private IEnumerable<(string Driven, TextBox Number, TextBox Formula)> DrivenBoxes => new[]
@@ -348,6 +397,7 @@ public partial class FamilyEditorWindow : System.Windows.Window
     private void TakeSketch(ComponentSolid solid, ComponentSolid drawn)
     {
         (solid.Plane, solid.Profile, solid.Path, solid.ClosedPath) = (drawn.Plane, drawn.Profile.ToList(), drawn.Path.ToList(), drawn.ClosedPath);
+        (solid.ProfileBulges, solid.PathBulges, solid.Holes) = (drawn.ProfileBulges.ToList(), drawn.PathBulges.ToList(), drawn.Holes.Select(hole => hole.Copy()).ToList());
         (solid.From, solid.To, solid.Back, solid.Front, solid.Bottom, solid.Top) = (drawn.From, drawn.To, drawn.Back, drawn.Front, drawn.Bottom, drawn.Top);
         RefreshSolids(SolidList.SelectedIndex);
     }
@@ -510,8 +560,10 @@ public partial class FamilyEditorWindow : System.Windows.Window
     /// <summary>What cannot be worked out or drawn - a formula, a sketch - or, with nothing wrong, the note as it was.</summary>
     private IReadOnlyList<string> Problems()
     {
-        var problems = FamilyShapes.Of(_family.Solids, _family.Parameters, _family.Width, _family.Depth, _family.Height).Problems.ToList();
+        var problems = FamilyShapes.Of(_family.Solids, _family.Parameters, _family.Width, _family.Depth, _family.Height, _family.SizeFormulas).Problems.ToList();
         var names = _family.Parameters.Select(parameter => parameter.Name);
+        foreach (var (name, formula) in _family.SizeFormulas)
+            if (FamilyParameters.Check(formula, names) is { } why) problems.Add($"Its {name.ToLowerInvariant()}: {why}");
         foreach (var solid in _family.Solids)
         foreach (var (driven, formula) in solid.Formulas)
             if (FamilyParameters.Check(formula, names) is { } why) problems.Add($"{solid.Name}'s {driven.ToLowerInvariant()}: {why}");
@@ -541,7 +593,8 @@ public partial class FamilyEditorWindow : System.Windows.Window
                 FamilyParameterKind.Length => $"{Length(value)} mm",
                 _ => Length(value)
             };
-            return parameter.IsWorkedOut ? $"{parameter.Name} = {parameter.Formula}  ({shown})" : $"{parameter.Name} = {shown}";
+            var said = parameter.IsWorkedOut ? $"{parameter.Name} = {parameter.Formula}  ({shown})" : $"{parameter.Name} = {shown}";
+            return parameter.Instance ? $"{said}  ·  each component's own" : said;
         }).ToList();
         ParameterList.SelectedIndex = Math.Min(select, _family.Parameters.Count - 1);
         _loading = false;
@@ -564,7 +617,17 @@ public partial class FamilyEditorWindow : System.Windows.Window
             : parameter.Kind == FamilyParameterKind.YesNo ? (parameter.Value != 0 ? "yes" : "no")
             : Length(parameter.Value);
         ParameterFormulaBox.Text = parameter?.Formula ?? string.Empty;
+        ParameterInstanceBox.IsChecked = parameter?.Instance == true;
         _loading = false;
+    }
+
+    /// <summary>A parameter made each component's own, or each type's again.</summary>
+    private void OnParameterInstanceChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading || PickedParameter is not { } parameter) return;
+        parameter.Instance = ParameterInstanceBox.IsChecked == true;
+        RefreshParameters(ParameterList.SelectedIndex);
+        RefreshSolids(SolidList.SelectedIndex);
     }
 
     private void OnAddParameter(object sender, RoutedEventArgs e)
@@ -582,6 +645,8 @@ public partial class FamilyEditorWindow : System.Windows.Window
         if (PickedParameter is not { } parameter) return;
         var index = ParameterList.SelectedIndex;
         _family.Parameters.Remove(parameter);
+        _family.SettleSize();
+        ShowFamily();
         RefreshParameters(Math.Max(0, index - 1));
         RefreshSolids(SolidList.SelectedIndex);
     }
@@ -591,6 +656,8 @@ public partial class FamilyEditorWindow : System.Windows.Window
         if (_loading || PickedParameter is not { } parameter || ParameterKindPicker.SelectedIndex < 0) return;
         parameter.Kind = (FamilyParameterKind)ParameterKindPicker.SelectedIndex;
         if (parameter.Kind == FamilyParameterKind.YesNo) parameter.Value = parameter.Value != 0 ? 1 : 0;
+        _family.SettleSize();
+        ShowFamily();
         RefreshParameters(ParameterList.SelectedIndex);
         RefreshSolids(SolidList.SelectedIndex);
     }
@@ -629,8 +696,14 @@ public partial class FamilyEditorWindow : System.Windows.Window
         }
 
         parameter.Formula = ParameterFormulaBox.Text.Trim();
+
+        // What the size is worked out from may have changed with it.
+        var was = (_family.Width, _family.Depth, _family.Height);
+        _family.SettleSize();
+        ShowFamily();
         RefreshParameters(ParameterList.SelectedIndex);
         RefreshSolids(SolidList.SelectedIndex);
+        if (was != (_family.Width, _family.Depth, _family.Height)) Preview.ZoomToFit();
     }
 
     /// <summary>Every formula naming a parameter made to name it by its new name.</summary>
@@ -639,6 +712,10 @@ public partial class FamilyEditorWindow : System.Windows.Window
         if (from.Trim().Length == 0) return;
         var pattern = new Regex($@"(?<![\w]){Regex.Escape(from.Trim())}(?![\w])", RegexOptions.IgnoreCase);
         foreach (var parameter in _family.Parameters) parameter.Formula = pattern.Replace(parameter.Formula, _ => to);
+        foreach (var name in _family.SizeFormulas.Keys.ToList()) _family.SizeFormulas[name] = pattern.Replace(_family.SizeFormulas[name], _ => to);
+
+        // The components put down keep their own values of it under its new name.
+        _family.Renamed.Add((from.Trim(), to));
         foreach (var solid in _family.Solids)
         foreach (var driven in solid.Formulas.Keys.ToList())
             solid.Formulas[driven] = pattern.Replace(solid.Formulas[driven], _ => to);
@@ -701,6 +778,7 @@ public partial class FamilyEditorWindow : System.Windows.Window
     {
         // What was being typed counts.
         OnSizeCommitted(this, e);
+        foreach (var (_, _, formula) in SizeBoxes) OnSizeFormulaCommitted(formula, e);
         if (Picked is not null) OnSolidCommitted(this, e);
         if (PickedParameter is not null) OnParameterCommitted(this, e);
 

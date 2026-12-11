@@ -86,6 +86,18 @@ public sealed class ComponentSolid
     /// <summary>For a sweep, whether its path comes back round to its start: a frame, a ring.</summary>
     public bool ClosedPath { get; set; }
 
+    /// <summary>
+    /// How much each side of its outline - a sweep's section - bows into an arc, from each corner
+    /// to the next: its bulge (<see cref="SketchArcs"/>), none or 0 for a straight one.
+    /// </summary>
+    public List<double> ProfileBulges { get; set; } = new();
+
+    /// <summary>For a sweep, how much each stretch of its path bows into an arc likewise.</summary>
+    public List<double> PathBulges { get; set; } = new();
+
+    /// <summary>For an extrusion, the holes through its outline: a frame's opening, a plate's fixing holes.</summary>
+    public List<SketchLoop> Holes { get; set; } = new();
+
     /// <summary>Whether it is a void: not drawn itself, but cut out of the solids it runs into - a hole through a top, a notch out of a leg.</summary>
     public bool IsVoid { get; set; }
 
@@ -110,6 +122,9 @@ public sealed class ComponentSolid
         var copy = (ComponentSolid)MemberwiseClone();
         copy.Profile = Profile.ToList();
         copy.Path = Path.ToList();
+        copy.ProfileBulges = ProfileBulges.ToList();
+        copy.PathBulges = PathBulges.ToList();
+        copy.Holes = Holes.Select(hole => hole.Copy()).ToList();
         copy.Formulas = new Dictionary<string, string>(Formulas, StringComparer.OrdinalIgnoreCase);
         return copy;
     }
@@ -548,6 +563,15 @@ public sealed class FamilyDefinition
     /// <summary>Its parameters, with this type's values of them.</summary>
     public List<FamilyParameter> Parameters { get; set; } = new();
 
+    /// <summary>What its Width, Depth or Height is worked out from, where it is, by the name of each.</summary>
+    public Dictionary<string, string> SizeFormulas { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The parameters renamed while it was edited, in turn: the components placed from it keep
+    /// their own values of an instance one under its new name.
+    /// </summary>
+    public List<(string From, string To)> Renamed { get; set; } = new();
+
     /// <summary>What a type is now - its solids and parameters copied, so editing them leaves it alone.</summary>
     public static FamilyDefinition Of(ComponentType type) => new()
     {
@@ -557,7 +581,8 @@ public sealed class FamilyDefinition
         Colour = type.Colour, MaterialId = type.MaterialId,
         Solids = type.Solids.Select(solid => solid.Copy()).ToList(),
         Mesh = type.Mesh,
-        Parameters = type.Parameters.Select(parameter => parameter.Copy()).ToList()
+        Parameters = type.Parameters.Select(parameter => parameter.Copy()).ToList(),
+        SizeFormulas = new Dictionary<string, string>(type.SizeFormulas, StringComparer.OrdinalIgnoreCase)
     };
 
     /// <summary>A copy to edit, its solids and parameters its own.</summary>
@@ -566,8 +591,14 @@ public sealed class FamilyDefinition
         var copy = (FamilyDefinition)MemberwiseClone();
         copy.Solids = Solids.Select(solid => solid.Copy()).ToList();
         copy.Parameters = Parameters.Select(parameter => parameter.Copy()).ToList();
+        copy.SizeFormulas = new Dictionary<string, string>(SizeFormulas, StringComparer.OrdinalIgnoreCase);
+        copy.Renamed = Renamed.ToList();
         return copy;
     }
+
+    /// <summary>Its Width, Depth and Height made what their formulas come to, where they have them.</summary>
+    public void SettleSize() =>
+        (Width, Depth, Height) = FamilyParameters.Size(Parameters, Width, Depth, Height, SizeFormulas);
 
     /// <summary>Makes a type this, and the pieces placed from it its category.</summary>
     public void ApplyTo(ComponentType type, BimDocument document)
@@ -586,6 +617,9 @@ public sealed class FamilyDefinition
         type.Mesh = Mesh;
         type.Parameters.Clear();
         type.Parameters.AddRange(Parameters.Select(parameter => parameter.Copy()));
+        type.SizeFormulas.Clear();
+        type.WithSizeFormulas(SizeFormulas);
+        type.SettleSize();
 
         foreach (var component in document.All<Component>().Where(component => component.TypeId == type.Id))
             component.TypeKind = Kind;
@@ -618,7 +652,25 @@ public sealed class EditFamilyCommand : IUndoableCommand
 
     public string Name => $"Edit Family {_after.Name}";
 
-    public void Redo() => _after.ApplyTo(_type, _document);
+    public void Redo()
+    {
+        _after.ApplyTo(_type, _document);
+        Carry(_after.Renamed);
+    }
 
-    public void Undo() => _before.ApplyTo(_type, _document);
+    public void Undo()
+    {
+        _before.ApplyTo(_type, _document);
+        Carry(_after.Renamed.AsEnumerable().Reverse().Select(renamed => (renamed.To, renamed.From)));
+    }
+
+    /// <summary>Each component's own values of a renamed parameter kept, under the name it now has.</summary>
+    private void Carry(IEnumerable<(string From, string To)> renames)
+    {
+        var components = _document.All<Component>().Where(component => component.TypeId == _type.Id && component.FamilyValues.Count > 0).ToList();
+        foreach (var (from, to) in renames)
+        foreach (var component in components)
+            if (component.FamilyValues.Remove(from.Trim(), out var value))
+                component.FamilyValues[to.Trim()] = value;
+    }
 }
