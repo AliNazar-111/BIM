@@ -273,7 +273,7 @@ public static class ClashDetective
         BuiltInCategory.Callouts or BuiltInCategory.ViewTemplates or BuiltInCategory.RevisionClouds or BuiltInCategory.KeynoteTags or
         BuiltInCategory.SpotElevations or BuiltInCategory.PropertyLines or BuiltInCategory.DetailLines or BuiltInCategory.FilledRegions or BuiltInCategory.AreaBoundaries or BuiltInCategory.Areas or BuiltInCategory.DetailComponents or BuiltInCategory.Masses or BuiltInCategory.Topography or
         BuiltInCategory.WallOpenings or BuiltInCategory.ShaftOpenings or BuiltInCategory.Entourage or BuiltInCategory.RoomSeparationLines or
-        BuiltInCategory.PipingSystems or BuiltInCategory.DuctSystems or BuiltInCategory.ElectricalCircuits or BuiltInCategory.RasterImages);
+        BuiltInCategory.PipingSystems or BuiltInCategory.DuctSystems or BuiltInCategory.ElectricalCircuits or BuiltInCategory.RasterImages or BuiltInCategory.ScopeBoxes);
 
     /// <summary>Each element's solid, from its 3D meshes - a curtain panel's with its wall.</summary>
     // What one build of the model is made into for clash tests, kept with it: the tests run on it in turn find it made.

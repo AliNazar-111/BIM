@@ -103,7 +103,7 @@ public static class CadLayers
             BuiltInCategory.Planting => "L-PLNT",
             BuiltInCategory.Dimensions => "A-ANNO-DIMS",
             BuiltInCategory.Tags or BuiltInCategory.TextNotes or BuiltInCategory.KeynoteTags => "A-ANNO-TEXT",
-            BuiltInCategory.Sections or BuiltInCategory.Elevations or BuiltInCategory.Callouts or BuiltInCategory.Views or BuiltInCategory.ModelGroups => "A-ANNO-SYMB",
+            BuiltInCategory.Sections or BuiltInCategory.Elevations or BuiltInCategory.Callouts or BuiltInCategory.Views or BuiltInCategory.ModelGroups or BuiltInCategory.ScopeBoxes => "A-ANNO-SYMB",
             BuiltInCategory.RevisionClouds => "A-ANNO-REVS",
             BuiltInCategory.DetailLines or BuiltInCategory.DetailComponents => "A-DETL",
             BuiltInCategory.FilledRegions => "A-DETL-PATT",

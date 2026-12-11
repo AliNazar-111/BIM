@@ -61,8 +61,15 @@ public static class CadExport
         renderer.SetSelection(null);
         renderer.SetTransform(point => new Point(point.X, -point.Y), 1);
 
+        // A plan cropped is exported as it is seen: only what is inside its crop box.
+        var crop = Core.Views.ViewCrops.RegionOf(document, reference);
         var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen()) renderer.DrawContent(dc);
+        using (var dc = visual.RenderOpen())
+        {
+            if (crop is { } box) dc.PushClip(new RectangleGeometry(new Rect(new Point(box.MinX, -box.MaxY), new Point(box.MaxX, -box.MinY))));
+            renderer.DrawContent(dc);
+            if (crop is not null) dc.Pop();
+        }
 
         return Write(visual.Drawing, flipAt: 0, unitsPerPaperMm: scale, "A-ANNO");
     }

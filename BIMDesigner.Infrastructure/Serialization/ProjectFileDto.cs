@@ -248,6 +248,9 @@ internal sealed class ProjectFileDto
 
     public List<CalloutDto> Callouts { get; set; } = new();
 
+    /// <summary>Scope boxes, which plans are cropped to; none in a file from before round 228.</summary>
+    public List<ScopeBoxDto>? ScopeBoxes { get; set; }
+
     public List<ViewTemplateDto> ViewTemplates { get; set; } = new();
 }
 
@@ -291,6 +294,31 @@ internal sealed class CalloutDto
     public double MaxY { get; set; }
     public string? Planning { get; set; }
     public string Comments { get; set; } = string.Empty;
+}
+
+/// <summary>A scope box: the storey it stands on, its box on plan, and how far it reaches up.</summary>
+internal sealed class ScopeBoxDto
+{
+    public Guid Id { get; set; }
+    public Guid LevelId { get; set; }
+    public string Name { get; set; } = "Scope Box 1";
+    public double MinX { get; set; }
+    public double MinY { get; set; }
+    public double MaxX { get; set; }
+    public double MaxY { get; set; }
+    public double Height { get; set; }
+    public string? Comments { get; set; }
+}
+
+/// <summary>A plan's crop: its box, whether it crops, and whether its box is drawn.</summary>
+internal sealed class CropDto
+{
+    public double MinX { get; set; }
+    public double MinY { get; set; }
+    public double MaxX { get; set; }
+    public double MaxY { get; set; }
+    public bool Active { get; set; } = true;
+    public bool Shown { get; set; } = true;
 }
 
 /// <summary>An interior elevation marker: where it stands, how it is turned, and which of its arrows are views.</summary>
@@ -383,6 +411,10 @@ internal sealed class ViewSettingsDto
 
     /// <summary>How high over its floor a plan cuts, where set: none at its default, 1200 for a floor plan and 2300 for a ceiling plan.</summary>
     public double? CutHeight { get; set; }
+
+    /// <summary>A plan's crop, where it has one, and the scope box it is set to, where one.</summary>
+    public CropDto? Crop { get; set; }
+    public Guid? ScopeBox { get; set; }
 }
 
 internal sealed class FilterOverrideDto

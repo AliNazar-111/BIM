@@ -181,6 +181,9 @@ public enum PlanTool
     /// <summary>Draws a callout's box: part of the plan, larger, as a view of its own.</summary>
     Callout,
 
+    /// <summary>Draws a scope box: a box over part of the building that plans are cropped to.</summary>
+    ScopeBox,
+
     /// <summary>Measures the angle between two walls or gridlines.</summary>
     AngularDimension,
 
@@ -373,7 +376,10 @@ public partial class PlanView : FrameworkElement
         Stair,
 
         /// <summary>Moving a handle on one selected railing, beam, piece of ground, region or joist layout.</summary>
-        Handle
+        Handle,
+
+        /// <summary>Moving a corner or a side of the plan's crop box.</summary>
+        Crop
     }
 
     /// <summary>The last snapped point a move drag was applied at, and the total so far.</summary>
@@ -491,6 +497,9 @@ public partial class PlanView : FrameworkElement
             // A callout belongs to its storey: another storey is its own plan.
             if (_activeCallout is { } callout && callout.LevelId != value) _activeCallout = null;
 
+            // Nor is the old plan's crop box.
+            _cropPicked = false;
+
             // Anything selected on the old level is no longer on this drawing.
             if (_selection.Any(element => !IsOnActiveLevel(element)))
                 SelectMany(_selection.Where(IsOnActiveLevel).ToList());
@@ -515,7 +524,9 @@ public partial class PlanView : FrameworkElement
           // A shaft is on every plan it passes up through, and a downpipe on every one it passes down through.
           (element is ShaftOpening shaft && Document is not null && Shafts.ShownOn(Document, shaft, ActiveLevelId)) ||
           (element is Downpipe pipe && Document is not null && DownpipeShownHere(pipe)) ||
-          (element is Chimney chimney && Document is not null && Chimneys.ShownOn(Document, chimney, ActiveLevelId))) &&
+          (element is Chimney chimney && Document is not null && Chimneys.ShownOn(Document, chimney, ActiveLevelId)) ||
+          // A scope box on every plan it reaches up through.
+          (element is ScopeBox box && Document is not null && ScopeBoxes.Spans(Document, box, ActiveLevelId))) &&
          _shows(element));
 
     /// <summary>This view's filters, worked out once per repaint or pick rather than per element.</summary>
@@ -1323,6 +1334,7 @@ public partial class PlanView : FrameworkElement
         PlanTool.Walkthrough => "Click along the way a camera is to go, and double-click where it ends: a walkthrough, played in the 3D view.",
         PlanTool.InteriorElevation => "Click in a room: a marker looking at each of its four walls, each a view cropped to the room, its floor and ceiling.",
         PlanTool.Callout => "Click two corners of the part of the plan to call out: it becomes a view of its own, at 1:50 and fine detail, under Callouts.",
+        PlanTool.ScopeBox => "Click two corners of a box over part of the building: it stands on this storey and reaches up through those over it. A plan set to it in Properties is cropped to it.",
         PlanTool.RoofWindow => "Click on a roof's slope where the roof window's middle goes: it lies in the slope, lined up with it, the roof cut away under it. The type is on the option bar.",
         PlanTool.Chimney => "Click where the chimney stack goes: it rises from this storey up through the roof over it, as far above it as the height rule asks, capped with a pot on each flue. Size and flues on the option bar.",
         PlanTool.Stair => "Click where the stair's first riser goes, then which way is up: it runs up to the level above, its risers worked out from the storey's height, and cuts its opening in the floor over it. Shape, turn and width are on the option bar.",
@@ -1389,6 +1401,7 @@ public partial class PlanView : FrameworkElement
 
     public void SelectMany(IEnumerable<Element> elements)
     {
+        UnpickCrop();
         var replacement = WithGroups(elements).Distinct().ToList();
         if (replacement.SequenceEqual(_selection)) return;
 
@@ -1548,6 +1561,7 @@ public partial class PlanView : FrameworkElement
                       | CancelMass()
                       | CancelCamera()
                       | CancelCallout()
+                      | CancelScopeBox()
                       | CancelDimensionTools()
                       | CancelAlign()
                       | CancelRevisionTools()
@@ -1623,8 +1637,9 @@ public partial class PlanView : FrameworkElement
             return;
         }
 
-        var points = Document is null ? new List<Point2D>() : ActiveCallout is { } callout
-            ? new List<Point2D> { new(callout.Region.MinX, callout.Region.MinY), new(callout.Region.MaxX, callout.Region.MaxY) }
+        // A callout, or a plan cropped, round its box.
+        var points = Document is null ? new List<Point2D>() : CropRegion is { } crop
+            ? new List<Point2D> { new(crop.MinX, crop.MinY), new(crop.MaxX, crop.MaxY) }
             : ExtentPoints(Document).ToList();
 
         if (points.Count == 0 || ActualWidth <= 0 || ActualHeight <= 0)
@@ -2063,7 +2078,7 @@ public partial class PlanView : FrameworkElement
             _cursorIsSnapped = false;
             FaceOpeningHover(raw);
         }
-        else if (ActiveTool is PlanTool.Camera or PlanTool.Walkthrough or PlanTool.InteriorElevation or PlanTool.Callout)
+        else if (ActiveTool is PlanTool.Camera or PlanTool.Walkthrough or PlanTool.InteriorElevation or PlanTool.Callout or PlanTool.ScopeBox)
         {
             _cursorModel = SnapPoint(raw, null, out _cursorIsSnapped);
             CameraHover(_cursorModel);
@@ -2441,6 +2456,10 @@ public partial class PlanView : FrameworkElement
                 ClickCallout(SnapPoint(raw, null, out _));
                 return;
 
+            case PlanTool.ScopeBox:
+                ClickScopeBox(SnapPoint(raw, null, out _));
+                return;
+
             case PlanTool.Walkthrough:
                 if (e.ClickCount == 2 && FinishWalkthrough()) return;
                 ClickWalkthrough(SnapPoint(raw, null, out _));
@@ -2600,6 +2619,9 @@ public partial class PlanView : FrameworkElement
             return;
         }
 
+        // A handle on the plan's crop box, picked: crops the plan larger or smaller.
+        if (BeginCropHandle(raw)) return;
+
         // A handle on a selected stair: widens it, moves its turn, turns or flips it.
         if (BeginStairGrip(raw)) return;
 
@@ -2670,6 +2692,9 @@ public partial class PlanView : FrameworkElement
             BeginMoveDrag(raw);
             return;
         }
+
+        // The plan's crop box, by its edge: picked, to drag its handles.
+        if (PickCropAt(raw)) return;
 
         // Nothing under the cursor: drag out a band and take whatever it touches.
         Select(null);
@@ -2793,10 +2818,14 @@ public partial class PlanView : FrameworkElement
             return;
         }
 
+        // A plan cropped: only what is inside its crop is there to take.
+        if (CropRegion is { } crop)
+            box = new BoundingBox2D(Math.Max(box.MinX, crop.MinX), Math.Max(box.MinY, crop.MinY), Math.Min(box.MaxX, crop.MaxX), Math.Min(box.MaxY, crop.MaxY));
+
         SelectMany(Document.Elements
             .Where(IsOnActiveLevel)
             .Where(element => element is not Sheet)
-            .Where(element => Touches(element, box)));
+            .Where(element => !box.IsEmpty && Touches(element, box)));
 
         HintChanged?.Invoke(this, _selection.Count switch
         {
@@ -3221,6 +3250,12 @@ public partial class PlanView : FrameworkElement
             return;
         }
 
+        if (_dragging == GripKind.Crop)
+        {
+            FollowCrop(raw);
+            return;
+        }
+
         if (_dragging == GripKind.Move)
         {
             var target = SnapToGrid(raw);
@@ -3350,6 +3385,12 @@ public partial class PlanView : FrameworkElement
         if (grip == GripKind.Handle)
         {
             EndHandle();
+            return;
+        }
+
+        if (grip == GripKind.Crop)
+        {
+            EndCrop();
             return;
         }
 
@@ -6707,6 +6748,13 @@ public partial class PlanView : FrameworkElement
         if (Document is null) yield break;
         RefreshViewFilter();
 
+        // Outside a plan's crop nothing is drawn, so nothing is picked - but the scope boxes drawn over it.
+        if (CropRegion is { } crop && OutsideBox(crop, model))
+        {
+            foreach (var box in ScopeBoxesAt(model)) yield return box;
+            yield break;
+        }
+
         // Annotation first: it is drawn on top of everything, so it must be picked from on
         // top of everything too. Its targets are sized in screen pixels, because that is how
         // big they look to the person clicking.
@@ -6846,6 +6894,7 @@ public partial class PlanView : FrameworkElement
 
         // A callout is picked by its box's edge; a mass where this storey cuts it, before the slabs it may be built of.
         foreach (var callout in CalloutsAt(model)) yield return callout;
+        foreach (var box in ScopeBoxesAt(model)) yield return box;
         foreach (var mass in MassesAt(model)) yield return mass;
         foreach (var walk in WalkthroughsAt(model)) yield return walk;
         foreach (var marker in InteriorMarkersAt(model)) yield return marker;
@@ -6951,17 +7000,18 @@ public partial class PlanView : FrameworkElement
         // inside a viewport on a sheet are the same drawing produced by the same code - kept
         // between repaints, where nothing it shows has changed.
         // A callout is its part of the plan only: the rest is cropped away.
-        if (ActiveCallout is { } callout) dc.PushClip(new RectangleGeometry(CropRect(callout)));
+        // A plan cropped likewise, to its crop box.
+        var cropped = CropRegion is { } crop;
+        if (cropped) dc.PushClip(new RectangleGeometry(ScreenRect(CropRegion!.Value)));
         DrawDaylight(dc);
         DrawSight(dc);
         DrawModel(dc);
         DrawAnalytical(dc);
         DrawClearances(dc);
-        if (ActiveCallout is not null)
-        {
-            dc.Pop();
-            DrawCrop(dc);
-        }
+        if (cropped) dc.Pop();
+        DrawCrop(dc);
+        DrawPlanCrop(dc);
+        DrawScopeBoxes(dc);
 
         // Editing affordances go on top, and only here. Grips, snap rings and half-finished
         // walls belong to the editor rather than to the drawing, so none of them may ever
@@ -6975,6 +7025,7 @@ public partial class PlanView : FrameworkElement
         DrawShaftPreview(dc);
         DrawCameras(dc);
         DrawCalloutPreview(dc);
+        DrawScopeBoxPreview(dc);
         DrawFaceOpeningPreview(dc);
         DrawSlabEdgePick(dc);
         DrawMasses(dc);

@@ -275,6 +275,7 @@ public partial class PlanView
         Floor => "floor",
         Column => "column",
         Chimney => "chimney",
+        ScopeBox => "scope box",
         Component component when Document?.FindType<ComponentType>(component.TypeId) is { } type => type.Name,
         _ => System.Text.RegularExpressions.Regex.Replace(element.Category.ToString(), "(?<=[a-z])(?=[A-Z])", " ").ToLowerInvariant().TrimEnd('s')
     };

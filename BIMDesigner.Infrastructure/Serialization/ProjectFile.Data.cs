@@ -1,5 +1,6 @@
 using BIMDesigner.Core.Documents;
 using BIMDesigner.Core.Elements;
+using BIMDesigner.Core.Geometry;
 using BIMDesigner.Core.Materials;
 using BIMDesigner.Core.Parameters;
 using BIMDesigner.Core.Schedules;
@@ -25,6 +26,13 @@ public static partial class ProjectFile
 
     private static void WriteRound6(BimDocument document, ProjectFileDto dto)
     {
+        var boxes = document.All<ScopeBox>().Select(box => new ScopeBoxDto
+        {
+            Id = box.Id, LevelId = box.LevelId, Name = box.Name, MinX = box.Region.MinX, MinY = box.Region.MinY, MaxX = box.Region.MaxX, MaxY = box.Region.MaxY,
+            Height = box.Height, Comments = NullIfEmpty(box.Comments)
+        }).ToList();
+        if (boxes.Count > 0) dto.ScopeBoxes = boxes;
+
         foreach (var element in document.Elements.Where(element => element.PhaseCreated != DesignPhase.New || element.PhaseDemolished is not null))
             dto.ElementPhases.Add(new ElementPhaseDto { ElementId = element.Id, Created = element.PhaseCreated.ToString(), Demolished = element.PhaseDemolished?.ToString() });
         var worksets = document.Elements.Where(element => element.Workset != new BIMDesigner.Core.Architecture.Wall().Workset)
@@ -84,6 +92,9 @@ public static partial class ProjectFile
         foreach (var (view, filter) in settings.PhaseFiltered) Entry(view).PhaseFilter = filter.ToString();
         foreach (var (view, uses) in settings.WithFilters) Entry(view).Filters = uses.Select(FilterUseDto).ToList();
         foreach (var (view, height) in settings.CutHeights) Entry(view).CutHeight = height;
+        foreach (var (view, crop) in settings.Crops)
+            Entry(view).Crop = new CropDto { MinX = crop.Region.MinX, MinY = crop.Region.MinY, MaxX = crop.Region.MaxX, MaxY = crop.Region.MaxY, Active = crop.Active, Shown = crop.Shown };
+        foreach (var (view, box) in settings.ScopeBoxed) Entry(view).ScopeBox = box;
         foreach (var (view, set, option) in settings.OptionsShown)
         {
             var entry = Entry(view);
@@ -127,6 +138,19 @@ public static partial class ProjectFile
 
     private static void ReadRound6(ProjectFileDto dto, BimDocument document)
     {
+        // Scope boxes first: elements, whose phases, worksets and parameters follow.
+        foreach (var saved in dto.ScopeBoxes ?? new List<ScopeBoxDto>())
+        {
+            var region = new BoundingBox2D(saved.MinX, saved.MinY, saved.MaxX, saved.MaxY);
+            if (!new[] { saved.MinX, saved.MinY, saved.MaxX, saved.MaxY }.All(double.IsFinite) || region.Width < 1 || region.Height < 1) continue;
+            if (document.FindLevel(saved.LevelId) is null || document.FindElement(saved.Id) is not null) continue;
+            document.Add(new ScopeBox
+            {
+                Id = saved.Id, LevelId = saved.LevelId, Name = string.IsNullOrWhiteSpace(saved.Name) ? "Scope Box" : saved.Name, Region = region,
+                Height = double.IsFinite(saved.Height) ? Math.Max(saved.Height, ScopeBoxes.LeastHeight) : ScopeBoxes.LeastHeight, Comments = saved.Comments ?? string.Empty
+            });
+        }
+
         foreach (var saved in dto.ElementPhases ?? new List<ElementPhaseDto>())
             if (document.FindElement(saved.ElementId) is { } element)
             {
@@ -188,6 +212,9 @@ public static partial class ProjectFile
             if (saved.Filters is { Count: > 0 } filters) document.ViewSettings.SetFilters(view, filters.Select(FilterUse));
             foreach (var choice in saved.Options ?? new List<OptionChoiceDto>()) document.ViewSettings.SetOptionShown(view, choice.Set, choice.Option);
             if (saved.CutHeight is { } cut && double.IsFinite(cut) && cut >= ViewRanges.Lowest) document.ViewSettings.SetCutHeight(view, cut);
+            if (saved.Crop is { } crop && new BoundingBox2D(crop.MinX, crop.MinY, crop.MaxX, crop.MaxY) is var region && ViewCrops.Refusal(view, region) is null)
+                document.ViewSettings.SetCrop(view, new ViewCrop(region, crop.Active, crop.Shown));
+            if (saved.ScopeBox is { } box && document.FindElement(box) is ScopeBox) document.ViewSettings.SetScopeBox(view, box);
         }
 
         foreach (var saved in dto.ProjectParameters ?? new List<ProjectParameterDto>())

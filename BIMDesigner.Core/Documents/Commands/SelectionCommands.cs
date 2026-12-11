@@ -135,6 +135,19 @@ public sealed class DeleteElementsCommand : IUndoableCommand
             _reattach.Add(() => (level.Elevation, level.StandsOn) = (at, floor));
         }
 
+        // A plan set to a scope box that is going keeps its crop where the box is, and is set to none.
+        foreach (var (view, boxId) in _document.ViewSettings.ScopeBoxed.Where(entry => gone.Contains(entry.Box)))
+        {
+            var crop = _document.ViewSettings.CropOf(view);
+            if (crop is not null && _document.FindElement(boxId) is Views.ScopeBox box) _document.ViewSettings.SetCrop(view, crop with { Region = box.Region });
+            _document.ViewSettings.SetScopeBox(view, null);
+            _reattach.Add(() =>
+            {
+                _document.ViewSettings.SetScopeBox(view, boxId);
+                _document.ViewSettings.SetCrop(view, crop);
+            });
+        }
+
         foreach (var element in _document.Elements.Where(element => !gone.Contains(element.Id)))
         {
             switch (element)

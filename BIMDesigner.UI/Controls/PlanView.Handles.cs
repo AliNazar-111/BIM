@@ -28,7 +28,7 @@ public partial class PlanView
 
     /// <summary>The handles shown in plan: on the selected element with the Select tool, on this level, those dragged across.</summary>
     private IEnumerable<ElementHandle> PlanHandles() =>
-        ActiveTool == PlanTool.Select && OnlyHandled is { } element && element.LevelId == ActiveLevelId
+        ActiveTool == PlanTool.Select && OnlyHandled is { } element && IsOnActiveLevel(element)
             ? ElementHandles.Of(Document!, element).Where(handle => !handle.Vertical)
             : Enumerable.Empty<ElementHandle>();
 

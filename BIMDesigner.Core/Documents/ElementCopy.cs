@@ -364,6 +364,7 @@ public static class ElementCopy
         View3D view => CarryCommon(CloneView(view), view),
         Walkthrough walk => CarryCommon(CloneWalkthrough(walk), walk),
         Callout callout => CarryCommon(new Callout { Name = callout.Name, Parent = callout.Parent, Region = callout.Region, Planning = callout.Planning }, callout),
+        ScopeBox box => CarryCommon(new ScopeBox { Name = box.Name, Region = box.Region, Height = box.Height }, box),
         ViewTemplate template => CarryCommon(CloneTemplate(template), template),
         InteriorElevationMarker marker => CarryCommon(new InteriorElevationMarker
         {

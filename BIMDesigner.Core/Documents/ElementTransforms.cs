@@ -69,6 +69,7 @@ public static class ElementTransforms
         Walkthrough => true,
         InteriorElevationMarker => true,
         Callout { Parent.Kind: ViewKind.FloorPlan } => true,
+        ScopeBox => true,
         PadFooting { ColumnId: null } => true,
         Pile { BeamId: null } => true,
         RaftFoundation => true,
@@ -258,6 +259,10 @@ public static class ElementTransforms
 
             case Callout callout:
                 callout.Region = new BoundingBox2D(callout.Region.MinX + delta.X, callout.Region.MinY + delta.Y, callout.Region.MaxX + delta.X, callout.Region.MaxY + delta.Y);
+                break;
+
+            case ScopeBox box:
+                box.Region = new BoundingBox2D(box.Region.MinX + delta.X, box.Region.MinY + delta.Y, box.Region.MaxX + delta.X, box.Region.MaxY + delta.Y);
                 break;
 
             case PropertyLine line:
@@ -552,6 +557,14 @@ public static class ElementTransforms
                 var c = Reflect(new Point2D(callout.Region.MinX, callout.Region.MaxY));
                 var d = Reflect(new Point2D(callout.Region.MaxX, callout.Region.MinY));
                 callout.Region = BoundingBox2D.Empty.Include(a).Include(b).Include(c).Include(d);
+                break;
+            }
+
+            case ScopeBox box:
+            {
+                var r = box.Region;
+                box.Region = BoundingBox2D.Empty.Include(Reflect(new Point2D(r.MinX, r.MinY))).Include(Reflect(new Point2D(r.MaxX, r.MaxY)))
+                    .Include(Reflect(new Point2D(r.MinX, r.MaxY))).Include(Reflect(new Point2D(r.MaxX, r.MinY)));
                 break;
             }
 
@@ -910,6 +923,15 @@ public static class ElementTransforms
                              new Point2D(callout.Region.MaxX, callout.Region.MaxY), new Point2D(callout.Region.MinX, callout.Region.MaxY) })
                     box = box.Include(map(corner));
                 callout.Region = box;
+                break;
+            }
+
+            // A scope box likewise: square to the plan, round where its corners go.
+            case ScopeBox scope:
+            {
+                var r = scope.Region;
+                scope.Region = BoundingBox2D.Empty.Include(map(new Point2D(r.MinX, r.MinY))).Include(map(new Point2D(r.MaxX, r.MinY)))
+                    .Include(map(new Point2D(r.MaxX, r.MaxY))).Include(map(new Point2D(r.MinX, r.MaxY)));
                 break;
             }
 

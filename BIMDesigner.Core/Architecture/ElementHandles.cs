@@ -35,7 +35,7 @@ public static class ElementHandles
 {
     /// <summary>Whether an element has handles of this kind.</summary>
     public static bool Has(Element element) =>
-        element is Railing or Beam or Toposurface or GroundRegion or BeamSystem or Ramp or SitePad or PropertyLine or RoomSeparator or CavityBarrier or Annotation.DetailLine or Annotation.RepeatingDetail or AreaBoundary or Annotation.FilledRegion or Mass or Callout { Parent.Kind: ViewKind.FloorPlan };
+        element is Railing or Beam or Toposurface or GroundRegion or BeamSystem or Ramp or SitePad or PropertyLine or RoomSeparator or CavityBarrier or Annotation.DetailLine or Annotation.RepeatingDetail or AreaBoundary or Annotation.FilledRegion or Mass or Callout { Parent.Kind: ViewKind.FloorPlan } or ScopeBox;
 
     /// <summary>The most spot levels shown with handles: past that the ground is reshaped by reading its points in again.</summary>
     public const int MostPoints = 2000;
@@ -145,6 +145,15 @@ public static class ElementHandles
             {
                 var floor = document.FindLevel(callout.LevelId)?.Elevation ?? 0;
                 var corners = Corners(callout.Region);
+                for (var i = 0; i < 4; i++) handles.Add(new ElementHandle($"corner:{i}", corners[i], floor, false, HandleShape.Corner));
+                break;
+            }
+
+            // A scope box's corners, to make it larger or smaller - and every plan cropped to it with it.
+            case ScopeBox box:
+            {
+                var floor = ScopeBoxes.Base(document, box);
+                var corners = Corners(box.Region);
                 for (var i = 0; i < 4; i++) handles.Add(new ElementHandle($"corner:{i}", corners[i], floor, false, HandleShape.Corner));
                 break;
             }
@@ -367,6 +376,23 @@ public static class ElementHandles
                 callout.Region = new BoundingBox2D(Math.Min(corner.X, fixedCorner.X), Math.Min(corner.Y, fixedCorner.Y), Math.Max(corner.X, fixedCorner.X), Math.Max(corner.Y, fixedCorner.Y));
                 var follow = Enumerable.Range(0, 4).OrderBy(i => Corners(callout.Region)[i].DistanceTo(corner)).First();
                 return ($"Cropped to {Units.Metres(callout.Region.Width, "0.00")} by {Units.Metres(callout.Region.Height, "0.00")}.", $"corner:{follow}");
+            }
+
+            case ScopeBox box when kind == "corner" && index is >= 0 and < 4:
+            {
+                // As a callout's: the corner across stays, and it is never smaller than a crop can be.
+                var fixedCorner = Corners(box.Region)[(index + 2) % 4];
+                var away = new Vector2D(Math.Sign(to.X - fixedCorner.X), Math.Sign(to.Y - fixedCorner.Y));
+                if (away.X == 0) away = away with { X = 1 };
+                if (away.Y == 0) away = away with { Y = 1 };
+                var corner = new Point2D(
+                    Math.Abs(to.X - fixedCorner.X) < ScopeBoxes.Smallest ? fixedCorner.X + away.X * ScopeBoxes.Smallest : to.X,
+                    Math.Abs(to.Y - fixedCorner.Y) < ScopeBoxes.Smallest ? fixedCorner.Y + away.Y * ScopeBoxes.Smallest : to.Y);
+                box.Region = new BoundingBox2D(Math.Min(corner.X, fixedCorner.X), Math.Min(corner.Y, fixedCorner.Y), Math.Max(corner.X, fixedCorner.X), Math.Max(corner.Y, fixedCorner.Y));
+                var follow = Enumerable.Range(0, 4).OrderBy(i => Corners(box.Region)[i].DistanceTo(corner)).First();
+                var views = ScopeBoxes.ViewsSetTo(document, box).Count();
+                return ($"{box.Name}: {Units.Metres(box.Region.Width, "0.00")} by {Units.Metres(box.Region.Height, "0.00")}" +
+                        (views == 0 ? "." : views == 1 ? ", and the plan cropped to it." : $", and the {views} plans cropped to it."), $"corner:{follow}");
             }
 
             case GroundRegion region:
@@ -598,6 +624,7 @@ public static class ElementHandles
         Annotation.RepeatingDetail => "Move Repeating Detail End",
         Annotation.FilledRegion => "Reshape Filled Region",
         Toposurface => key.StartsWith("raise", StringComparison.Ordinal) ? "Raise Ground Point" : "Move Ground Point",
+        ScopeBox => "Resize Scope Box",
         GroundRegion => "Reshape Region",
         SitePad => "Reshape Pad",
         PropertyLine => "Reshape Property Line",
@@ -632,6 +659,7 @@ public static class ElementHandles
         BeamSystem system => system.Boundary.ToList(),
         Mass mass => new MassState(mass.Boundary.ToList(), mass.Round, mass.Centre, mass.Radius, mass.Height),
         Callout callout => callout.Region,
+        ScopeBox box => box.Region,
         Ramp ramp => new RampState(ramp.Start, ramp.Angle, ramp.Width, ramp.PathLengths.ToArray(), ramp.PathTurns.ToArray(), ramp.BaseOffset, ramp.TopOffset, ramp.UnconnectedHeight),
         _ => new object()
     };
@@ -682,6 +710,9 @@ public static class ElementHandles
                 break;
             case (Callout callout, BoundingBox2D region):
                 callout.Region = region;
+                break;
+            case (ScopeBox box, BoundingBox2D region):
+                box.Region = region;
                 break;
             case (Mass mass, MassState state):
                 if (state.Round) mass.SetCircle(state.Centre, state.Radius);

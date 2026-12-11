@@ -1151,12 +1151,18 @@
                                 <RadioButton x:Name="CameraTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.Camera}"
                                              Content="Camera" Checked="OnToolChanged"
                                              ToolTip="Click where the eye stands, then where it looks: a 3D view in perspective, from eye height above the floor"/>
-                                <RadioButton x:Name="CalloutTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.Callout}"
-                                             Content="Callout" Checked="OnToolChanged"
-                                             ToolTip="Click two corners of part of the plan: a view of its own, cropped to the box, at 1:50 and fine detail. On a section, use Callout on the section bar"/>
-                                <RadioButton x:Name="InteriorElevationTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.InteriorElevation}"
-                                             Content="Elevation" Checked="OnToolChanged"
-                                             ToolTip="Interior elevation: click in a room for a marker looking at each of its walls, each view cropped to the room, its floor and ceiling"/>
+                                <!-- The views of part of the plan, three to a column. -->
+                                <StackPanel>
+                                    <RadioButton x:Name="CalloutTool" Style="{StaticResource RibbonSmallTool}" Tag="{StaticResource Icon.Callout}"
+                                                 Content="Callout" Checked="OnToolChanged"
+                                                 ToolTip="Click two corners of part of the plan: a view of its own, cropped to the box, at 1:50 and fine detail. On a section, use Callout on the section bar"/>
+                                    <RadioButton x:Name="ScopeBoxTool" Style="{StaticResource RibbonSmallTool}" Tag="{StaticResource Icon.ScopeBox}"
+                                                 Content="Scope Box" Checked="OnToolChanged"
+                                                 ToolTip="Click two corners of a box over part of the building, through the storeys over this one. Plans set to it in their Properties are cropped to it"/>
+                                    <RadioButton x:Name="InteriorElevationTool" Style="{StaticResource RibbonSmallTool}" Tag="{StaticResource Icon.InteriorElevation}"
+                                                 Content="Elevation" Checked="OnToolChanged"
+                                                 ToolTip="Interior elevation: click in a room for a marker looking at each of its walls, each view cropped to the room, its floor and ceiling"/>
+                                </StackPanel>
                                 <RadioButton x:Name="WalkthroughTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.Walkthrough}"
                                              Content="Walkthrough" Checked="OnToolChanged"
                                              ToolTip="Click along a path and double-click where it ends: a camera follows it at eye height, played in the 3D view"/>

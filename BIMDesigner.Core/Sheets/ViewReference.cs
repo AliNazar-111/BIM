@@ -161,7 +161,12 @@ public static class ViewExtent
     /// <summary>The least a view is drawn as, each way, mm: a metre of a building; a tenth of that of a drafting view's detail.</summary>
     public static double Least(ViewReference view) => view.Kind == ViewKind.Drafting ? 100 : 1000;
 
-    public static BoundingBox2D Of(BimDocument document, ViewReference reference) => reference.Kind switch
+    /// <summary>A view's extent: a plan cropped is as big as its crop box, and no bigger.</summary>
+    public static BoundingBox2D Of(BimDocument document, ViewReference reference) =>
+        ViewCrops.RegionOf(document, reference) is { } cropped ? cropped : Whole(document, reference);
+
+    /// <summary>A view's extent were it not cropped: round all it shows.</summary>
+    public static BoundingBox2D Whole(BimDocument document, ViewReference reference) => reference.Kind switch
     {
         ViewKind.FloorPlan => OfFloorPlan(document, reference.TargetId),
         ViewKind.Section => OfSection(document, reference.TargetId),

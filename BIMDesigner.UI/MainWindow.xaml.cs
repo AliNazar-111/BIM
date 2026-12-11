@@ -757,7 +757,7 @@ public partial class MainWindow : Window
             or PlanTool.JoinRoof or PlanTool.DormerOpening or PlanTool.RoofShape or PlanTool.Dormer or PlanTool.Shaft or PlanTool.FaceOpening or PlanTool.Downpipe or PlanTool.RoofDrain or PlanTool.Chimney
             or PlanTool.Stair or PlanTool.Ramp or PlanTool.Railing or PlanTool.Beam or PlanTool.RoomSeparator or PlanTool.CavityBarrier or PlanTool.DetailLine or PlanTool.FilledRegion or PlanTool.RepeatingDetail or PlanTool.AreaBoundary or PlanTool.Area or PlanTool.Pipe or PlanTool.Valve or PlanTool.Duct or PlanTool.CableTray or PlanTool.Terrain or PlanTool.Region or PlanTool.Joists
             or PlanTool.Pad or PlanTool.PropertyLine or PlanTool.SpotElevation or PlanTool.Mass or PlanTool.Camera or PlanTool.Walkthrough
-            or PlanTool.InteriorElevation or PlanTool.Callout or PlanTool.AngularDimension or PlanTool.RadialDimension
+            or PlanTool.InteriorElevation or PlanTool.Callout or PlanTool.ScopeBox or PlanTool.AngularDimension or PlanTool.RadialDimension
             or PlanTool.RevisionCloud or PlanTool.Keynote;
 
         WallOpeningOptions.Visibility = tool == PlanTool.WallOpening ? Visibility.Visible : Visibility.Collapsed;
@@ -2568,7 +2568,7 @@ public partial class MainWindow : Window
         SectionTool, DimensionTool, TagTool, TextTool, SplitTool, SplitGapTool, TrimTool, AlignTool, OffsetTool, MirrorTool, ArrayTool,
         RotateTool, ScaleTool, PaintTool, SplitFaceTool,
         SweepTool, RevealTool, WallJoinsTool, JoinGeometryTool, JoinRoofTool, WallOpeningTool, SlabEdgeTool,
-        MassTool, WallByFaceTool, CurtainByFaceTool, FloorByFaceTool, RoofByFaceTool, CameraTool, WalkthroughTool, InteriorElevationTool, CalloutTool,
+        MassTool, WallByFaceTool, CurtainByFaceTool, FloorByFaceTool, RoofByFaceTool, CameraTool, WalkthroughTool, InteriorElevationTool, CalloutTool, ScopeBoxTool,
         AngularDimensionTool, RadialDimensionTool, DiameterDimensionTool, ArcLengthDimensionTool, KeynoteTool, RevisionCloudTool
     ];
 
@@ -2665,6 +2665,7 @@ public partial class MainWindow : Window
             : WalkthroughTool.IsChecked == true ? PlanTool.Walkthrough
             : InteriorElevationTool.IsChecked == true ? PlanTool.InteriorElevation
             : CalloutTool.IsChecked == true ? PlanTool.Callout
+            : ScopeBoxTool.IsChecked == true ? PlanTool.ScopeBox
             : FaceOpeningTool.IsChecked == true ? PlanTool.FaceOpening
             : DownpipeTool.IsChecked == true ? PlanTool.Downpipe
             : RoofDrainTool.IsChecked == true ? PlanTool.RoofDrain
@@ -4860,7 +4861,7 @@ public partial class MainWindow : Window
         };
 
         var others = us ? EnglishOnlyParameters : UsOnlyParameters;
-        return shown.Where(parameter => !others.Contains(parameter.Definition)).ToArray();
+        return shown.Concat(CropChoices(view)).Where(parameter => !others.Contains(parameter.Definition)).ToArray();
     }
 
     /// <summary>The 3D view's own properties: its name, style, perspective, section box and camera, and whether edges are drawn.</summary>
@@ -4955,9 +4956,9 @@ public partial class MainWindow : Window
         _ => category == BuiltInCategory.CurtainPanels ? "Curtain Panel" : Singular(CategoryTitle(category))
     };
 
-    /// <summary>One of a category: "Masses" a mass, "Stairs" a stair, "Model Groups" a model group - not "Masse".</summary>
+    /// <summary>One of a category: "Masses" a mass, "Scope Boxes" a scope box, "Stairs" a stair, "Model Groups" a model group - not "Masse".</summary>
     private static string Singular(string plural) =>
-        plural.EndsWith("sses", StringComparison.Ordinal) ? plural[..^2]
+        plural.EndsWith("sses", StringComparison.Ordinal) || plural.EndsWith("xes", StringComparison.Ordinal) ? plural[..^2]
         : plural.EndsWith("ies", StringComparison.Ordinal) ? plural[..^3] + "y"
         : plural.EndsWith('s') && !plural.EndsWith("ss", StringComparison.Ordinal) ? plural[..^1]
         : plural;

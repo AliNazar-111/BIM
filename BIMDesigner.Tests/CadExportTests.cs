@@ -113,6 +113,23 @@ public class CadExportTests
     }
 
     [Fact]
+    public void APlanCroppedIsExportedOnlyAsFarAsItsCropBox()
+    {
+        OnUiThread(() =>
+        {
+            var (document, level) = House();
+            var plan = ViewReference.FloorPlan(level.Id);
+            new SetViewCropCommand(document, plan, new ViewCrop(new BoundingBox2D(-1000, -1000, 5000, 9000))).Redo();
+
+            // The house is 10 m wide; cropped at 5 m, nothing reaches past it - but the walls still run up to it.
+            var points = Vertices(RoundTrip(CadExport.Plan(document, level, plan), ".dwg")).ToList();
+            Assert.NotEmpty(points);
+            Assert.InRange(points.Max(p => p.X), 4900, 5000.5);
+            Assert.InRange(points.Min(p => p.X), -400, 0);
+        });
+    }
+
+    [Fact]
     public void ARoomsNameGoesOnTheLayerRoomsAreNamedOn()
     {
         OnUiThread(() =>

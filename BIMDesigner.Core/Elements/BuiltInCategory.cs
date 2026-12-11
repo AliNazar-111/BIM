@@ -175,7 +175,10 @@ public enum BuiltInCategory
     PipeFittings,
 
     /// <summary>Duct fittings likewise (round 187).</summary>
-    DuctFittings
+    DuctFittings,
+
+    /// <summary>Scope boxes: boxes over part of the building that plans are cropped to (round 228).</summary>
+    ScopeBoxes
 }
 
 /// <summary>Design phase of an element (specification section 7, "Phasing").</summary>

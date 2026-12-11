@@ -46,6 +46,37 @@ public sealed class ViewSettings
     /// <summary>Every plan cut at a height of its own, for saving.</summary>
     public IEnumerable<(ViewReference View, double Height)> CutHeights => _cutHeights.Select(entry => (entry.Key, entry.Value));
 
+    private readonly Dictionary<ViewReference, ViewCrop> _crops = new();
+    private readonly Dictionary<ViewReference, Guid> _scopeBoxes = new();
+
+    /// <summary>A plan's crop, on or off; null where it has never had one. See <see cref="ViewCrops"/>.</summary>
+    public ViewCrop? CropOf(ViewReference view) => _crops.TryGetValue(view, out var crop) ? crop : null;
+
+    /// <summary>Sets a plan's crop, or with null takes it off.</summary>
+    public void SetCrop(ViewReference view, ViewCrop? crop)
+    {
+        Version++;
+        if (crop is not null) _crops[view] = crop;
+        else _crops.Remove(view);
+    }
+
+    /// <summary>Every plan with a crop, for saving.</summary>
+    public IEnumerable<(ViewReference View, ViewCrop Crop)> Crops => _crops.Select(entry => (entry.Key, entry.Value));
+
+    /// <summary>The scope box a plan is set to, if one.</summary>
+    public Guid? ScopeBoxOf(ViewReference view) => _scopeBoxes.TryGetValue(view, out var box) ? box : null;
+
+    /// <summary>Sets a plan to a scope box, or with null to none.</summary>
+    public void SetScopeBox(ViewReference view, Guid? box)
+    {
+        Version++;
+        if (box is { } set) _scopeBoxes[view] = set;
+        else _scopeBoxes.Remove(view);
+    }
+
+    /// <summary>Every plan set to a scope box, for saving.</summary>
+    public IEnumerable<(ViewReference View, Guid Box)> ScopeBoxed => _scopeBoxes.Select(entry => (entry.Key, entry.Value)).ToList();
+
     /// <summary>What a view's rooms are coloured by: nothing, unless set.</summary>
     public RoomColourBy ColourByOf(ViewReference view) => _colourBy.TryGetValue(view, out var by) ? by : RoomColourBy.None;
 
@@ -193,6 +224,10 @@ public sealed class ViewSettings
     {
         /// <summary>Where the view cuts, where set: a plan's.</summary>
         public double? CutHeight { get; init; }
+
+        /// <summary>Its crop and the scope box it is set to, where it has them: a plan's.</summary>
+        public ViewCrop? Crop { get; init; }
+        public Guid? ScopeBox { get; init; }
     }
 
     public ViewState Capture(ViewReference view) => new(
@@ -207,7 +242,9 @@ public sealed class ViewSettings
         FiltersOf(view).ToArray(),
         _options.TryGetValue(view, out var shown) ? shown.Select(entry => (entry.Key, entry.Value)).ToArray() : Array.Empty<(Guid, Guid)>())
     {
-        CutHeight = CutHeightSet(view)
+        CutHeight = CutHeightSet(view),
+        Crop = CropOf(view),
+        ScopeBox = ScopeBoxOf(view)
     };
 
     public void Restore(ViewState state)
@@ -223,6 +260,8 @@ public sealed class ViewSettings
         _options.Remove(state.View);
         foreach (var (set, option) in state.Options) SetOptionShown(state.View, set, option);
         SetCutHeight(state.View, state.CutHeight);
+        SetCrop(state.View, state.Crop);
+        SetScopeBox(state.View, state.ScopeBox);
     }
 
     /// <summary>How much detail a view is drawn in, where it has been set: a plan, a callout. Null where it never was.</summary>
