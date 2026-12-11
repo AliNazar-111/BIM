@@ -120,6 +120,7 @@ public readonly record struct ViewReference(ViewKind Kind, Guid TargetId, string
         {
             ViewKind.FloorPlan => document.FindLevel(targetId) is not { } level ? "Plan - missing level"
                 : Views.AreaPlans.Of(this) is { } scheme ? $"{level.Name} - {Views.AreaPlans.Title(document, scheme)}"
+                : Views.CeilingPlans.Is(this) ? Views.CeilingPlans.Title(level)
                 : $"{level.Name} {Mep.ServicesPlans.Title(Mep.ServicesPlans.Of(this))}",
 
             ViewKind.Section => document.All<SectionMarker>()

@@ -770,6 +770,7 @@ public partial class PlanView : FrameworkElement
     public ViewReference CurrentView => ActiveCallout is { } callout ? Callouts.Reference(callout)
         : ActiveDrafting is { } drafting ? Detailing.Reference(drafting)
         : ActiveAreaScheme is { } scheme ? AreaPlans.View(ActiveLevelId, scheme)
+        : ActiveCeilingPlan ? CeilingPlans.View(ActiveLevelId)
         : BIMDesigner.Core.Mep.ServicesPlans.Plan(ActiveLevelId, ActiveDiscipline);
 
     /// <summary>
@@ -6636,7 +6637,7 @@ public partial class PlanView : FrameworkElement
             case Part part:
             {
                 var host = Document.Find<Wall>(part.HostId);
-                ring = host is null ? null : Parts.PlanAt(Document, part, host.GetBaseElevation(Document) + StackedWallType.PlanCutHeight).FirstOrDefault();
+                ring = host is null ? null : Parts.PlanAt(Document, part, host.GetBaseElevation(Document) + CutHeight).FirstOrDefault();
                 break;
             }
 
@@ -6751,14 +6752,14 @@ public partial class PlanView : FrameworkElement
         foreach (var framing in Document.All<WallFraming>())
         {
             if (Document.Find<Wall>(framing.HostId) is not { } framed || !IsOnActiveLevel(framed)) continue;
-            if (WallFramings.PlanAt(Document, framing, StackedWallType.PlanCutHeight).Any(stud => Polygon2D.Contains(stud, model))) yield return framing;
+            if (WallFramings.PlanAt(Document, framing, CutHeight).Any(stud => Polygon2D.Contains(stud, model))) yield return framing;
         }
 
         // A part of a wall, where the plan cuts it, before the wall it is a part of.
         foreach (var part in Document.All<Part>())
         {
             if (Document.Find<Wall>(part.HostId) is not { } host || !IsOnActiveLevel(host)) continue;
-            var cut = host.GetBaseElevation(Document) + StackedWallType.PlanCutHeight;
+            var cut = host.GetBaseElevation(Document) + CutHeight;
             if (Parts.PlanAt(Document, part, cut).Any(outline => Polygon2D.Contains(outline, model))) yield return part;
         }
 

@@ -30,6 +30,21 @@ public sealed class ViewSettings
     private readonly Dictionary<ViewReference, List<FilterOverride>> _filters = new();
     private readonly Dictionary<ViewReference, Dictionary<Guid, Guid>> _options = new();
     private readonly Dictionary<ViewReference, RoomColourBy> _colourBy = new();
+    private readonly Dictionary<ViewReference, double> _cutHeights = new();
+
+    /// <summary>How high over its floor a plan has been set to cut; null where it cuts at its kind's default. See <see cref="ViewRanges"/>.</summary>
+    public double? CutHeightSet(ViewReference plan) => _cutHeights.TryGetValue(plan, out var height) ? height : null;
+
+    /// <summary>Sets where a plan cuts over its floor, or with null gives it back its default.</summary>
+    public void SetCutHeight(ViewReference plan, double? height)
+    {
+        Version++;
+        if (height is { } set && double.IsFinite(set)) _cutHeights[plan] = set;
+        else _cutHeights.Remove(plan);
+    }
+
+    /// <summary>Every plan cut at a height of its own, for saving.</summary>
+    public IEnumerable<(ViewReference View, double Height)> CutHeights => _cutHeights.Select(entry => (entry.Key, entry.Value));
 
     /// <summary>What a view's rooms are coloured by: nothing, unless set.</summary>
     public RoomColourBy ColourByOf(ViewReference view) => _colourBy.TryGetValue(view, out var by) ? by : RoomColourBy.None;
@@ -174,7 +189,11 @@ public sealed class ViewSettings
 
     /// <summary>Everything set on one view: what a change to it is put back to.</summary>
     public sealed record ViewState(ViewReference View, double? Scale, DetailLevel? Detail, WallJoinDisplay? Join, WallFunction[] Hidden, Guid? Template,
-        DesignPhase Phase, PhaseFilter PhaseFilter, FilterOverride[] Filters, (Guid Set, Guid Option)[] Options);
+        DesignPhase Phase, PhaseFilter PhaseFilter, FilterOverride[] Filters, (Guid Set, Guid Option)[] Options)
+    {
+        /// <summary>Where the view cuts, where set: a plan's.</summary>
+        public double? CutHeight { get; init; }
+    }
 
     public ViewState Capture(ViewReference view) => new(
         view,
@@ -186,7 +205,10 @@ public sealed class ViewSettings
         PhaseOf(view),
         PhaseFilterOf(view),
         FiltersOf(view).ToArray(),
-        _options.TryGetValue(view, out var shown) ? shown.Select(entry => (entry.Key, entry.Value)).ToArray() : Array.Empty<(Guid, Guid)>());
+        _options.TryGetValue(view, out var shown) ? shown.Select(entry => (entry.Key, entry.Value)).ToArray() : Array.Empty<(Guid, Guid)>())
+    {
+        CutHeight = CutHeightSet(view)
+    };
 
     public void Restore(ViewState state)
     {
@@ -200,6 +222,7 @@ public sealed class ViewSettings
         SetFilters(state.View, state.Filters);
         _options.Remove(state.View);
         foreach (var (set, option) in state.Options) SetOptionShown(state.View, set, option);
+        SetCutHeight(state.View, state.CutHeight);
     }
 
     /// <summary>How much detail a view is drawn in, where it has been set: a plan, a callout. Null where it never was.</summary>
@@ -287,9 +310,21 @@ public sealed class ViewSettings
     {
         // A planning drawing draws only what such a plan shows, of what its view would.
         var shows = FilterOwn(document, view);
-        return PlanningDrawings.Of(document, view) is var drawing && drawing != PlanningDrawing.None
-            ? element => PlanningDrawings.Shows(drawing, element) && shows(element)
-            : shows;
+        if (PlanningDrawings.Of(document, view) is var drawing && drawing != PlanningDrawing.None)
+        {
+            var own = shows;
+            shows = element => PlanningDrawings.Shows(drawing, element) && own(element);
+        }
+
+        // A reflected ceiling plan - or a callout on one - only what is seen looking up from its cut.
+        if (CeilingPlans.Is(ViewRanges.PlanOf(document, view)))
+        {
+            var cut = ViewRanges.CutElevationOf(document, view);
+            var own = shows;
+            shows = element => CeilingPlans.Shows(document, element, cut) && own(element);
+        }
+
+        return shows;
     }
 
     private Func<Element, bool> FilterOwn(BimDocument document, ViewReference view)
@@ -417,6 +452,33 @@ public sealed class SetViewScaleCommand : IUndoableCommand
     public void Redo() => _document.ViewSettings.SetScale(_view, _new);
 
     public void Undo() => _document.ViewSettings.SetScale(_view, _old);
+}
+
+/// <summary>Sets where a plan cuts over its floor, or gives it back its default.</summary>
+public sealed class SetCutHeightCommand : IUndoableCommand
+{
+    private readonly BimDocument _document;
+    private readonly ViewReference _plan;
+    private readonly double? _old;
+    private readonly double? _new;
+
+    /// <summary>For a plan, or a callout - whose cut is its plan's. A height its plan cannot be cut at is refused: see <see cref="ViewRanges.Refusal"/>.</summary>
+    public SetCutHeightCommand(BimDocument document, ViewReference view, double? height)
+    {
+        if (height is { } set && ViewRanges.Refusal(document, view, set) is { } refusal) throw new ArgumentException(refusal, nameof(height));
+        _document = document;
+        _plan = ViewRanges.PlanOf(document, view);
+        _old = document.ViewSettings.CutHeightSet(_plan);
+
+        // Set to what the plan cuts at anyway, it is left to its default.
+        _new = height is { } value && Math.Abs(value - ViewRanges.DefaultOf(_plan)) < 1e-6 ? null : height;
+    }
+
+    public string Name => "Cut Plane";
+
+    public void Redo() => _document.ViewSettings.SetCutHeight(_plan, _new);
+
+    public void Undo() => _document.ViewSettings.SetCutHeight(_plan, _old);
 }
 
 /// <summary>Shows or hides walls of one function in one view.</summary>

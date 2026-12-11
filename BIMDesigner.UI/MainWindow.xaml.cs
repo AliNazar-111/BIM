@@ -4236,6 +4236,7 @@ public partial class MainWindow : Window
             ViewKind.Callout => ("Callout", "Icon.Callout"),
             ViewKind.Drafting => ("Drafting View", "Icon.Drafting"),
             _ when AreaPlans.Of(view) is not null => ("Area Plan", "Icon.Plan"),
+            _ when CeilingPlans.Is(view) => ("Ceiling Plan", "Icon.Plan"),
             _ => ("Floor Plan", "Icon.Plan")
         };
         var name = view.Kind == ViewKind.FloorPlan ? levelName : view.TitleIn(_document);
@@ -4512,6 +4513,7 @@ public partial class MainWindow : Window
             locks(ViewTemplateSetting.Scale) ? ParameterValue.ReadOnly(ViewScaleParameter, () => scale.DisplayValue) : scale,
             locks(ViewTemplateSetting.DetailLevel) ? ParameterValue.ReadOnly(DetailLevelParameter, () => detail.DisplayValue) : detail,
             locks(ViewTemplateSetting.JoinDisplay) ? ParameterValue.ReadOnly(JoinDisplayParameter, () => joins.DisplayValue) : joins,
+            CutPlaneChoice(view),
             ParameterValue.Bind(UnderlayParameter, () => Plan.ShowUnderlay, show =>
             {
                 UnderlayMenuItem.IsChecked = PlanUnderlayToggle.IsChecked = show;
@@ -5067,6 +5069,7 @@ public partial class MainWindow : Window
                 ? $"Drafting View: {drafting.Name}"
             : _document.FindLevel(Plan.ActiveLevelId) is { } shown
                 ? Plan.ActiveAreaScheme is { } scheme ? $"Area Plan ({AreaPlans.Title(_document, scheme)}): {shown.Name}"
+                : Plan.ActiveCeilingPlan ? $"Ceiling Plan: {shown.Name}"
                 : Plan.ActiveDiscipline == Core.Mep.Discipline.Architectural ? $"Floor Plan: {shown.Name}" : $"{Core.Mep.ServicesPlans.Title(Plan.ActiveDiscipline)}: {shown.Name}"
                 : "Floor Plan";
         RefreshPlanScale();
@@ -5089,7 +5092,7 @@ public partial class MainWindow : Window
                 .Select(group => $"{group.Count()} {(group.Count() == 1 ? Singular(CategoryTitle(group.Key)) : CategoryTitle(group.Key)).ToLowerInvariant()}")
                 .ToList();
 
-            var isActive = level.Id == Plan.ActiveLevelId && Plan.ActiveDiscipline == Core.Mep.Discipline.Architectural && Plan.ActiveAreaScheme is null;
+            var isActive = level.Id == Plan.ActiveLevelId && Plan.ActiveDiscipline == Core.Mep.Discipline.Architectural && Plan.ActiveAreaScheme is null && !Plan.ActiveCeilingPlan;
 
             var item = new TreeViewItem
             {
@@ -5213,6 +5216,7 @@ public partial class MainWindow : Window
             materials.Items.Add(new TreeViewItem { Header = material.Name });
 
         project.Items.Add(plans);
+        project.Items.Add(CeilingPlansItem());
         project.Items.Add(ServicesPlansItem());
         project.Items.Add(AreaPlansItem());
         project.Items.Add(elevations);
@@ -5450,6 +5454,7 @@ public partial class MainWindow : Window
         foreach (var drafting in _document.All<Core.Annotation.DraftingView>().OrderBy(view => view.Name, StringComparer.OrdinalIgnoreCase))
             options.Add(new SheetViewOption($"Drafting: {drafting.Name}", Core.Annotation.Detailing.Reference(drafting)));
 
+        options.AddRange(CeilingPlanOptions());
         options.AddRange(AreaPlanOptions());
 
         // The foundations' bar schedule, once any of them holds steel.

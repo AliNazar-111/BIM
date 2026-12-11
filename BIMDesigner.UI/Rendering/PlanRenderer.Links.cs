@@ -22,7 +22,7 @@ public sealed partial class PlanRenderer
     {
         if (Document is null || !Document.All<ModelLink>().Any(link => link.Shown && Filter(link))) return;
         if (Document.FindLevel(ActiveLevelId) is not { } level) return;
-        var height = level.Elevation + StackedWallType.PlanCutHeight;
+        var height = level.Elevation + ViewCut;
         foreach (var (link, lines) in ModelLinks.CutAt(Document, height))
         {
             if (!Filter(link) || lines.Count == 0) continue;

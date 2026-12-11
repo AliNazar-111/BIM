@@ -83,6 +83,7 @@ public static partial class ProjectFile
         foreach (var (view, phase) in settings.Phased) Entry(view).Phase = phase.ToString();
         foreach (var (view, filter) in settings.PhaseFiltered) Entry(view).PhaseFilter = filter.ToString();
         foreach (var (view, uses) in settings.WithFilters) Entry(view).Filters = uses.Select(FilterUseDto).ToList();
+        foreach (var (view, height) in settings.CutHeights) Entry(view).CutHeight = height;
         foreach (var (view, set, option) in settings.OptionsShown)
         {
             var entry = Entry(view);
@@ -186,6 +187,7 @@ public static partial class ProjectFile
             if (saved.PhaseFilter is { } filter && Enum.TryParse<PhaseFilter>(filter, out var phaseFilter)) document.ViewSettings.SetPhaseFilter(view, phaseFilter);
             if (saved.Filters is { Count: > 0 } filters) document.ViewSettings.SetFilters(view, filters.Select(FilterUse));
             foreach (var choice in saved.Options ?? new List<OptionChoiceDto>()) document.ViewSettings.SetOptionShown(view, choice.Set, choice.Option);
+            if (saved.CutHeight is { } cut && double.IsFinite(cut) && cut >= ViewRanges.Lowest) document.ViewSettings.SetCutHeight(view, cut);
         }
 
         foreach (var saved in dto.ProjectParameters ?? new List<ProjectParameterDto>())

@@ -27,7 +27,14 @@ public static class WallOpenings
     /// Overlapping openings are merged rather than rejected, so a bad model draws sensibly
     /// instead of producing a negative-length run that renders inside out.
     /// </summary>
-    public static IReadOnlyList<(double From, double To)> GetSolidRuns(BimDocument document, Wall wall)
+    public static IReadOnlyList<(double From, double To)> GetSolidRuns(BimDocument document, Wall wall) => GetSolidRuns(document, wall, null);
+
+    /// <summary>
+    /// The stretches of wall a plan cutting it this high over its base cuts solid: a door or window
+    /// the cut does not go through - a door under a ceiling plan's cut, a high window over a floor
+    /// plan's - leaves the wall whole there. Null for the wall as built, open at every one.
+    /// </summary>
+    public static IReadOnlyList<(double From, double To)> GetSolidRuns(BimDocument document, Wall wall, double? cut)
     {
         var length = wall.Length;
         var holes = new List<(double From, double To)>();
@@ -36,6 +43,7 @@ public static class WallOpenings
         {
             var type = document.FindType<OpeningType>(opening.TypeId);
             if (type is null) continue;
+            if (cut is { } at && opening.Placed(document, type, wall) is var (sill, height) && Views.ViewRanges.Classify(sill, height, at) != Views.OpeningCut.Cut) continue;
 
             var (from, to) = opening.GetSpan(type);
             from = Math.Max(0, from);
@@ -64,6 +72,11 @@ public static class WallOpenings
         if (cursor < length) runs.Add((cursor, length));
         return runs;
     }
+
+    /// <summary>Whether a plan cutting a wall this high over its base goes through every door and window in it, so cuts it as built.</summary>
+    public static bool CutsEveryOpening(BimDocument document, Wall wall, double cut) =>
+        Of(document, wall).All(opening => document.FindType<OpeningType>(opening.TypeId) is not { } type
+            || opening.Placed(document, type, wall) is var (sill, height) && Views.ViewRanges.Classify(sill, height, cut) == Views.OpeningCut.Cut);
 
     /// <summary>
     /// How much unbroken wall lies immediately beside an opening, before the next opening or

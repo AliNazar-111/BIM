@@ -25,9 +25,10 @@ public partial class PlanView
         get => _discipline;
         set
         {
-            // Any of the storey's own plans is not one of its area plans.
-            var area = _areaScheme is not null;
+            // Any of the storey's own plans is not one of its area plans, nor its ceiling plan.
+            var area = _areaScheme is not null || _ceilingPlan;
             _areaScheme = null;
+            _ceilingPlan = false;
             if (_discipline == value && !area) return;
             _discipline = value;
             if (value != Discipline.Architectural) _activeCallout = null;
@@ -44,14 +45,36 @@ public partial class PlanView
         get => _areaScheme;
         set
         {
-            if (_areaScheme == value && _discipline == Discipline.Architectural) return;
+            if (_areaScheme == value && _discipline == Discipline.Architectural && !_ceilingPlan) return;
             _discipline = Discipline.Architectural;
+            _ceilingPlan = false;
             _areaScheme = value;
             if (value is not null) _activeCallout = null;
             ViewChanged?.Invoke(this, EventArgs.Empty);
             InvalidateVisual();
         }
     }
+
+    private bool _ceilingPlan;
+
+    /// <summary>Whether this is the storey's reflected ceiling plan rather than one of its floor plans (round 227).</summary>
+    public bool ActiveCeilingPlan
+    {
+        get => _ceilingPlan;
+        set
+        {
+            if (_ceilingPlan == value && _discipline == Discipline.Architectural && _areaScheme is null) return;
+            _discipline = Discipline.Architectural;
+            _areaScheme = null;
+            _ceilingPlan = value;
+            if (value) _activeCallout = null;
+            ViewChanged?.Invoke(this, EventArgs.Empty);
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>How high over its floor this view cuts: what is picked by where it is cut is picked there.</summary>
+    private double CutHeight => Document is null ? ViewRanges.FloorPlanCut : ViewRanges.CutOf(Document, CurrentView);
 
     /// <summary>The system whose fittings the Edit System tool clicks on and off, and whose source Pick Source picks.</summary>
     public MepSystem? EditingSystem

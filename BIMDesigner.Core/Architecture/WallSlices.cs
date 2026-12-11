@@ -86,7 +86,20 @@ public static class WallSlices
             ? cache.Keep("solid slices", wall, type, WallJoins.TakingPartNow, () => SolidNow(document, wall, type))
             : SolidNow(document, wall, type);
 
-    private static IReadOnlyList<WallSlice> SolidNow(BimDocument document, Wall wall, WallType type)
+    /// <summary>
+    /// Every solid stretch of the wall a plan cutting it this high over its base goes through: the
+    /// wall as built where the cut goes through all its doors and windows, else whole over a door
+    /// the cut is above and under a window it is below.
+    /// </summary>
+    public static IReadOnlyList<WallSlice> SolidAt(BimDocument document, Wall wall, WallType type, double cut)
+    {
+        if (WallOpenings.CutsEveryOpening(document, wall, cut)) return Solid(document, wall, type);
+        return ModelCache.Of(document) is { } cache
+            ? cache.Keep($"solid slices at {cut:0.###}", wall, type, WallJoins.TakingPartNow, () => SolidNow(document, wall, type, cut))
+            : SolidNow(document, wall, type, cut);
+    }
+
+    private static IReadOnlyList<WallSlice> SolidNow(BimDocument document, Wall wall, WallType type, double? cut = null)
     {
         var (startCut, endCut) = WallJoins.GetEndCuts(document, wall, type);
 
@@ -105,7 +118,7 @@ public static class WallSlices
             if (Piece(wall, type, from, to, cutFrom, cutTo, startCut, endCut) is { } slice) slices.Add(slice);
         }
 
-        foreach (var (from, to) in WallOpenings.GetSolidRuns(document, wall))
+        foreach (var (from, to) in WallOpenings.GetSolidRuns(document, wall, cut))
         {
             var cursor = from;
             WallCut? cursorCut = null;
@@ -129,12 +142,13 @@ public static class WallSlices
 
     /// <summary>
     /// The solid stretches a plan cuts through at this height above the wall's base: every
-    /// solid stretch, less wherever an edited profile does not reach the cut. Where it stops
+    /// solid stretch - whole across a door or window the cut misses (round 227) - less wherever
+    /// an edited profile does not reach the cut. Where it stops
     /// short the wall simply ends there, square across and unwrapped - it is not an opening.
     /// </summary>
     public static IReadOnlyList<WallSlice> InPlan(BimDocument document, Wall wall, WallType type, double cutHeight)
     {
-        var solid = Solid(document, wall, type);
+        var solid = SolidAt(document, wall, type, cutHeight);
         if (WallProfile.Of(document, wall) is not { } profile) return solid;
 
         var runs = WallProfile.RunsAt(profile, cutHeight, wall.Length);

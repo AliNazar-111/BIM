@@ -380,6 +380,9 @@ internal sealed class ViewSettingsDto
 
     /// <summary>The design option it shows of a set, where not the primary.</summary>
     public List<OptionChoiceDto>? Options { get; set; }
+
+    /// <summary>How high over its floor a plan cuts, where set: none at its default, 1200 for a floor plan and 2300 for a ceiling plan.</summary>
+    public double? CutHeight { get; set; }
 }
 
 internal sealed class FilterOverrideDto

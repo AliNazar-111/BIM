@@ -38,7 +38,7 @@ public partial class PlanView
         }
 
         var (along, across) = wall.Locate(type.Structure, raw);
-        PaintFace(wall, across >= 0 ? WallFace.Exterior : WallFace.Interior, along, Core.Architecture.StackedWallType.PlanCutHeight);
+        PaintFace(wall, across >= 0 ? WallFace.Exterior : WallFace.Interior, along, CutHeight);
     }
 
     /// <summary>A click in an elevation or the 3D view with Paint: the face it lands on, where it lands. Public so the window can pass clicks on.</summary>

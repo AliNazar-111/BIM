@@ -17,7 +17,7 @@ public partial class PlanView
         if (!Document.All<ModelLink>().Any(link => link.Shown && _shows(link))) yield break;
 
         var reach = 6 / PixelsPerMm;
-        foreach (var (link, lines) in ModelLinks.CutAt(Document, level.Elevation + StackedWallType.PlanCutHeight))
+        foreach (var (link, lines) in ModelLinks.CutAt(Document, level.Elevation + CutHeight))
             if (_shows(link) && lines.Any(line => DistanceToSegment(model, line.A, line.B) <= reach)) yield return link;
     }
 }

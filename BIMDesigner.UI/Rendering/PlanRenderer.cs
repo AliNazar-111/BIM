@@ -198,6 +198,12 @@ public sealed partial class PlanRenderer
     /// <summary>The view being drawn, for the settings that belong to it: how its wall joins are cleaned.</summary>
     public BIMDesigner.Core.Sheets.ViewReference View { get; set; }
 
+    /// <summary>How high over its floor this view cuts: as set on its plan, else 1200 for a floor plan and 2300 for a ceiling plan (round 227).</summary>
+    private double ViewCut => Document is null ? ViewRanges.FloorPlanCut : ViewRanges.CutOf(Document, View);
+
+    /// <summary>Whether this is a reflected ceiling plan, or a callout on one: the storey seen looking up from its cut.</summary>
+    private bool Reflected => Document is not null && CeilingPlans.Is(ViewRanges.PlanOf(Document, View));
+
     private HashSet<Guid> _selected = new();
 
     /// <summary>
@@ -277,8 +283,8 @@ public sealed partial class PlanRenderer
     private double CutHeightOf(Wall wall)
     {
         var height = wall.GetHeight(Document!);
-        if (wall.LevelId == ActiveLevelId || Document!.FindLevel(ActiveLevelId) is not { } level) return Math.Min(StackedWallType.PlanCutHeight, height);
-        return Math.Clamp(level.Elevation + StackedWallType.PlanCutHeight - wall.GetBaseElevation(Document), 0, height);
+        if (wall.LevelId == ActiveLevelId || Document!.FindLevel(ActiveLevelId) is not { } level) return Math.Min(ViewCut, height);
+        return Math.Clamp(level.Elevation + ViewCut - wall.GetBaseElevation(Document), 0, height);
     }
 
     /// <summary>The view's filters: what it leaves out. Everything is shown unless set.</summary>
@@ -323,8 +329,15 @@ public sealed partial class PlanRenderer
         if (!underlay)
             foreach (var grid in Document.All<Grid>().Where(grid => !Drafting && Filter(grid))) CadLayers.Draw(dc, grid, d => DrawGrid(d, grid));
 
-        // Slabs are construction under everything else; rooms are the space above them.
-        foreach (var slab in OnActiveLevel<Slab>()) Styled(dc, slab, d => DrawSlab(d, slab));
+        // Slabs are construction under everything else; rooms are the space above them. A ceiling plan
+        // shows only its ceilings, each with its grid.
+        var reflected = Reflected;
+        foreach (var slab in OnActiveLevel<Slab>())
+            Styled(dc, slab, d =>
+            {
+                if (reflected && slab is Ceiling ceiling) DrawCeiling(d, ceiling);
+                else DrawSlab(d, slab);
+            });
 
         // Fascias and gutters round the roofs: the strip each covers, seen from above.
         foreach (var sweep in OnActiveLevel<RoofEdgeSweep>()) Styled(dc, sweep, d => DrawRoofEdgeSweep(d, sweep));
@@ -442,6 +455,10 @@ public sealed partial class PlanRenderer
 
         if (ShowWallLabels)
             foreach (var wall in OnActiveLevel<Wall>()) DrawWallLabel(dc, wall);
+        // A ceiling plan's ceilings each say what they are and how high.
+        if (reflected)
+            foreach (var ceiling in OnActiveLevel<Ceiling>()) CadLayers.Draw(dc, ceiling, d => DrawCeilingLabel(d, ceiling));
+
         // An area plan says the storey's areas, not the rooms'.
         if (AreaShown is null)
             foreach (var room in OnActiveLevel<Room>()) CadLayers.Draw(dc, room, d => DrawRoomTag(d, room), CadLayers.RoomTags);
@@ -710,7 +727,8 @@ public sealed partial class PlanRenderer
         var body = type.Body;
         var structure = body.Structure;
         var half = type.PanelThickness / 2;
-        var cut = Math.Min(StackedWallType.PlanCutHeight, layout.Height / 2);
+        // Where the plan cuts it - through its middle, where the cut is over its top.
+        var cut = CutHeightOf(wall) is var at && at < layout.Height ? at : layout.Height / 2;
 
         foreach (var cell in layout.Cells.Where(c => c.Bottom <= cut && c.Top > cut))
         {
@@ -964,7 +982,7 @@ public sealed partial class PlanRenderer
     private bool IsOverhead(Wall wall) =>
         Document is not null &&
         wall.GetBaseElevation(Document) >
-        (Document.FindLevel(wall.LevelId)?.Elevation ?? 0) + StackedWallType.PlanCutHeight + WallJoins.JoinTolerance;
+        (Document.FindLevel(wall.LevelId)?.Elevation ?? 0) + ViewCut + WallJoins.JoinTolerance;
 
     private void DrawWallLabel(DrawingContext dc, Wall wall)
     {
@@ -1030,6 +1048,23 @@ public sealed partial class PlanRenderer
         var half = wallType.Width / 2;
 
         var (from, to) = opening.GetSpan(type);
+
+        // Where the plan does not cut through it, the wall is cut whole across it: a door under a
+        // ceiling plan's cut is not seen; a high window over a floor plan's is seen overhead, its
+        // outline dashed across the wall.
+        var (sill, height) = opening.Placed(Document, type, wall);
+        switch (ViewRanges.Classify(sill, height, CutHeightOf(wall)))
+        {
+            case OpeningCut.Below:
+                return;
+            case OpeningCut.Above:
+                dc.DrawGeometry(null, IsSelected(opening) ? _selectedPen : _overheadPen, BuildOutline(new[]
+                {
+                    wall.PointAt(structure, from, half), wall.PointAt(structure, to, half),
+                    wall.PointAt(structure, to, -half), wall.PointAt(structure, from, -half)
+                }));
+                return;
+        }
 
         // The door or window itself is straight, set on the chord between its jambs - which on
         // a straight wall is simply the wall.
@@ -1468,8 +1503,9 @@ public sealed partial class PlanRenderer
         var size = round
             ? Math.Max(20, type.FlueDiameter / 2)
             : Kept($"liner {chimney.Id}", () => Chimneys.LinerWidth(Document, chimney)) / 2;
-        var flues = Kept($"flues {chimney.Id} {ActiveLevelId}", () => Chimneys.BuildsBreasts(Document, chimney)
-            ? Chimneys.FluesAt(Document, chimney, (Document.FindLevel(ActiveLevelId)?.Elevation ?? 0) + StackedWallType.PlanCutHeight)
+        var cut = ViewCut;
+        var flues = Kept($"flues {chimney.Id} {ActiveLevelId} {cut}", () => Chimneys.BuildsBreasts(Document, chimney)
+            ? Chimneys.FluesAt(Document, chimney, (Document.FindLevel(ActiveLevelId)?.Elevation ?? 0) + cut)
             : Chimneys.Flues(Document, chimney));
         foreach (var flue in flues)
         {
@@ -1811,9 +1847,10 @@ public sealed partial class PlanRenderer
         var outlines = ComponentModel.PlanOutlines(type, frame);
 
         // Hung above where the plan cuts - a wall unit - it is seen from below, dashed and
-        // unfilled, as a plan draws what is overhead; a light or a socket keeps its symbol.
-        var overhead = ComponentModel.DrawnOverhead(type)
-            && ComponentHosting.BaseElevation(Document, component, type) - (Document.FindLevel(component.LevelId)?.Elevation ?? 0) >= StackedWallType.PlanCutHeight;
+        // unfilled, as a plan draws what is overhead; a light or a socket keeps its symbol. Looking
+        // up, in a ceiling plan, what is over the cut is what is seen: drawn as it is.
+        var overhead = !Reflected && ComponentModel.DrawnOverhead(type)
+            && ComponentHosting.BaseElevation(Document, component, type) - (Document.FindLevel(component.LevelId)?.Elevation ?? 0) >= ViewCut;
         var pen = IsSelected(component) ? _selectedPen : overhead ? _overheadPen : _componentPen;
 
         // The footprint is filled; what is inside it is drawn in line only, over the top.
@@ -1845,7 +1882,7 @@ public sealed partial class PlanRenderer
         if (Document is null) return;
         if (layout.Steps.Count == 0 || layout.WalkingLine.Count < 2) return;
 
-        var cut = (Document.FindLevel(ActiveLevelId)?.Elevation ?? 0) + StackedWallType.PlanCutHeight;
+        var cut = (Document.FindLevel(ActiveLevelId)?.Elevation ?? 0) + ViewCut;
         var pen = IsSelected(stair) ? _selectedPen : Kept($"short {stair.Id}", () => Stairs.Problems(Document, stair).Count > 0) ? _stairShortPen : _componentPen;
 
         // A storey a repeated stair comes up to and goes on up from: that storey's own flight is
@@ -1920,7 +1957,7 @@ public sealed partial class PlanRenderer
 
         var type = Ramps.TypeOf(Document, ramp);
         var pen = IsSelected(ramp) ? _selectedPen : Kept($"ramp short {ramp.Id}", () => Ramps.Problems(Document, ramp).Count > 0) ? _stairShortPen : _componentPen;
-        var cutAt = (Document.FindLevel(ActiveLevelId)?.Elevation ?? 0) + StackedWallType.PlanCutHeight;
+        var cutAt = (Document.FindLevel(ActiveLevelId)?.Elevation ?? 0) + ViewCut;
         foreach (var piece in layout.Pieces.Where(piece => !own || piece.High <= cutAt)) dc.DrawGeometry(own ? _rampBrush : null, pen, BuildOutline(piece.Outline));
 
         // Its kerbs, outside its clear width along its open sides - none along a wall.
@@ -1937,7 +1974,7 @@ public sealed partial class PlanRenderer
         // Rising past the plan's cut, as up to the storey above: dashed above it, a line slanting across where it is cut.
         if (own)
         {
-            var cut = (Document.FindLevel(ActiveLevelId)?.Elevation ?? 0) + StackedWallType.PlanCutHeight;
+            var cut = cutAt;
             foreach (var piece in layout.Pieces.Where(piece => piece.High > cut))
             {
                 dc.DrawGeometry(null, _overheadPen, BuildOutline(piece.Outline));

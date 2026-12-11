@@ -50,8 +50,10 @@ public static partial class ProjectFile
     ///
     /// Edition 1 (2026-12-09 audit): checkouts, thermostats, outfalls and downpipes coded; fascias and soffits by their material; walls
     /// named for nothing by their layers.
+    ///
+    /// Edition 2 (round 227): ceiling tiles laid 600 square on their grid, not as 300 floor tiles.
     /// </summary>
-    public const int CurrentLibraryEdition = 1;
+    public const int CurrentLibraryEdition = 2;
 
     public const string Extension = ".bimx";
 
@@ -1800,11 +1802,14 @@ public static partial class ProjectFile
 
         // A project saved before its library's types carried Uniclass codes, and said what its fittings and furniture are made of - or
         // before they coded and said what they do now - gets them as a new one would, once; a code or a Made Of left empty after is left so.
-        if (dto.FormatVersion < 4 || dto.LibraryEdition < CurrentLibraryEdition)
+        if (dto.FormatVersion < 4 || dto.LibraryEdition < 1)
         {
             Core.Parameters.LibraryClassification.Classify(document);
             Core.Architecture.ComponentMaterials.Fill(document);
         }
+
+        // And one saved before ceiling tiles were set out on their grid has them as floor tiles, once.
+        if (dto.LibraryEdition < 2) Core.Rendering.SurfacePatterns.Regrid(document);
         document.NewerFields.AddRange(unknown);
         document.OpenNotes.AddRange(Unread(dto, document));
         if (_meshesLost > 0) document.OpenNotes.Add($"{_meshesLost} famil{(_meshesLost == 1 ? "y's" : "ies'")} imported shape could not be read, and {(_meshesLost == 1 ? "is" : "are")} shown as a box");

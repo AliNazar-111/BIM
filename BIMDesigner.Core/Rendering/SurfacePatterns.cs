@@ -83,6 +83,7 @@ public static class SurfacePatterns
         if (Has("interlocking")) return Standard(SurfacePattern.InterlockingTiles, colour);
         if (Has("plain") && Has("tile")) return Standard(SurfacePattern.PlainTiles, colour);
         if (Has("mosaic")) return Standard(SurfacePattern.Tiles, colour, 0.08) with { UnitLength = 25, UnitHeight = 25, JointWidth = 2 };
+        if (IsCeilingTile(name)) return CeilingTiles(colour);
         if (Has("tile")) return Standard(SurfacePattern.Tiles, colour, Has("gloss") ? 0.08 : 0.04);
         if (Has("zinc", "standing seam", "colour coated", "copper", "lead")) return Standard(SurfacePattern.StandingSeam, colour, Has("patina", "weathered") ? 0.02 : 0.12);
         if (Has("aluminium", "steel", "metal", "iron", "chrome", "brass")) return Standard(SurfacePattern.Metal, colour, Has("primed", "coated", "powder", "painted") ? 0.04 : 0.25);
@@ -94,6 +95,32 @@ public static class SurfacePatterns
         if (Has("planting", "soil", "bark", "mulch", "earth")) return Standard(SurfacePattern.Planting, colour);
         if (Has("concrete", "screed", "cast in situ", "cement")) return Standard(SurfacePattern.Concrete, colour);
         return Standard(SurfacePattern.None, colour);
+    }
+
+    /// <summary>A suspended ceiling's tile, by its name: a mineral fibre or acoustic one, or one named a ceiling tile.</summary>
+    public static bool IsCeilingTile(string name)
+    {
+        var n = name.ToLowerInvariant();
+        return n.Contains("tile") && (n.Contains("ceiling") || n.Contains("mineral fibre") || n.Contains("acoustic"));
+    }
+
+    /// <summary>
+    /// A suspended ceiling's tiles: 600 square on the grid of exposed tees 24 wide they sit in, the
+    /// tees white - so a ceiling plan sets the grid out at 600 (round 227).
+    /// </summary>
+    public static SurfaceFinish CeilingTiles(ColourRgb colour) =>
+        Standard(SurfacePattern.Tiles, colour) with { UnitLength = 576, UnitHeight = 576, JointWidth = 24, JointColour = new ColourRgb(0xF7, 0xF7, 0xF5) };
+
+    /// <summary>
+    /// A project's ceiling tiles laid as 300 floor tiles - as one saved before round 227 had them - set
+    /// out 600 square on their grid instead, in their own colour; any set otherwise by hand is left so.
+    /// </summary>
+    public static void Regrid(BimDocument document)
+    {
+        var floorTiles = Units(SurfacePattern.Tiles);
+        foreach (var material in document.Materials.Where(material => IsCeilingTile(material.Name) && material.Pattern == SurfacePattern.Tiles
+            && material.UnitLength == floorTiles.Length && material.UnitHeight == floorTiles.Height && material.JointWidth == floorTiles.Joint))
+            material.Finish = CeilingTiles(material.SurfaceColour) with { Reflectance = material.Reflectance };
     }
 
     /// <summary>A material given the finish its name suggests, where it has none of its own yet: one made before patterns.</summary>
