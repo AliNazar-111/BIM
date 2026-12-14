@@ -1497,6 +1497,7 @@ public static partial class ProjectFile
                     Path = solid.Path.Count == 0 ? null : solid.Path.SelectMany(point => new[] { point.X, point.Y }).ToList(),
                     ClosedPath = solid.ClosedPath ? true : null,
                     Void = solid.IsVoid ? true : null,
+                    VoidCuts = solid.IsVoid && solid.Cuts != VoidCuts.Everything ? solid.Cuts.ToString() : null,
                     ProfileBulges = SketchArcs.AnyArc(solid.ProfileBulges) ? solid.ProfileBulges.ToList() : null,
                     PathBulges = SketchArcs.AnyArc(solid.PathBulges) ? solid.PathBulges.ToList() : null,
                     Holes = solid.Holes.Count == 0 ? null : solid.Holes.Select(hole => new SketchLoopDto
@@ -3753,6 +3754,7 @@ public static partial class ProjectFile
                 Path = PointsFrom(solid.Path),
                 ClosedPath = solid.ClosedPath == true,
                 IsVoid = solid.Void == true,
+                Cuts = ParseEnum(solid.VoidCuts, VoidCuts.Everything),
                 ProfileBulges = BulgesFrom(solid.ProfileBulges),
                 PathBulges = BulgesFrom(solid.PathBulges),
                 Holes = (solid.Holes ?? new List<SketchLoopDto>())

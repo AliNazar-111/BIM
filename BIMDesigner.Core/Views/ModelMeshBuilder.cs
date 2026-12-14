@@ -422,6 +422,14 @@ public static class ModelMeshBuilder
         return Finished(meshes);
     }
 
+    /// <summary>One floor's, ceiling's or roof's solids on their own: its layers, less the holes in it and what cuts it.</summary>
+    public static IReadOnlyList<Mesh3D> BuildSlab(BimDocument document, Slab slab)
+    {
+        var meshes = new List<Mesh3D>();
+        AddSlab(document, slab, meshes);
+        return Finished(meshes);
+    }
+
     /// <summary>
     /// A wall as the constructions it is built of, each between its own heights, with the
     /// holes its doors and windows leave and what fills them.
@@ -469,9 +477,12 @@ public static class ModelMeshBuilder
         foreach (var hole in WallHoles.Of(document, wall))
             openings.Add((null, null, hole.From, hole.To, Math.Clamp(bottom + hole.Sill, lowest, top), Math.Clamp(bottom + hole.Head, lowest, top)));
 
+        // The voids of what is fixed to it, cut out of each block of it they reach.
+        var cuts = HostCuts.Of(document, wall.Id);
+
         if (profile is not null && document.GetWallType(wall) is { } profiledType)
         {
-            AddProfiled(document, wall, profiledType, bottom, profile, openings, meshes);
+            AddProfiled(document, wall, profiledType, bottom, profile, openings, meshes, cuts);
             AddSweeps(document, wall, profiledType, bottom, top, meshes);
         }
 
@@ -486,7 +497,7 @@ public static class ModelMeshBuilder
         foreach (var (type, tierBottom, tierTop) in document.GetWallTiers(wall).Where(_ => profile is null))
         {
             var first = meshes.Count;
-            AddTier(document, wall, type, tierBottom, tierTop, openings, meshes, layers: parts.Count == 0, core: framing is null);
+            AddTier(document, wall, type, tierBottom, tierTop, openings, meshes, layers: parts.Count == 0, core: framing is null, cuts: cuts);
             Lean(wall, type, bottom, meshes, first);
         }
 
@@ -550,8 +561,9 @@ public static class ModelMeshBuilder
     private static void AddTier(
         BimDocument document, Wall wall, WallType type, double bottom, double top,
         IReadOnlyList<(Opening? Opening, OpeningType? Type, double From, double To, double Sill, double Head)> openings,
-        List<Mesh3D> meshes, bool layers = true, bool core = true)
+        List<Mesh3D> meshes, bool layers = true, bool core = true, IReadOnlyList<HostCut>? cuts = null)
     {
+        cuts ??= Array.Empty<HostCut>();
         var structure = type.Structure;
         if (structure.TotalWidth <= 0 || top <= bottom) return;
 
@@ -644,8 +656,9 @@ public static class ModelMeshBuilder
                     var middle = (heights[i] + heights[i + 1]) / 2;
                     var here = intrusions.Where(intrusion => intrusion.At(middle)).ToList();
                     var mesh = MeshFor(WallBands.MaterialAt(type, layerIndex, middle - bottom));
+                    var (low, high) = (heights[i], heights[i + 1]);
                     foreach (var piece in WallJoins.LayerPieces(wall, type, outer, inner, Unwrapped(slice.CutFrom), Unwrapped(slice.CutTo), here))
-                        mesh.AddExtrusion(piece, heights[i], heights[i + 1]);
+                        HostCuts.Build(mesh, cuts, block => block.AddExtrusion(piece, low, high));
                 }
             }
 
@@ -1217,7 +1230,7 @@ public static class ModelMeshBuilder
     private static void AddProfiled(
         BimDocument document, Wall wall, WallType type, double baseElevation, IReadOnlyList<Point2D> profile,
         IReadOnlyList<(Opening? Opening, OpeningType? Type, double From, double To, double Sill, double Head)> openings,
-        List<Mesh3D> meshes)
+        List<Mesh3D> meshes, IReadOnlyList<HostCut> cuts)
     {
         var structure = type.Structure;
         if (structure.TotalWidth <= 0) return;
@@ -1265,9 +1278,9 @@ public static class ModelMeshBuilder
 
                 // Straight top and bottom edges in elevation are planes across the plan outline,
                 // so each corner takes its height from how far along the wall it is.
-                mesh.AddExtrusion(outline,
+                HostCuts.Build(mesh, cuts, block => block.AddExtrusion(outline,
                     point => baseElevation + strip.Bottom(Along(point)),
-                    point => baseElevation + strip.Top(Along(point)));
+                    point => baseElevation + strip.Top(Along(point))));
             }
 
             meshes.Add(mesh);
@@ -1462,6 +1475,9 @@ public static class ModelMeshBuilder
 
         var surface = (document.FindLevel(slab.LevelId)?.Elevation ?? 0) + slab.HeightOffset;
 
+        // The voids of what is fixed to it - a downlight's hole through a ceiling - cut out of each piece of it they reach.
+        var cuts = HostCuts.Of(document, slab.Id);
+
         // Cut back from the curtain walls in front of it, and less the shafts through it. What
         // is left is built a piece at a time, cut straight across each hole; those cuts are
         // inside the slab, not faces of it.
@@ -1505,7 +1521,7 @@ public static class ModelMeshBuilder
                 material?.Name ?? layer.Function.ToString());
 
             foreach (var piece in pieces)
-                mesh.AddExtrusion(piece, _ => surface - end, _ => surface - start, null, cut);
+                HostCuts.Build(mesh, cuts, block => block.AddExtrusion(piece, _ => surface - end, _ => surface - start, null, cut));
             meshes.Add(mesh);
         }
     }

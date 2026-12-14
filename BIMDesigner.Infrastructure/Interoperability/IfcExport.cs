@@ -1274,6 +1274,15 @@ public static partial class IfcExport
 
             Contain(wall, ifcWall);
 
+            // What the voids of what is fixed to it cut out of it (round 231): each an opening voiding it, in the wall's own frame -
+            // right through it an opening, part way in a recess.
+            var across = wall.Direction.PerpendicularLeft();
+            VoidByHostCuts(wall, ifcWall, ifcWall.ObjectPlacement, meshes => Tessellated(wall, bodyStart, meshes), solid =>
+            {
+                var depths = solid.Positions.Select(point => (new Point2D(point.X, point.Y) - bodyStart).Dot(across)).ToList();
+                return depths.Min() <= -half + 1e-3 && depths.Max() >= half - 1e-3;
+            });
+
             // Sweeps go with their wall but are not part of its body: a skirting is its own
             // thing to a receiving application, so it is exported as one.
             if (_document.GetWallTiers(wall).Any(t => t.Type.Sweeps.Any(s => s.Kind == SweepKind.Sweep)) ||
@@ -1398,6 +1407,13 @@ public static partial class IfcExport
                 });
 
             Contain(slab, product);
+
+            // What the voids of what is fixed to it cut out of it (round 231) - a downlight's hole through a ceiling - each an opening voiding it.
+            var storey = _document.FindLevel(slab.LevelId)?.Elevation ?? 0;
+            var (slabTop, slabBottom) = (slab.GetTopElevation(_document), slab.GetBottomElevation(_document));
+            VoidByHostCuts(slab, product, placement,
+                meshes => TessellatedBody(meshes, point => new BIMDesigner.Core.Geometry.Point3D(point.X, point.Y, point.Z - storey - bottom)),
+                solid => solid.Bounds is { } bounds && bounds.Min.Z <= slabBottom + 1e-3 && bounds.Max.Z >= slabTop - 1e-3);
 
             // A concrete slab's bars, as parts of it (round 181).
             if (slab is Floor floor)
@@ -1622,6 +1638,42 @@ public static partial class IfcExport
             RoofForm.Conical => IfcRoofTypeEnum.FREEFORM,
             _ => IfcRoofTypeEnum.FREEFORM
         };
+
+        /// <summary>
+        /// Each void of what is fixed to a wall, floor or ceiling cutting it, as IFC keeps a hole: an opening element of the void's own
+        /// solid, voiding the host - an opening where it goes right through, a recess where it goes part way (round 231).
+        /// </summary>
+        private void VoidByHostCuts(Element host, IfcElement product, IfcObjectPlacement placement,
+            Func<IReadOnlyList<Mesh3D>, IfcProductDefinitionShape> shape, Func<BIMDesigner.Core.Geometry.TriangleSolid, bool> through)
+        {
+            foreach (var cut in HostCuts.Of(_document, host.Id))
+            {
+                var mesh = new Mesh3D(host.Id, host.LevelId, MeshKind.Wall, new ColourRgb(0x80, 0x80, 0x80), "Void");
+                var points = cut.Solid.Positions;
+                for (var t = 0; t + 2 < cut.Solid.Triangles.Count; t += 3)
+                    mesh.AddTriangle(points[cut.Solid.Triangles[t]], points[cut.Solid.Triangles[t + 1]], points[cut.Solid.Triangles[t + 2]]);
+                if (mesh.IsEmpty) continue;
+
+                var name = _document.FindType<ComponentType>(cut.Component.TypeId)?.Name ?? "Component";
+                var opening = New<IfcOpeningElement>(o =>
+                {
+                    o.Name = $"{name} void";
+                    o.PredefinedType = through(cut.Solid) ? IfcOpeningElementTypeEnum.OPENING : IfcOpeningElementTypeEnum.RECESS;
+                    o.ObjectPlacement = New<IfcLocalPlacement>(p =>
+                    {
+                        p.PlacementRelTo = placement;
+                        p.RelativePlacement = Placement(Point3D(0, 0, 0));
+                    });
+                    o.Representation = shape(new[] { mesh });
+                });
+
+                New<IfcRelVoidsElement>(relation =>
+                {
+                    relation.RelatingBuildingElement = product;
+                    relation.RelatedOpeningElement = opening;
+                });
+            }
+        }
 
         // ---- doors and windows ---------------------------------------------------
 

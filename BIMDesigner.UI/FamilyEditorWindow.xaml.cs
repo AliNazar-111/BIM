@@ -91,6 +91,7 @@ public partial class FamilyEditorWindow : System.Windows.Window
         PlacementPicker.ItemsSource = EnumText.Choices<ComponentPlacement>();
         ShapePicker.ItemsSource = Enum.GetValues<SolidShape>().Select(shape => EnumText.Humanise(shape)).ToList();
         SketchPlanePicker.ItemsSource = new[] { "Above", "Front", "Side" };
+        VoidCutsPicker.ItemsSource = new[] { "Cuts everything it meets", "Cuts its own solids only", "Cuts what it is fixed to only" };
         ParameterKindPicker.ItemsSource = new[] { "A length", "A number", "Yes or no" };
         FinishPicker.ItemsSource = Enum.GetValues<PartFinish>().Select(FinishName).ToList();
         UnitsPicker.ItemsSource = Enum.GetValues<ModelUnits>().Select(units => EnumText.Humanise(units)).ToList();
@@ -225,7 +226,7 @@ public partial class FamilyEditorWindow : System.Windows.Window
     private void RefreshSolids(int select)
     {
         _loading = true;
-        SolidList.ItemsSource = _family.Solids.Select(solid => $"{solid.Name}  ·  {EnumText.Humanise(solid.Shape)}{(solid.IsVoid ? "  ·  void" : string.Empty)}" +
+        SolidList.ItemsSource = _family.Solids.Select(solid => $"{solid.Name}  ·  {EnumText.Humanise(solid.Shape)}{(solid.IsVoid ? solid.Cuts switch { VoidCuts.OwnSolids => "  ·  void of its own", VoidCuts.FixedTo => "  ·  void in what it is fixed to", _ => "  ·  void" } : string.Empty)}" +
             (solid.Shape == SolidShape.Extrusion && solid.Holes.Count > 0 ? $"  ·  {solid.Holes.Count} hole{(solid.Holes.Count == 1 ? string.Empty : "s")}" : string.Empty)).ToList();
         SolidList.SelectedIndex = Math.Min(select, _family.Solids.Count - 1);
         _loading = false;
@@ -260,6 +261,7 @@ public partial class FamilyEditorWindow : System.Windows.Window
             foreach (var box in new[] { SolidNameBox, ShownFormula }.Concat(DrivenBoxes.SelectMany(row => new[] { row.Number, row.Formula }))) box.Text = string.Empty;
             ShapePicker.SelectedItem = FinishPicker.SelectedItem = SketchPlanePicker.SelectedItem = null;
             VoidBox.IsChecked = false;
+            VoidCutsPicker.SelectedIndex = -1;
             _loading = false;
             return;
         }
@@ -270,6 +272,8 @@ public partial class FamilyEditorWindow : System.Windows.Window
         ShapePicker.SelectedItem = EnumText.Humanise(solid.Shape);
         FinishPicker.SelectedItem = FinishName(solid.Finish);
         VoidBox.IsChecked = solid.IsVoid;
+        VoidCutsPicker.SelectedIndex = (int)solid.Cuts;
+        VoidCutsPicker.IsEnabled = solid.IsVoid;
         SketchPlanePicker.SelectedIndex = (int)solid.Plane;
         SketchPlanePicker.IsEnabled = SketchButton.IsEnabled = solid.IsSketched;
         AcrossBox.Text = Length((part.From + part.To) / 2);
@@ -372,6 +376,7 @@ public partial class FamilyEditorWindow : System.Windows.Window
     {
         if (_loading || Picked is not { } solid) return;
         solid.IsVoid = VoidBox.IsChecked == true;
+        if (VoidCutsPicker.SelectedIndex >= 0) solid.Cuts = (VoidCuts)VoidCutsPicker.SelectedIndex;
         RefreshSolids(SolidList.SelectedIndex);
     }
 

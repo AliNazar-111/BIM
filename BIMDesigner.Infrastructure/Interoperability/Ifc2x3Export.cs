@@ -531,6 +531,9 @@ public static class Ifc2x3Export
             var type = _document.GetWallType(wall);
             if (type is null || wall.Length <= WallJoins.JoinTolerance || _document.FindType<CurtainWallType>(wall.TypeId) is not null) return;
             if (WallLean.Leans(wall, type) || WallProfile.Of(_document, wall) is not null || WallHoles.Of(_document, wall).Count > 0 || _document.GetWallTiers(wall).Count > 1) return;
+
+            // One the voids of what is fixed to it cut (round 231) goes as the 3D view draws it, cut.
+            if (HostCuts.Of(_document, wall.Id).Count > 0) return;
             var height = wall.GetHeight(_document);
             if (height <= 0) return;
 
@@ -587,6 +590,7 @@ public static class Ifc2x3Export
         private void ExportSlab(Slab slab)
         {
             if (slab.Boundary.Count < 3 || _document.FindType<SlabType>(slab.TypeId) is not { } type) return;
+            if (HostCuts.Of(_document, slab.Id).Count > 0) return;
             var thickness = type.Structure.TotalWidth;
             if (thickness <= 0) return;
 

@@ -55,12 +55,14 @@ public sealed class FamilyPiece
 /// <summary>What a family of your own is drawn with, at a size and with its parameters' values.</summary>
 public sealed class FamilyShape
 {
-    public FamilyShape(IReadOnlyDictionary<string, double> values, IReadOnlyList<PartBox> parts, IReadOnlyList<FamilyPiece> pieces, IReadOnlyList<string> problems)
+    public FamilyShape(IReadOnlyDictionary<string, double> values, IReadOnlyList<PartBox> parts, IReadOnlyList<FamilyPiece> pieces, IReadOnlyList<string> problems,
+        IReadOnlyList<TriangleSolid>? voids = null)
     {
         Values = values;
         Parts = parts;
         Pieces = pieces;
         Problems = problems;
+        Voids = voids ?? Array.Empty<TriangleSolid>();
     }
 
     /// <summary>Its parameters' values, Width, Depth and Height with them, by name.</summary>
@@ -74,6 +76,12 @@ public sealed class FamilyShape
 
     /// <summary>What could not be worked out or drawn, and why.</summary>
     public IReadOnlyList<string> Problems { get; }
+
+    /// <summary>
+    /// Its voids, each as the solid it cuts away, in the family's frame as its pieces are - across, forward with the front +, up -
+    /// wound as they are: what it cuts out of the wall or floor it is fixed to, as well as out of its own solids.
+    /// </summary>
+    public IReadOnlyList<TriangleSolid> Voids { get; }
 
     /// <summary>The box of each thing drawn: what is checked for one piece standing in another's way.</summary>
     public IEnumerable<PartBox> Boxes => Parts.Concat(Pieces.Select(piece => piece.Box));
@@ -144,11 +152,12 @@ public static class FamilyShapes
             .Where(entry => entry.Solid.IsShown(values) && (entry.Solid.Shape == SolidShape.Sweep || Sized(entry.Box)))
             .ToList();
 
-        var voids = drawn.Where(entry => entry.Solid.IsVoid)
-            .Select(entry => Made(entry.Solid, entry.Box, problems))
-            .OfType<TriangleSolid>()
-            .Where(made => !made.IsEmpty)
+        // Each void made once: those cutting the family's own solids, and those cutting what a component of it is fixed to.
+        var everyVoid = drawn.Where(entry => entry.Solid.IsVoid)
+            .Select(entry => (entry.Solid.Cuts, Made: Made(entry.Solid, entry.Box, problems)))
+            .Where(entry => entry.Made is { IsEmpty: false })
             .ToList();
+        var voids = everyVoid.Where(entry => entry.Cuts != VoidCuts.FixedTo).Select(entry => entry.Made!).ToList();
 
         foreach (var (solid, index, part) in drawn.Where(entry => !entry.Solid.IsVoid))
         {
@@ -178,7 +187,10 @@ public static class FamilyShapes
             pieces.Add(Piece(index, solid.Finish, cut));
         }
 
-        return new FamilyShape(values, parts, pieces, problems);
+        // Its voids cutting what it is fixed to, brought into the family's frame as its pieces are, forward being back turned round.
+        var cutting = everyVoid.Where(entry => entry.Cuts != VoidCuts.OwnSolids)
+            .Select(entry => new TriangleSolid(entry.Made!.Positions.Select(p => new Point3D(p.X, -p.Y, p.Z)).ToList(), entry.Made.Triangles)).ToList();
+        return new FamilyShape(values, parts, pieces, problems, cutting);
     }
 
     /// <summary>
@@ -526,7 +538,7 @@ public static class FamilyShapes
 
         foreach (var solid in solids)
         {
-            text.Append("|S").Append((int)solid.Shape).Append(':').Append((int)solid.Finish).Append(':').Append(solid.IsVoid ? 'v' : 's')
+            text.Append("|S").Append((int)solid.Shape).Append(':').Append((int)solid.Finish).Append(':').Append(solid.IsVoid ? 'v' : 's').Append((int)solid.Cuts)
                 .Append((int)solid.Plane).Append(solid.ClosedPath ? 'c' : 'o').Append(':');
             Number(solid.From);
             Number(solid.To);

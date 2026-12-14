@@ -195,9 +195,11 @@
                             <TextBlock Grid.Row="2" Text="Finish" Style="{StaticResource Caption}"/>
                             <ComboBox x:Name="FinishPicker" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" VerticalAlignment="Center" SelectionChanged="OnSolidChoiceChanged"
                                       ToolTip="Its family's own colour or material, or a fixed finish: white, black, stainless steel, glass, bark, skin"/>
-                            <CheckBox x:Name="VoidBox" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" VerticalAlignment="Center" Click="OnVoidChanged"
-                                      Content="A void: cut from what it runs into"
-                                      ToolTip="Not drawn itself: taken out of every solid it overlaps - a hole through a top, a notch out of a leg. Shown here as glass"/>
+                            <TextBlock Grid.Row="3" Text="Void" Style="{StaticResource Caption}"/>
+                            <CheckBox x:Name="VoidBox" Grid.Row="3" Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Click="OnVoidChanged"
+                                      ToolTip="Not drawn itself: taken out of what it overlaps - a hole through a top, a notch out of a leg, a recess into the wall it is fixed to. Shown here as glass"/>
+                            <ComboBox x:Name="VoidCutsPicker" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" Margin="24,0,0,0" VerticalAlignment="Center" SelectionChanged="OnVoidChanged"
+                                      ToolTip="What it cuts: the family's own solids, and the wall, floor or ceiling a component of it is fixed to where it reaches into it - or only one of them, as a recess for a cabinet whose body sits in it cuts only the wall"/>
                             <TextBlock Grid.Row="4" Text="Sketch" Style="{StaticResource Caption}"/>
                             <ComboBox x:Name="SketchPlanePicker" Grid.Row="4" Grid.Column="1" VerticalAlignment="Center" SelectionChanged="OnSketchPlaneChanged"
                                       ToolTip="Which way the sketch is seen: from above, from the front, or from the right side"/>

@@ -78,7 +78,8 @@ public static class BaseQuantities
         var holes = Holes(document, wall).Sum(hole => hole.Width * hole.Height);
         var net = Math.Max(0, gross - holes);
         var volume = wall.GetVolume(document);
-        var netVolume = gross > 0 ? volume * net / gross : 0;
+        // Less what the voids of what is fixed to it cut away: a cabinet's recess, a duct's hole.
+        var netVolume = Math.Max(0, (gross > 0 ? volume * net / gross : 0) - HostCuts.Taken(document, wall));
         var density = stacked || type is null ? 0 : Density(document, type.Structure);
 
         var quantities = new List<Quantity> { Length("Length", wall.Length) };
@@ -132,6 +133,10 @@ public static class BaseQuantities
         var net = Math.Min(gross, Shafts.NetArea(document, slab));
         var density = type is null ? 0 : Density(document, type.Structure);
 
+        // Less what the voids of what is fixed to it cut away: the holes they cut right through off its area, all they cut off its volume.
+        var netVolume = Math.Max(0, net * thickness - HostCuts.Taken(document, slab));
+        net = Math.Max(0, net - HostCuts.ThroughArea(document, slab));
+
         var quantities = new List<Quantity> { Length("Width", thickness) };
         if (Rectangle(slab.Boundary) is var (length, depth))
         {
@@ -142,11 +147,11 @@ public static class BaseQuantities
         quantities.Add(Area("GrossArea", gross));
         quantities.Add(Area("NetArea", net));
         quantities.Add(Volume("GrossVolume", gross * thickness));
-        quantities.Add(Volume("NetVolume", net * thickness));
+        quantities.Add(Volume("NetVolume", netVolume));
         if (density > 0)
         {
             quantities.Add(Weight("GrossWeight", gross * thickness / 1e9 * density));
-            quantities.Add(Weight("NetWeight", net * thickness / 1e9 * density));
+            quantities.Add(Weight("NetWeight", netVolume / 1e9 * density));
         }
         return new QuantitySet("Qto_SlabBaseQuantities", quantities);
     }
@@ -171,7 +176,7 @@ public static class BaseQuantities
     {
         Length("Width", document.FindType<SlabType>(ceiling.TypeId)?.Thickness ?? 0),
         Area("GrossArea", Polygon2D.Area(ceiling.Boundary)),
-        Area("NetArea", Math.Max(0, ceiling.Area))
+        Area("NetArea", Math.Max(0, ceiling.Area - HostCuts.ThroughArea(document, ceiling)))
     });
 
     /// <summary>A rectangle's two sides, the first of its edges and the next - none for any other shape.</summary>

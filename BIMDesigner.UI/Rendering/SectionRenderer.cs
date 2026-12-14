@@ -161,6 +161,39 @@ public sealed class SectionRenderer
 
     private void DrawPiece(DrawingContext dc, SectionPiece piece)
     {
+        if (piece.Cuts is not { Count: > 0 } cuts)
+        {
+            DrawWhole(dc, piece);
+            return;
+        }
+
+        // What the voids of what is fixed to it cut away (round 231): nothing of it drawn inside them,
+        // and their outlines where they meet it, as the cut's own edge.
+        var voids = new StreamGeometry { FillRule = FillRule.Nonzero };
+        using (var ctx = voids.Open())
+        {
+            foreach (var loop in cuts.Where(loop => loop.Count >= 3))
+            {
+                ctx.BeginFigure(_toScreen(loop[0].X, loop[0].Y), true, true);
+                ctx.PolyLineTo(loop.Skip(1).Select(p => _toScreen(p.X, p.Y)).ToArray(), true, false);
+            }
+        }
+
+        voids.Freeze();
+        dc.PushClip(new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-1e7, -1e7, 2e7, 2e7)), voids));
+        DrawWhole(dc, piece);
+        dc.Pop();
+
+        Geometry within = piece.Shape is { Count: >= 3 } shape
+            ? new PathGeometry(new[] { new PathFigure(_toScreen(shape[0].X, shape[0].Y), shape.Skip(1).Select(p => (PathSegment)new LineSegment(_toScreen(p.X, p.Y), true)), true) })
+            : new RectangleGeometry(new Rect(_toScreen(piece.Bounds.Left, piece.Bounds.Top), _toScreen(piece.Bounds.Right, piece.Bounds.Bottom)));
+        dc.PushClip(within);
+        dc.DrawGeometry(null, _selected.Contains(piece.ElementId) ? _selectedPen : _cutPen, voids);
+        dc.Pop();
+    }
+
+    private void DrawWhole(DrawingContext dc, SectionPiece piece)
+    {
         var topLeft = _toScreen(piece.Bounds.Left, piece.Bounds.Top);
         var bottomRight = _toScreen(piece.Bounds.Right, piece.Bounds.Bottom);
 

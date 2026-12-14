@@ -58,6 +58,13 @@ public sealed record SectionPiece(
     /// face of a roof, nearer or farther than the roof's others. Null to go by its element.
     /// </summary>
     public double? Distance { get; init; }
+
+    /// <summary>
+    /// Where the cut goes through the voids of what is fixed to its element - a cabinet's recess into a
+    /// wall, a downlight's hole through a ceiling - in the same coordinates, each round what its void
+    /// cuts away: nothing of the piece is drawn inside them. Null where none reaches it.
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<(double X, double Y)>>? Cuts { get; init; }
 }
 
 /// <summary>A level as a section draws it: its name, its height, and its height as labelled - from the project's 0 or above datum.</summary>
@@ -138,6 +145,38 @@ public static class SectionProjection
     private static readonly ColourRgb DefaultCut = new(0x7A, 0x7A, 0x7A);
     private static readonly ColourRgb LeafColour = new(0xB0, 0x8E, 0x62);
     private static readonly ColourRgb GlazingColour = new(0x7F, 0xA8, 0xC0);
+
+    /// <summary>
+    /// Each piece cut through a wall, floor or ceiling given where the line cuts the voids of what is
+    /// fixed to it (round 231) - a cabinet's recess, a downlight's hole - those that reach the piece.
+    /// </summary>
+    private static IEnumerable<SectionPiece> Cut(BimDocument document, SectionMarker marker, IEnumerable<SectionPiece> pieces)
+    {
+        var known = new Dictionary<Guid, IReadOnlyList<IReadOnlyList<(double X, double Y)>>>();
+        IReadOnlyList<IReadOnlyList<(double X, double Y)>> CutsOf(Guid host)
+        {
+            if (known.TryGetValue(host, out var found)) return found;
+            return known[host] = HostCuts.Of(document, host)
+                .SelectMany(cut => HostCuts.Across(cut.Solid, marker))
+                .Select(loop => (IReadOnlyList<(double X, double Y)>)loop.Select(point => (point.X, point.Y)).ToList())
+                .ToList();
+        }
+
+        foreach (var piece in pieces)
+        {
+            if (piece.Depth != SectionDepth.Cut || piece.ElementId == Guid.Empty)
+            {
+                yield return piece;
+                continue;
+            }
+
+            var reaching = CutsOf(piece.ElementId)
+                .Where(loop => loop.Min(p => p.X) < piece.Bounds.Right && loop.Max(p => p.X) > piece.Bounds.Left &&
+                               loop.Min(p => p.Y) < piece.Bounds.Top && loop.Max(p => p.Y) > piece.Bounds.Bottom)
+                .ToList();
+            yield return reaching.Count == 0 ? piece : piece with { Cuts = reaching };
+        }
+    }
 
     public static SectionDrawing Build(BimDocument document, SectionMarker marker, Func<Element, bool>? shows = null)
     {
@@ -318,7 +357,7 @@ public static class SectionProjection
             return distance;
         }
 
-        var ordered = pieces
+        var ordered = Cut(document, marker, pieces)
             .Where(piece => !piece.Bounds.IsEmpty)
             .OrderBy(piece => (int)piece.Depth)
             .ThenByDescending(piece => piece.Depth == SectionDepth.Seen ? piece.Distance ?? Distance(piece.ElementId) : 0)

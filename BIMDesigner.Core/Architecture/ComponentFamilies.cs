@@ -9,6 +9,19 @@ using PartShape = BIMDesigner.Core.Views.ComponentModel.PartShape;
 
 namespace BIMDesigner.Core.Architecture;
 
+/// <summary>What a family's void cuts (round 231).</summary>
+public enum VoidCuts
+{
+    /// <summary>Its family's own solids, and the wall, floor or ceiling a component of it is fixed to where it reaches into it.</summary>
+    Everything,
+
+    /// <summary>Only its family's own solids: a notch out of a leg, what it is fixed to left whole.</summary>
+    OwnSolids,
+
+    /// <summary>Only the wall, floor or ceiling a component of it is fixed to: a recess for a cabinet whose body sits in it, left whole.</summary>
+    FixedTo
+}
+
 /// <summary>The simple solids a family of your own is drawn with.</summary>
 public enum SolidShape
 {
@@ -100,6 +113,12 @@ public sealed class ComponentSolid
 
     /// <summary>Whether it is a void: not drawn itself, but cut out of the solids it runs into - a hole through a top, a notch out of a leg.</summary>
     public bool IsVoid { get; set; }
+
+    /// <summary>
+    /// For a void, what it cuts: the family's own solids and the wall, floor or ceiling a component of it is fixed to, where it
+    /// reaches into it - or only one of them (round 231).
+    /// </summary>
+    public VoidCuts Cuts { get; set; }
 
     /// <summary>
     /// Formulas of the family's parameters driving where it is and how big - by what they drive:

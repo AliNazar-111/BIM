@@ -1458,6 +1458,9 @@ internal sealed class ComponentSolidDto
     public List<double>? Path { get; set; }
     public bool? ClosedPath { get; set; }
     public bool? Void { get; set; }
+
+    /// <summary>For a void, what it cuts where not everything it reaches: OwnSolids, or FixedTo (round 231).</summary>
+    public string? VoidCuts { get; set; }
     public Dictionary<string, string>? Formulas { get; set; }
 
     /// <summary>How much each side of its outline or section, and each stretch of its path, bows into an arc; none where none does.</summary>

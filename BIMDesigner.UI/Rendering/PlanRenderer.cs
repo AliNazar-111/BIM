@@ -335,8 +335,8 @@ public sealed partial class PlanRenderer
         foreach (var slab in OnActiveLevel<Slab>())
             Styled(dc, slab, d =>
             {
-                if (reflected && slab is Ceiling ceiling) DrawCeiling(d, ceiling);
-                else DrawSlab(d, slab);
+                if (reflected && slab is Ceiling ceiling) DrawCutSlab(d, ceiling, fromBelow: true, c => DrawCeiling(c, ceiling));
+                else DrawCutSlab(d, slab, fromBelow: false, c => DrawSlab(c, slab));
             });
 
         // Fascias and gutters round the roofs: the strip each covers, seen from above.
@@ -378,10 +378,10 @@ public sealed partial class PlanRenderer
         if (!underlay) DrawUnderlays(dc);
         if (!underlay) DrawLinks(dc);
 
-        foreach (var wall in OnActiveLevel<Wall>()) Styled(dc, wall, d => DrawWall(d, wall));
+        foreach (var wall in OnActiveLevel<Wall>()) Styled(dc, wall, d => DrawCutWall(d, wall));
 
         // Walls from a level below standing up through this one, cut where this plan cuts - a split-level house's (round 143).
-        foreach (var wall in StandingThrough()) Styled(dc, wall, d => DrawWall(d, wall));
+        foreach (var wall in StandingThrough()) Styled(dc, wall, d => DrawCutWall(d, wall));
         foreach (var opening in OnActiveLevel<Opening>()) Styled(dc, opening, d => DrawOpening(d, opening));
 
         // A column is construction like a wall, and is drawn over it where it is built into one.
