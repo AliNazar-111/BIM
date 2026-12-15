@@ -92,7 +92,7 @@ internal sealed class AnalyticalModelWindow : System.Windows.Window
         {
             member.Name, Kind(member.Kind), string.Join(" - ", member.Nodes.Select(node => node.Name)), Units.Metres(member.Length, "0.00"),
             member.Section.Name, $"{member.Section.Material.Quality} ({member.Section.Material.Kind})",
-            member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist ? $"{member.StartRelease} / {member.EndRelease}, line at its {member.SystemLine.ToLowerInvariant()}" : $"line at its {member.SystemLine.ToLowerInvariant()}"
+            member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist or AnalyticalMemberKind.Brace ? $"{member.StartRelease} / {member.EndRelease}, line at its {member.SystemLine.ToLowerInvariant()}" : $"line at its {member.SystemLine.ToLowerInvariant()}"
         }).Concat(model.Panels.Select(panel => new[]
         {
             panel.Name, panel.Kind == AnalyticalPanelKind.GroundSlab ? "Slab on the ground" : panel.Kind.ToString(), string.Join(" - ", panel.Outline.Select(node => node.Name)),

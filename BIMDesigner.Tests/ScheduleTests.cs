@@ -337,7 +337,9 @@ public class ScheduleTests
         Assert.Contains("Wall Schedule", csv);
         Assert.Contains("Mark,Length", csv);
         Assert.Contains("W1", csv);
-        Assert.Contains("Total (1)", csv);
+        // The total as a sheet sets it: its label in the first column without a total, the length under Length.
+        Assert.Matches(@"(?m)^W1,\S", csv);
+        Assert.Matches(@"(?m)^Total: 1,\S", csv);
     }
 
     [Fact]

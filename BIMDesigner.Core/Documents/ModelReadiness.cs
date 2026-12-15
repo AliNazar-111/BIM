@@ -70,7 +70,7 @@ public static class ModelReadiness
 
         // The structure.
         var ends = new List<(Element Member, string What, bool Given)>();
-        foreach (var beam in document.All<Beam>().Where(beam => Beams.TypeOf(document, beam) is { Section: BeamSection.IBeam, Material: BeamMaterial.Steel }))
+        foreach (var beam in document.All<Beam>().Where(beam => beam.Usage != BeamUsage.Brace && Beams.TypeOf(document, beam) is { Section: BeamSection.IBeam, Material: BeamMaterial.Steel }))
         {
             if (Beams.HeldBy(document, beam, true) is not null) ends.Add((beam, $"{Reinforcement.MemberLabel(document, beam)}'s start", beam.StartJoint.Length > 0));
             if (Beams.HeldBy(document, beam, false) is not null) ends.Add((beam, $"{Reinforcement.MemberLabel(document, beam)}'s end", beam.EndJoint.Length > 0));

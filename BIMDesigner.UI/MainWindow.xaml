@@ -415,6 +415,8 @@
                                   ToolTip="The Home User Guide as a PDF: heating, ventilation, electricity made on site, staying cool"/>
                         <MenuItem Header="Export _gbXML..." Click="OnExportGbXml"
                                   ToolTip="The building for energy analysis - OpenStudio and EnergyPlus, IES VE, DesignBuilder: each room a space, its walls, floors and roofs at their centre lines with their constructions and U-values, its windows and doors"/>
+                        <MenuItem Header="Export 3D _Model (glTF, FBX)..." Click="OnExportModel3D"
+                                  ToolTip="The 3D model for Blender, Twinmotion, Lumion, Unreal or a web viewer: as glTF or FBX, each element on its storey with its id, category and type, in its materials' colours and patterns - what the 3D view shows, or the whole model if it is not open"/>
                         <MenuItem Header="Export Plan to D_WG or DXF..." Click="OnExportPlanCad"
                                   ToolTip="The plan shown, as a DWG or DXF drawing at full size in millimetres, each kind of element on its own layer"/>
                         <MenuItem Header="Export This Sheet to DWG or DX_F..." Click="OnExportSheetCad"
@@ -602,6 +604,9 @@
                                 <RadioButton x:Name="BeamTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.Beam}"
                                              Content="Beam" Checked="OnToolChanged"
                                              ToolTip="Beam: click where it starts and where it ends - it hangs from this level, its top there, under the floor it carries, and the next starts where it ended. Steel universal beams and wide flanges, C24 timber, GL24h glulam and concrete. A stair's headroom is measured to its underside, and it says when it crosses a doorway below the door's head"/>
+                                <RadioButton x:Name="BraceTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.Brace}"
+                                             Content="Brace" Checked="OnToolChanged"
+                                             ToolTip="Brace: click where its foot is and where its top is - it runs up from this level to the one over it, pinned to the columns and beams it meets, and carries the frame's sideways loads in the analysis. Hollow sections - CHS, SHS and HSS - or any beam type; Crossed puts in an X. Its Properties say how slender it is against the 180 (UK) or 200 (US) a brace is kept to"/>
                                 <RadioButton x:Name="JoistsTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.Joists}"
                                              Content="Joists" Checked="OnToolChanged"
                                              ToolTip="Joist layout: click the corners of the outline the joists fill. They run across the short way at the spacing on the option bar - 400 is usual - and stop short of a stairwell or shaft in the floor they carry, trimmers across its ends. Joist Direction in Properties turns them"/>
@@ -2259,6 +2264,24 @@
                              ToolTip="How far above this level its top is: 0 for its top at the level, under the floor; minus to hang it lower"/>
                 </StackPanel>
 
+                <StackPanel x:Name="BraceOptions" Orientation="Horizontal" Visibility="Collapsed">
+                    <TextBlock Text="Brace" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="BraceTypePicker" Style="{StaticResource OptionCombo}" MinWidth="170"
+                              DisplayMemberPath="Name" SelectionChanged="OnBraceOptionChanged"
+                              ToolTip="Its section: a round or square hollow section, as a brace usually is, or any other beam type"/>
+                    <TextBlock Text="Foot" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                    <TextBox x:Name="BraceBaseOffsetBox" MinWidth="50" VerticalAlignment="Center" LostFocus="OnBraceOptionChanged"
+                             ToolTip="How far above this level its foot is: 0 at the level, where the column stands"/>
+                    <TextBlock Text="Top" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                    <ComboBox x:Name="BraceTopLevelPicker" Style="{StaticResource OptionCombo}" MinWidth="130"
+                              SelectionChanged="OnBraceOptionChanged"
+                              ToolTip="The level its top is at: the next one up, or one higher for a brace across two storeys"/>
+                    <TextBox x:Name="BraceTopOffsetBox" MinWidth="50" Margin="6,0,0,0" VerticalAlignment="Center" LostFocus="OnBraceOptionChanged"
+                             ToolTip="How far above that level its top is: 0 at the level, where the beam meets the column"/>
+                    <CheckBox x:Name="BraceCrossedBox" Content="Crossed" VerticalAlignment="Center" Margin="12,0,0,0" Click="OnBraceOptionChanged"
+                              ToolTip="Two braces at once, one each way across the bay - an X"/>
+                </StackPanel>
+
                 <StackPanel x:Name="TerrainOptions" Orientation="Horizontal" Visibility="Collapsed">
                     <TextBlock Text="Elevation" VerticalAlignment="Center" Margin="0,0,6,0"/>
                     <TextBox x:Name="GroundElevationBox" MinWidth="70" VerticalAlignment="Center" LostFocus="OnGroundOptionChanged"
@@ -3267,7 +3290,8 @@
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate>
                                     <Border Background="{StaticResource Bg.Elevated}" Padding="10,5" Margin="0,4,0,0">
-                                        <TextBlock FontWeight="SemiBold" Text="{Binding Name, Mode=OneWay}"
+                                        <TextBlock FontWeight="SemiBold" Text="{Binding Name.Text, Mode=OneWay}"
+                                                   Margin="{Binding Name.Indent, Mode=OneWay}"
                                                    Foreground="{StaticResource Accent}"/>
                                     </Border>
                                 </DataTemplate>

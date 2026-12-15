@@ -215,6 +215,16 @@ public static class SectionProjection
             foreach (var column in document.All<Column>().Where(column => shows(column)))
                 Guarded(column, () => AddColumn(document, marker, column, pieces));
 
+            // A column the cut misses, seen beyond it: what of it is not buried in a wall there (round 234).
+            foreach (var column in document.All<Column>().Where(column => shows(column) && Ahead(marker, column.Location, column.Location, 1000)))
+                Guarded(column, () =>
+                {
+                    if (document.FindType<ColumnType>(column.TypeId) is not { Width: > 0, Depth: > 0 } type) return;
+                    var middle = (column.GetBaseElevation(document) + column.GetTopElevation(document)) / 2;
+                    if (ColumnJoins.CutByWalls(document, column, type, column.SectionAt(type), middle).IsEmpty) return;
+                    AddSeen(marker, ModelMeshBuilder.BuildColumn(document, column), pieces, whole: true);
+                });
+
             // What is built only as a solid - a chimney with its breasts, flues, damper, cap and
             // pots; a piece of furniture; a downpipe; a roof drain's pipe - is cut as it is built.
             // Only those near enough the line to be cut are built: building a solid costs more than cutting it.
@@ -230,8 +240,17 @@ public static class SectionProjection
                 AddCut(marker, RailingModel.Meshes(document, railing), pieces);
             foreach (var ground in document.All<Toposurface>().Where(ground => shows(ground)))
                 AddCut(marker, Terrains.Meshes(document, ground), pieces);
-            foreach (var beam in document.All<Beam>().Where(beam => shows(beam) && Near(marker, beam.Start, beam.Length + 500)))
-                if (Beams.Mesh(document, beam) is { } beamMesh) AddCut(marker, new[] { beamMesh }, pieces);
+            // A beam or brace where the cut goes through it, and what of it is beyond the cut - a brace up a bay beyond seen as the line up it
+            // that an elevation shows (round 234).
+            foreach (var beam in document.All<Beam>().Where(beam => shows(beam)))
+            {
+                var (cut, seen) = (Near(marker, beam.Start, beam.Length + 500), Ahead(marker, beam.Start, beam.End, 1000));
+                if ((cut || seen) && Beams.Mesh(document, beam) is { } beamMesh)
+                {
+                    if (cut) AddCut(marker, new[] { beamMesh }, pieces);
+                    if (seen) AddSeen(marker, new[] { beamMesh }, pieces, whole: false);
+                }
+            }
             foreach (var system in document.All<BeamSystem>().Where(system => shows(system) && system.Boundary.Any(point => Near(marker, point, 20000))))
                 AddCut(marker, BeamSystems.Meshes(document, system), pieces);
             // The pipes and ducts stopping at their fittings, and the fittings (round 187).
@@ -364,6 +383,62 @@ public static class SectionProjection
             .ToList();
 
         return new SectionDrawing(marker.Name, marker.Length, ordered, levels) { Grids = grids.OrderBy(grid => grid.Along).ToList() };
+    }
+
+    /// <summary>Whether a straight run between two points in plan may be seen beyond the cut: some of it in front of the viewer, within the section's depth and across its width, give or take a reach.</summary>
+    private static bool Ahead(SectionMarker marker, Point2D from, Point2D to, double reach)
+    {
+        var (a, b) = (marker.DepthOf(from), marker.DepthOf(to));
+        var (c, d) = (marker.DistanceAlong(from), marker.DistanceAlong(to));
+        return Math.Max(a, b) > -reach && Math.Min(a, b) < marker.ViewDepth + reach && Math.Max(c, d) > -reach && Math.Min(c, d) < marker.Length + reach;
+    }
+
+    /// <summary>
+    /// A straight member seen beyond the cut - a beam, a brace, a column: its solid kept to what is in front of the viewer and within the section's depth,
+    /// and drawn as the outline of that seen square on, each corner where it falls along the section and how high. Whole: only where all of it is in front -
+    /// a column the cut goes through is drawn as it is cut, and nothing of it is seen past that.
+    /// </summary>
+    private static void AddSeen(SectionMarker marker, IEnumerable<Mesh3D> meshes, List<SectionPiece> pieces, bool whole)
+    {
+        foreach (var mesh in meshes)
+        {
+            double Depth(Point3D point) => marker.DepthOf(new Point2D(point.X, point.Y));
+            var (positions, indices) = (mesh.Positions, mesh.Indices);
+            if (positions.Count == 0 || (whole && positions.Any(point => Depth(point) <= Epsilon))) continue;
+
+            // Each corner in front and within the depth, and where an edge passes through the cut plane or the far clip.
+            var kept = new List<Point3D>();
+            for (var i = 0; i + 2 < indices.Count; i += 3)
+            for (var k = 0; k < 3; k++)
+            {
+                var (a, b) = (positions[indices[i + k]], positions[indices[i + (k + 1) % 3]]);
+                var (da, db) = (Depth(a), Depth(b));
+                if (da >= 0 && da <= marker.ViewDepth) kept.Add(a);
+                foreach (var plane in new[] { 0, marker.ViewDepth })
+                    if ((da - plane) * (db - plane) < 0)
+                    {
+                        var t = (plane - da) / (db - da);
+                        kept.Add(new Point3D(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.Z + (b.Z - a.Z) * t));
+                    }
+            }
+
+            if (kept.Count < 3) continue;
+            var hull = ComponentMeshes.ConvexHull(kept.Select(point => new Point2D(marker.DistanceAlong(new Point2D(point.X, point.Y)), point.Z)).Distinct().ToList());
+            var shape = ClipTo(hull, point => point.X, 0, marker.Length);
+            if (shape.Count < 3 || Math.Abs(Polygon2D.SignedArea(shape)) < 100) continue;
+
+            pieces.Add(new SectionPiece(
+                new SectionRect(shape.Min(point => point.X), shape.Min(point => point.Y), shape.Max(point => point.X), shape.Max(point => point.Y)),
+                SectionPart.Frame,
+                SectionDepth.Seen,
+                mesh.Colour,
+                mesh.Description,
+                mesh.ElementId)
+            {
+                Shape = shape.Select(point => (point.X, point.Y)).ToList(),
+                Distance = kept.Min(Depth)
+            });
+        }
     }
 
     /// <summary>Whether a point is within a reach of the cut line, either side of it and past neither end by more.</summary>

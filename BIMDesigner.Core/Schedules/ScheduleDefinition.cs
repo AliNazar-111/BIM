@@ -31,6 +31,60 @@ public sealed class ScheduleFilter
     public string Value { get; set; }
 }
 
+/// <summary>What the line closing each group of a sort level says before its totals, or the grand total's - Revit's footer choices.</summary>
+public enum ScheduleFooter
+{
+    /// <summary>"Kitchen: 6", and the totals.</summary>
+    TitleCountAndTotals,
+
+    /// <summary>"Kitchen", and the totals.</summary>
+    TitleAndTotals,
+
+    /// <summary>"6", and the totals.</summary>
+    CountAndTotals,
+
+    /// <summary>The totals alone.</summary>
+    TotalsOnly
+}
+
+/// <summary>
+/// One level of a schedule's sorting (round 233): the field the rows are put in order of once the
+/// levels before it have had theirs - sort by Level, then by Type, then by Mark - and whether each
+/// run of rows alike in it, and in those before it, is headed with its value, closed with its
+/// count and subtotals, and followed by a blank line.
+/// </summary>
+public sealed class ScheduleSortLevel
+{
+    public ScheduleSortLevel(string field, bool descending = false)
+    {
+        Field = field;
+        Descending = descending;
+    }
+
+    public string Field { get; set; }
+
+    public bool Descending { get; set; }
+
+    /// <summary>A line over each group giving its value.</summary>
+    public bool Header { get; set; }
+
+    /// <summary>A line under each group with its count and subtotals.</summary>
+    public bool Footer { get; set; }
+
+    /// <summary>What the footer says before its subtotals.</summary>
+    public ScheduleFooter FooterShows { get; set; } = ScheduleFooter.TitleCountAndTotals;
+
+    /// <summary>An empty line after each group.</summary>
+    public bool BlankLine { get; set; }
+
+    /// <summary>Whether the level parts the rows into groups, or only puts them in order.</summary>
+    public bool Groups => Header || Footer || BlankLine;
+
+    public ScheduleSortLevel Copy() => new(Field, Descending) { Header = Header, Footer = Footer, FooterShows = FooterShows, BlankLine = BlankLine };
+
+    public override string ToString() => $"{Field}{(Descending ? " descending" : string.Empty)}{(Groups ? " grouped" : string.Empty)}";
+}
+
 /// <summary>
 /// What a schedule reports: which category, which fields, in what order
 /// (specification section 6.4).
@@ -61,19 +115,72 @@ public sealed class ScheduleDefinition
 
     public List<ScheduleFilter> Filters { get; } = new();
 
-    /// <summary>Field to sort by. Null leaves the rows in model order.</summary>
-    public string? SortBy { get; set; }
-
-    public bool SortDescending { get; set; }
+    /// <summary>
+    /// How the rows are put in order, level by level, and which levels part them into groups -
+    /// "doors by level, then by type", each group with its own heading and subtotals. Grouping is
+    /// what turns a list into a document. None leaves the rows in model order.
+    /// </summary>
+    public List<ScheduleSortLevel> Sorting { get; } = new();
 
     /// <summary>
-    /// Field to group rows under. Grouping is what turns a list into a document: "doors by
-    /// level", "walls by type", each with its own subtotal.
+    /// The field the rows are sorted by within their groups: the first level that does not group,
+    /// or the first that does where every one groups. Setting it makes that level the one given,
+    /// after the grouping levels; null takes it away.
     /// </summary>
-    public string? GroupBy { get; set; }
+    public string? SortBy
+    {
+        get => (Sorting.FirstOrDefault(level => !level.Groups) ?? Sorting.FirstOrDefault())?.Field;
+        set
+        {
+            var at = Sorting.FindIndex(level => !level.Groups);
+            var descending = at >= 0 && Sorting[at].Descending;
+            if (at >= 0) Sorting.RemoveAt(at);
+            if (string.IsNullOrWhiteSpace(value) || Sorting.Any(level => Same(level.Field, value))) return;
+            var after = Sorting.FindLastIndex(level => level.Groups) + 1;
+            Sorting.Insert(after, new ScheduleSortLevel(value, descending));
+        }
+    }
 
-    /// <summary>Whether to total the numeric columns.</summary>
+    /// <summary>
+    /// The field of the outermost groups: the first level that groups. Setting it makes that level
+    /// the first, headed and subtotalled; null takes it away.
+    /// </summary>
+    public string? GroupBy
+    {
+        get => Sorting.FirstOrDefault(level => level.Groups)?.Field;
+        set
+        {
+            var at = Sorting.FindIndex(level => level.Groups);
+            if (at >= 0) Sorting.RemoveAt(at);
+            if (string.IsNullOrWhiteSpace(value)) return;
+            var same = Sorting.FindIndex(level => Same(level.Field, value));
+            var descending = same >= 0 && Sorting[same].Descending;
+            if (same >= 0) Sorting.RemoveAt(same);
+            Sorting.Insert(0, new ScheduleSortLevel(value, descending) { Header = true, Footer = true });
+        }
+    }
+
+    /// <summary>The levels a saved file's single sort and group stand for: the group first, headed and - where it was totalled - subtotalled; then the sort.</summary>
+    public static IEnumerable<ScheduleSortLevel> LevelsOf(string? sortBy, bool descending, string? groupBy, bool subtotals)
+    {
+        if (!string.IsNullOrWhiteSpace(groupBy))
+            yield return new ScheduleSortLevel(groupBy, Same(groupBy, sortBy) && descending) { Header = true, Footer = subtotals };
+        if (!string.IsNullOrWhiteSpace(sortBy) && !Same(groupBy, sortBy))
+            yield return new ScheduleSortLevel(sortBy, descending);
+    }
+
+    private static bool Same(string? one, string? other) => string.Equals(one?.Trim(), other?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether to give the whole schedule's count and totals at its foot.</summary>
     public bool ShowTotals { get; set; } = true;
+
+    /// <summary>What the grand total line says before its totals.</summary>
+    public ScheduleFooter GrandTotalShows { get; set; } = ScheduleFooter.TitleCountAndTotals;
+
+    /// <summary>What the grand total line calls itself.</summary>
+    public string GrandTotalTitle { get; set; } = DefaultGrandTotalTitle;
+
+    public const string DefaultGrandTotalTitle = "Total";
 
     /// <summary>
     /// Whether every element is a row of its own, or those alike in every field but the counted
@@ -141,9 +248,10 @@ public sealed class ScheduleDefinition
     {
         var copy = new ScheduleDefinition(name, Category, Fields.ToArray())
         {
-            SortBy = SortBy, SortDescending = SortDescending, GroupBy = GroupBy, ShowTotals = ShowTotals,
+            ShowTotals = ShowTotals, GrandTotalShows = GrandTotalShows, GrandTotalTitle = GrandTotalTitle,
             Itemize = Itemize, ShowFormatsOnSheets = ShowFormatsOnSheets, IncludeLinks = IncludeLinks, KeyName = KeyName
         };
+        copy.Sorting.AddRange(Sorting.Select(level => level.Copy()));
         copy.Keys.AddRange(Keys.Select(key => key.CopyFor(copy)));
         copy.Filters.AddRange(Filters.Select(filter => new ScheduleFilter(filter.Field, filter.Comparison, filter.Value)));
         foreach (var field in NotTotalled) copy.NotTotalled.Add(field);
@@ -155,8 +263,10 @@ public sealed class ScheduleDefinition
     /// <summary>Everything this definition says, made the same as another's - for undoing an edit to it.</summary>
     public void CopyFrom(ScheduleDefinition other)
     {
-        (Name, Category, SortBy, SortDescending, GroupBy, ShowTotals, Itemize, ShowFormatsOnSheets, IncludeLinks) =
-            (other.Name, other.Category, other.SortBy, other.SortDescending, other.GroupBy, other.ShowTotals, other.Itemize, other.ShowFormatsOnSheets, other.IncludeLinks);
+        (Name, Category, ShowTotals, GrandTotalShows, GrandTotalTitle, Itemize, ShowFormatsOnSheets, IncludeLinks) =
+            (other.Name, other.Category, other.ShowTotals, other.GrandTotalShows, other.GrandTotalTitle, other.Itemize, other.ShowFormatsOnSheets, other.IncludeLinks);
+        Sorting.Clear();
+        Sorting.AddRange(other.Sorting.Select(level => level.Copy()));
         Fields.Clear();
         Fields.AddRange(other.Fields);
         Filters.Clear();

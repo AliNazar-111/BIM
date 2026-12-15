@@ -14,34 +14,19 @@ namespace BIMDesigner.Infrastructure.Serialization;
 /// </summary>
 public static class ScheduleCsv
 {
+    /// <summary>
+    /// The schedule line for line as a sheet sets it out (round 233): its title, its headings, each
+    /// group's heading, rows, footer and blank line as its sort level asks, and the grand total.
+    /// </summary>
     public static string Write(ScheduleResult schedule)
     {
         var text = new StringBuilder();
-
-        text.AppendLine(Escape(schedule.Definition.Name));
-        text.AppendLine();
-
-        text.AppendLine(string.Join(",", schedule.Columns.Select(column => Escape(column.Field))));
-
-        if (schedule.Groups.Count > 0)
+        foreach (var line in ScheduleTable.Of(schedule, withFormats: false).Lines)
         {
-            foreach (var group in schedule.Groups)
-            {
-                text.AppendLine(Escape(group.Heading));
-
-                foreach (var row in group.Rows) WriteRow(text, schedule, row);
-
-                if (schedule.Definition.ShowTotals)
-                    WriteTotals(text, schedule, group.Subtotals, $"Subtotal ({group.Rows.Count})");
-            }
+            if (line.Spans) text.AppendLine(Escape(line.Cells[0]));
+            else text.AppendLine(string.Join(",", line.Cells.Select(Escape)));
+            if (line.Kind == ScheduleLineKind.Title) text.AppendLine();
         }
-        else
-        {
-            foreach (var row in schedule.Rows) WriteRow(text, schedule, row);
-        }
-
-        if (schedule.Definition.ShowTotals)
-            WriteTotals(text, schedule, schedule.Totals, $"Total ({schedule.Count})");
 
         return text.ToString();
     }
@@ -71,25 +56,6 @@ public static class ScheduleCsv
             Escape(totals.Sum(total => total.Cost).ToString("0.00"))));
 
         return text.ToString();
-    }
-
-    private static void WriteRow(StringBuilder text, ScheduleResult schedule, ScheduleRow row) =>
-        text.AppendLine(string.Join(",",
-            schedule.Columns.Select(column => Escape(row.Text(column.Field)))));
-
-    private static void WriteTotals(
-        StringBuilder text, ScheduleResult schedule,
-        IReadOnlyDictionary<string, double> totals, string label)
-    {
-        var cells = schedule.Columns.Select((column, index) =>
-        {
-            if (index == 0) return Escape(label);
-            if (!column.IsTotalled || !totals.TryGetValue(column.Field, out var value)) return string.Empty;
-
-            return Escape(ParameterTotalText(column, value));
-        });
-
-        text.AppendLine(string.Join(",", cells));
     }
 
     /// <summary>A total formatted in its column's own units.</summary>

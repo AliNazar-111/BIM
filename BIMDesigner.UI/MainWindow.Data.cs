@@ -254,6 +254,52 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// The 3D model for a visualisation program - Blender, Twinmotion, Lumion, Unreal, a web viewer - as glTF or FBX: what the
+    /// 3D view shows, as its filters, hidden storeys and kinds and its section box have it, or the whole model where it is not open.
+    /// </summary>
+    private void OnExportModel3D(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export 3D Model",
+            Filter = "glTF, one file (*.glb)|*.glb|glTF with a .bin beside it (*.gltf)|*.gltf|FBX (*.fbx)|*.fbx",
+            DefaultExt = ".glb",
+            FileName = $"{Sanitised(_document.ProjectInformation.Name, "Project")}.glb"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        try
+        {
+            ExportModelTo(dialog.FileName);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, $"Could not write the 3D model.\n\n{exception.Message}", "Export 3D Model", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    /// <summary>The 3D model written to a file, glTF or FBX by its extension, and said in the status bar: what went in it.</summary>
+    private ModelScene ExportModelTo(string path)
+    {
+        var fbx = Path.GetExtension(path).Equals(".fbx", StringComparison.OrdinalIgnoreCase);
+        var shown = ModelPanel.Visibility == Visibility.Visible ? Model3D.ShownMeshes() : null;
+        var scene = Busy.Run(this, "Export 3D Model", fbx ? "Exporting FBX..." : "Exporting glTF...", _ =>
+        {
+            var built = ModelScene.Of(_document, shown ?? ModelMeshBuilder.Build(_document));
+            if (fbx) FbxExport.Write(path, built);
+            else GltfExport.Write(path, built);
+            return built;
+        });
+        var elements = scene.Nodes.Count();
+        StatusHint.Text = elements == 0
+            ? $"Exported {Path.GetFileName(path)} - but {(shown is null ? "the model has" : "the 3D view shows")} nothing to put in it."
+            : $"Exported {Path.GetFileName(path)}: {elements} element{(elements == 1 ? string.Empty : "s")} on {scene.Storeys.Count} storey{(scene.Storeys.Count == 1 ? string.Empty : "s")}, "
+              + $"{scene.TriangleCount:N0} triangles, {scene.Looks.Count} material{(scene.Looks.Count == 1 ? string.Empty : "s")} ({scene.TexturedLooks} with its pattern's picture) - "
+              + $"{(shown is null ? "the whole model" : "what the 3D view shows")}, in {(fbx ? "centimetres" : "metres")} with Y up.";
+        return scene;
+    }
+
     /// <summary>Who it is from - its Contact row - and the currency, asked for; null if cancelled.</summary>
     private CobieOptions? AskCobie()
     {

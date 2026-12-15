@@ -99,7 +99,9 @@ public partial class PlanView
 
             var (a, b) = (At(member.Start.At), At(member.End.At));
             dc.DrawLine(AnalyticalMemberPen, a, b);
-            if (member.Kind != AnalyticalMemberKind.Joist) Label(member.Name, new Point((a.X + b.X) / 2, (a.Y + b.Y) / 2), AnalyticalMemberBrush);
+            // A brace's name a third of the way up from its foot: two crossed up one bay are one line in plan, each named at its own end of it.
+            var along = member.Kind == AnalyticalMemberKind.Brace ? 1.0 / 3 : 0.5;
+            if (member.Kind != AnalyticalMemberKind.Joist) Label(member.Name, a + (b - a) * along, AnalyticalMemberBrush);
         }
 
         // The supports.

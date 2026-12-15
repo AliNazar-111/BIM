@@ -447,16 +447,18 @@ public static class BaseQuantities
         return Prismatic("Qto_ColumnBaseQuantities", length, area, perimeter, density);
     }
 
-    /// <summary>A beam: its length along it, rise and all, its section - an I's flanges and web - and what it weighs a metre by its length.</summary>
+    /// <summary>A beam: its length along it, rise and all, its section - an I's flanges and web, a hollow section's ring - and what it weighs a metre by its length. A brace's as the member it goes to IFC as.</summary>
     public static QuantitySet Beam(BimDocument document, Beam beam)
     {
         var type = Beams.TypeOf(document, beam);
-        var rise = Beams.Top(document, beam, 1) - Beams.Top(document, beam, 0);
-        var length = Math.Sqrt(beam.Length * beam.Length + rise * rise);
-        var perimeter = type.Section == BeamSection.IBeam
-            ? 4 * type.Width + 2 * type.Depth - 2 * type.WebThickness
-            : 2 * (type.Width + type.Depth);
-        return Prismatic("Qto_BeamBaseQuantities", length, type.SectionArea, perimeter, BeamType.Density(type.Material));
+        var length = Beams.TrueLength(document, beam);
+        var perimeter = type.Section switch
+        {
+            BeamSection.IBeam => 4 * type.Width + 2 * type.Depth - 2 * type.WebThickness,
+            BeamSection.HollowRound => Math.PI * type.Width,
+            _ => 2 * (type.Width + type.Depth)
+        };
+        return Prismatic(beam.Usage == BeamUsage.Brace ? "Qto_MemberBaseQuantities" : "Qto_BeamBaseQuantities", length, type.SectionArea, perimeter, BeamType.Density(type.Material));
     }
 
     /// <summary>A member - a mullion or transom - of a length, its section and surfaces from its body as drawn.</summary>

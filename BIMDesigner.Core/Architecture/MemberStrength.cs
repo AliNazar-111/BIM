@@ -258,7 +258,7 @@ public static class MemberStrength
     /// <summary>Whether a floor or roof plate runs along a member, within 600 mm of it.</summary>
     private static bool UnderAFloor(AnalyticalModel model, AnalyticalMember member)
     {
-        if (member.Kind == AnalyticalMemberKind.Column) return false;
+        if (member.Kind is AnalyticalMemberKind.Column or AnalyticalMemberKind.Brace) return false;
         var middle = new Point3D((member.Start.At.X + member.End.At.X) / 2, (member.Start.At.Y + member.End.At.Y) / 2, (member.Start.At.Z + member.End.At.Z) / 2);
         return model.Panels.Any(panel =>
         {

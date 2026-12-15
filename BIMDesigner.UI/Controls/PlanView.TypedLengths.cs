@@ -48,6 +48,7 @@ public partial class PlanView
             PlanTool.Grid when _pendingWallStart is { } from => new DrawnLine(from, _cursorModel, point => { PlaceGridPoint(point); return true; }),
             PlanTool.Section when _pendingWallStart is { } from => new DrawnLine(from, _cursorModel, point => { PlaceSectionPoint(point); return true; }),
             PlanTool.Beam when _beamStart is { } from => new DrawnLine(from, _beamHover ?? _cursorModel, ClickBeam),
+            PlanTool.Brace when _braceStart is { } from => new DrawnLine(from, _braceHover ?? _cursorModel, ClickBrace),
             PlanTool.RoomSeparator when _separatorStart is { } from => new DrawnLine(from, _separatorHover ?? _cursorModel, ClickRoomSeparator),
             PlanTool.CavityBarrier when _barrierStart is { } from => new DrawnLine(from, _barrierHover ?? _cursorModel, ClickCavityBarrier),
             PlanTool.DetailLine when _detailStart is { } from => new DrawnLine(from, _detailHover ?? _cursorModel, ClickDetailLine),

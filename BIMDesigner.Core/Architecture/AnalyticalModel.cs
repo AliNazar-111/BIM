@@ -44,7 +44,10 @@ public enum AnalyticalMemberKind
     Column,
     Beam,
     Joist,
-    GroundBeam
+    GroundBeam,
+
+    /// <summary>A brace: pinned at each end to the columns and beams it runs between, carrying the frame's sideways loads in tension and compression (round 234).</summary>
+    Brace
 }
 
 /// <summary>What a panel is.</summary>
@@ -350,7 +353,7 @@ public sealed class AnalyticalModel
         var said = new List<string>();
 
         if (members.Count == 1 && members[0] is var member)
-            said.Add($"{member.Name}: {Kind(member.Kind)} {member.Start.Name} to {member.End.Name}, {member.Section.Name} of {member.Section.Material.Quality}{(member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist ? $", {Release(member.StartRelease)} at its start and {Release(member.EndRelease)} at its end" : "")}.");
+            said.Add($"{member.Name}: {Kind(member.Kind)} {member.Start.Name} to {member.End.Name}, {member.Section.Name} of {member.Section.Material.Quality}{(member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist or AnalyticalMemberKind.Brace ? $", {Release(member.StartRelease)} at its start and {Release(member.EndRelease)} at its end" : "")}.");
         else if (members.Count > 1)
             said.Add($"{members.Count} {Kind(members[0].Kind)}s, {members[0].Name} to {members[^1].Name}, {members[0].Section.Name} of {members[0].Section.Material.Quality}.");
 
@@ -390,6 +393,7 @@ public sealed class AnalyticalModel
         AnalyticalMemberKind.Column => "a column",
         AnalyticalMemberKind.Joist => "a joist",
         AnalyticalMemberKind.GroundBeam => "a ground beam",
+        AnalyticalMemberKind.Brace => "a brace",
         _ => "a beam"
     };
 
@@ -469,11 +473,15 @@ public sealed class AnalyticalModel
         _ => AnalyticalMaterialKind.Timber
     }, material == BeamMaterial.Glulam);
 
-    /// <summary>A beam type's section.</summary>
-    public static AnalyticalSection SectionOf(BeamType type, AnalyticalMaterial material) =>
-        type.Section == BeamSection.IBeam && type.FlangeThickness > 0 && type.WebThickness > 0
-            ? ISection(type.Name, material, type.Depth, type.Width, type.FlangeThickness, type.WebThickness)
-            : Rectangle(type.Name, material, type.Depth, type.Width);
+    /// <summary>A beam type's section: an I, a pipe or a tube - a brace's hollow section - or a rectangle.</summary>
+    public static AnalyticalSection SectionOf(BeamType type, AnalyticalMaterial material) => type.Section switch
+    {
+        BeamSection.IBeam when type.FlangeThickness > 0 && type.WebThickness > 0 => ISection(type.Name, material, type.Depth, type.Width, type.FlangeThickness, type.WebThickness),
+        BeamSection.HollowRound when type.WallThickness > 0 && 2 * type.WallThickness < type.Width => Pipe(type.Name, material, type.Width, type.WallThickness),
+        BeamSection.HollowRound => new AnalyticalSection(type.Name, material, "Circle", new[] { type.Width }, Math.PI * type.Width * type.Width / 4, Math.PI * Math.Pow(type.Width, 4) / 64, Math.PI * Math.Pow(type.Width, 4) / 64),
+        BeamSection.HollowRectangular when type.WallThickness > 0 && 2 * type.WallThickness < Math.Min(type.Width, type.Depth) => Tube(type.Name, material, type.Depth, type.Width, type.WallThickness),
+        _ => Rectangle(type.Name, material, type.Depth, type.Width)
+    };
 
     /// <summary>A structural column type's section: a rectangle, an I, a round, a pipe or a tube - any other shape as the rectangle round it.</summary>
     public static AnalyticalSection SectionOf(ColumnType type, AnalyticalMaterial material) => type.Shape switch
@@ -849,7 +857,8 @@ public sealed class AnalyticalModel
                 // Its top up to the beam or concrete floor over it, its foot down to what is under it.
                 foreach (var beam in AllBeams())
                 {
-                    if (beam.Beam.Length < 1) continue;
+                    // A brace is pinned to a column where it meets it: it does not end it.
+                    if (beam.Beam.Length < 1 || beam.Beam.Usage == BeamUsage.Brace) continue;
                     var t = Architecture.Beams.Along(beam.Beam, column.Location);
                     var on = beam.Beam.Start + (beam.Beam.End - beam.Beam.Start) * t;
                     if (on.DistanceTo(column.Location) > Math.Max(Architecture.Beams.TypeOf(_document, beam.Beam).Width / 2, 50) + 50 && !(outline.Count >= 3 && Polygon2D.Contains(outline, on))) continue;
@@ -899,7 +908,8 @@ public sealed class AnalyticalModel
                 var material = MaterialOf(_document, type.Material, _document.FindMaterial(type.MaterialId));
                 // A beam drawn as a joist is one, as much as one of a layout: held along its top, sharing its load.
                 var isJoist = joist || beam.Usage == BeamUsage.Joist;
-                var member = new AnalyticalMember(element, isJoist ? AnalyticalMemberKind.Joist : AnalyticalMemberKind.Beam, SectionOf(type, material), beam.Justification switch
+                var isBrace = !joist && beam.Usage == BeamUsage.Brace;
+                var member = new AnalyticalMember(element, isBrace ? AnalyticalMemberKind.Brace : isJoist ? AnalyticalMemberKind.Joist : AnalyticalMemberKind.Beam, SectionOf(type, material), beam.Justification switch
                 {
                     BeamJustification.Centre => "Centre",
                     BeamJustification.Bottom => "Bottom",
@@ -921,16 +931,20 @@ public sealed class AnalyticalModel
                         var outline = physical.Outline(columnType);
                         if (!(outline.Count >= 3 && Polygon2D.Contains(outline, at)) && at.DistanceTo(physical.Location) > 150) continue;
                         var (low, high) = (column.Start.At.Z, column.End.At.Z);
-                        if (height < low - 50 || height > high + 600) continue;
+                        if (height < low - (isBrace ? 600 : 50) || height > high + 600) continue;
+
+                        // A brace to the column's foot or its top, where it is near either - its work point at the joint, as it is set out.
+                        if (isBrace && Math.Abs(height - low) <= 600 && Math.Abs(height - low) < Math.Abs(height - high)) return Point3D.On(physical.Location, low);
                         return Point3D.On(physical.Location, Math.Abs(height - high) <= 600 ? high : height);
                     }
 
-                    // Framing into another beam: to its line, at its height.
+                    // Framing into another beam: to its line, at its height. A brace runs to a beam's line along it as well as across it - up under the middle of a beam, a chevron's.
                     foreach (var carrier in all)
                     {
-                        if (ReferenceEquals(carrier.Beam, beam)) continue;
+                        // No beam frames into a brace, nor a brace into another.
+                        if (ReferenceEquals(carrier.Beam, beam) || carrier.Beam.Usage == BeamUsage.Brace) continue;
                         var way = carrier.Beam.End - carrier.Beam.Start;
-                        if (Math.Abs((at - other).NormalisedOrDefault(Vector2D.UnitX).Cross(way.NormalisedOrDefault(Vector2D.UnitX))) < Math.Sin(Math.PI / 18)) continue;
+                        if (!isBrace && Math.Abs((at - other).NormalisedOrDefault(Vector2D.UnitX).Cross(way.NormalisedOrDefault(Vector2D.UnitX))) < Math.Sin(Math.PI / 18)) continue;
                         var t = (at - carrier.Beam.Start).Dot(way) / way.Dot(way);
                         if (t < -0.01 || t > 1.01) continue;
                         var foot = carrier.Beam.Start + way * Math.Clamp(t, 0, 1);
@@ -941,8 +955,8 @@ public sealed class AnalyticalModel
                     }
 
                     // Bearing on a wall: to its plane, down onto its top where it stands just over it. Never up to it: a wall going on past a beam, up to a roof, holds it where it
-                    // is, and lifted to the top it would part from all that is framed to it at its own height.
-                    if (WallUnder(at, height) is { } under)
+                    // is, and lifted to the top it would part from all that is framed to it at its own height. A brace bears on no wall: it braces a frame.
+                    if (!isBrace && WallUnder(at, height) is { } under)
                     {
                         var top = under.Frame.TopAt(under.Along);
                         return Point3D.On(under.Frame.At(under.Along), height > top && height - top <= 600 ? top : height);
@@ -955,7 +969,7 @@ public sealed class AnalyticalModel
                 var end = End(beam.End, beam.Start, Architecture.Beams.Line(_document, beam, 1));
 
                 // Carrying a wall that stands along it: on that wall's line and at its foot. A wall's line is its structure's, a little off the one drawn, and a beam left beside it would meet it nowhere.
-                if (WallOn(start, end) is { } carried)
+                if (!isBrace && WallOn(start, end) is { } carried)
                 {
                     start = Point3D.On(carried.At(carried.Along(new Point2D(start.X, start.Y))), carried.Base);
                     end = Point3D.On(carried.At(carried.Along(new Point2D(end.X, end.Y))), carried.Base);
@@ -965,7 +979,7 @@ public sealed class AnalyticalModel
                 member.Nodes.Add(Node(start));
                 member.Nodes.Add(Node(end));
                 _model.Members.Add(member);
-                _named.Add((member, isJoist ? "J" : "B"));
+                _named.Add((member, isBrace ? "X" : isJoist ? "J" : "B"));
             }
         }
 
@@ -1341,6 +1355,11 @@ public sealed class AnalyticalModel
                                 : $"Its {which} is joined to nothing in the analytical model: no structural column, bearing wall or beam meets it there.", new[] { member.Element }));
                         }
 
+                        break;
+                    case AnalyticalMemberKind.Brace:
+                        foreach (var (node, which) in new[] { (member.Start, "start"), (member.End, "end") })
+                            if (!Joined(node))
+                                _model.Problems.Add(new AnalyticalProblem($"Its {which} is joined to nothing in the analytical model: no structural column or beam meets it there.", new[] { member.Element }));
                         break;
                     case AnalyticalMemberKind.Column when !Joined(member.Start):
                         _model.Problems.Add(new AnalyticalProblem("Its foot is joined to nothing in the analytical model: put a pad under it, or stand it on a beam, a bearing wall or a concrete floor.", new[] { member.Element }));

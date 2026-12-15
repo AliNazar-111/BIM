@@ -94,6 +94,8 @@ public static class SafExport
                     AnalyticalMemberKind.Column => "Column",
                     AnalyticalMemberKind.Joist => "Beam",
                     AnalyticalMemberKind.GroundBeam => "Beam",
+                    // A brace up a frame's side, or one laid level across a roof (round 234).
+                    AnalyticalMemberKind.Brace => Math.Abs(member.End.At.Z - member.Start.At.Z) > 0.1 * member.Length ? "Wall bracing" : "Roof bracing",
                     _ => "Beam"
                 }, member.Section.Name, null, $"{member.Start.Name}; {member.End.Name}", "Line",
                 member.Nodes.Count > 2 ? string.Join("; ", member.Nodes.Skip(1).SkipLast(1).Select(node => node.Name)) : null,
@@ -105,7 +107,7 @@ public static class SafExport
 
         var hinges = Sheet("RelConnectsStructuralMember", "Name", "Member", "Position", "ux", "uy", "uz", "fix", "fiy", "fiz");
         var hingeCount = 0;
-        foreach (var member in model.Members.Where(member => member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist))
+        foreach (var member in model.Members.Where(member => member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist or AnalyticalMemberKind.Brace))
         {
             var position = (member.StartRelease, member.EndRelease) switch
             {
@@ -159,8 +161,9 @@ public static class SafExport
         var pointSupports = Sheet("StructuralPointSupport", "Name", "Type", "Boundary condition", "Node", "ux", "uy", "uz", "fix", "fiy", "fiz");
         foreach (var support in model.Supports.Where(support => support.Node is not null))
         {
+            // Pinned, held against twisting about the vertical as the analysis holds it (round 234).
             var turning = support.Fixity == SupportFixity.Fixed ? "Rigid" : "Free";
-            pointSupports.Add(support.Name, support.Fixity == SupportFixity.Fixed ? "Fixed" : "Hinged", "In node", support.Node!.Name, "Rigid", "Rigid", "Rigid", turning, turning, turning);
+            pointSupports.Add(support.Name, support.Fixity == SupportFixity.Fixed ? "Fixed" : "Hinged", "In node", support.Node!.Name, "Rigid", "Rigid", "Rigid", turning, turning, "Rigid");
         }
 
         sheets.Add(pointSupports);
@@ -252,7 +255,8 @@ public static class SafExport
         actionCount = 0;
         foreach (var load in loading.LineLoads)
         {
-            var length = load.Member is { } member ? Math.Sqrt(Math.Pow(member.End.At.X - member.Start.At.X, 2) + Math.Pow(member.End.At.Y - member.Start.At.Y, 2)) : AnalyticalModel.Distance(load.From!.At, load.To!.At);
+            // Along the member, as its load is measured - up a column too, where the wind on cladding is put (round 235).
+            var length = load.Member is { } member ? member.Length : AnalyticalModel.Distance(load.From!.At, load.To!.At);
             var whole = load.Start <= 1 && load.End >= length - 1;
             foreach (var (direction, value) in new[] { ("X", load.Force.X), ("Y", load.Force.Y), ("Z", load.Force.Z) })
             {

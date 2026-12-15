@@ -419,7 +419,7 @@ public static class ElementCopy
         }, system.Members), system),
         Beam beam => CarryCommon(new Beam
         {
-            Start = beam.Start, End = beam.End, StartOffset = beam.StartOffset, EndOffset = beam.EndOffset,
+            Start = beam.Start, End = beam.End, StartOffset = beam.StartOffset, EndOffset = beam.EndOffset, EndLevelId = beam.EndLevelId,
             Justification = beam.Justification, Usage = beam.Usage, StartRelease = beam.StartRelease, EndRelease = beam.EndRelease,
             TopBars = beam.TopBars, BottomBars = beam.BottomBars, Links = beam.Links, StartJoint = beam.StartJoint, EndJoint = beam.EndJoint
         }, beam),

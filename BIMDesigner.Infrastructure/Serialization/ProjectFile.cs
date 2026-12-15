@@ -526,7 +526,7 @@ public static partial class ProjectFile
             dto.BeamTypes.Add(new BeamTypeDto
             {
                 Id = type.Id, Name = type.Name, TypeMark = type.TypeMark, Section = type.Section.ToString(), Material = type.Material.ToString(),
-                Depth = type.Depth, Width = type.Width, WebThickness = type.WebThickness, FlangeThickness = type.FlangeThickness,
+                Depth = type.Depth, Width = type.Width, WebThickness = type.WebThickness, FlangeThickness = type.FlangeThickness, WallThickness = type.WallThickness,
                 MaterialId = type.MaterialId, FireRating = type.FireRating, EndNotch = type.EndNotch, EndNotchLength = type.EndNotchLength, Connection = type.Connection.ToString(), Cost = type.Cost, Description = type.Description
             });
 
@@ -534,7 +534,8 @@ public static partial class ProjectFile
             dto.Beams.Add(new BeamDto
             {
                 Id = beam.Id, TypeId = beam.TypeId, LevelId = beam.LevelId, StartX = beam.Start.X, StartY = beam.Start.Y, EndX = beam.End.X, EndY = beam.End.Y,
-                StartOffset = beam.StartOffset, EndOffset = beam.EndOffset, Justification = beam.Justification.ToString(), Usage = beam.Usage.ToString(),
+                StartOffset = beam.StartOffset, EndOffset = beam.EndOffset, EndLevelId = beam.EndLevelId == Guid.Empty ? null : beam.EndLevelId,
+                Justification = beam.Justification.ToString(), Usage = beam.Usage.ToString(),
                 StartRelease = beam.StartRelease == MemberRelease.Pinned ? null : beam.StartRelease.ToString(), EndRelease = beam.EndRelease == MemberRelease.Pinned ? null : beam.EndRelease.ToString(),
                 Mark = beam.Mark, Comments = beam.Comments,
                 TopBars = beam.TopBars.Length == 0 ? null : beam.TopBars, BottomBars = beam.BottomBars.Length == 0 ? null : beam.BottomBars, Links = beam.Links.Length == 0 ? null : beam.Links,
@@ -1060,7 +1061,14 @@ public static partial class ProjectFile
         {
             Id = schedule.Id, Name = schedule.Name, Category = schedule.Category.ToString(), Fields = schedule.Fields.ToList(),
             Filters = schedule.Filters.Select(filter => new ScheduleFilterDto { Field = filter.Field, Comparison = filter.Comparison.ToString(), Value = filter.Value }).ToList(),
-            SortBy = schedule.SortBy, SortDescending = schedule.SortDescending, GroupBy = schedule.GroupBy, ShowTotals = schedule.ShowTotals,
+            Sorting = schedule.Sorting.Select(level => new ScheduleSortDto
+            {
+                Field = level.Field, Descending = level.Descending, Header = level.Header, Footer = level.Footer,
+                FooterShows = level.FooterShows == ScheduleFooter.TitleCountAndTotals ? null : level.FooterShows.ToString(), BlankLine = level.BlankLine
+            }).ToList(),
+            ShowTotals = schedule.ShowTotals,
+            GrandTotalShows = schedule.GrandTotalShows == ScheduleFooter.TitleCountAndTotals ? null : schedule.GrandTotalShows.ToString(),
+            GrandTotalTitle = schedule.GrandTotalTitle == ScheduleDefinition.DefaultGrandTotalTitle ? null : schedule.GrandTotalTitle,
             Itemize = schedule.Itemize, IncludeLinks = schedule.IncludeLinks ? true : null, NotTotalled = schedule.NotTotalled.OrderBy(field => field, StringComparer.Ordinal).ToList(),
             Calculated = schedule.Calculated.Select(calculated => new CalculatedFieldDto
             {
@@ -2430,9 +2438,11 @@ public static partial class ProjectFile
                 Id = type.Id, TypeMark = type.TypeMark ?? string.Empty, Cost = type.Cost, Description = type.Description ?? string.Empty
             });
 
-        // A project saved before it had beams is given the usual ones.
+        // A project saved before it had beams is given the usual ones; one saved before it had braces, the hollow sections they are made of (round 234).
         if (dto.BeamTypes.Count == 0)
             foreach (var type in BeamType.Library()) document.AddType(type);
+        else if (!dto.BeamTypes.Any(type => type.Section is nameof(BeamSection.HollowRound) or nameof(BeamSection.HollowRectangular)) && !dto.Beams.Any(beam => beam.Usage == nameof(BeamUsage.Brace)))
+            foreach (var type in BeamType.Library().Where(type => type.IsHollow && dto.BeamTypes.All(saved => saved.Name != type.Name))) document.AddType(type);
         foreach (var type in dto.BeamTypes)
         {
             double Size(double value, double least, double most, double usual) => double.IsFinite(value) && value >= least && value <= most ? value : usual;
@@ -2440,7 +2450,7 @@ public static partial class ProjectFile
             {
                 Id = type.Id, TypeMark = type.TypeMark, Section = ParseEnum(type.Section, BeamSection.Rectangular), Material = ParseEnum(type.Material, BeamMaterial.Timber),
                 Depth = Size(type.Depth, 50, 2000, 225), Width = Size(type.Width, 20, 1000, 75),
-                WebThickness = Size(type.WebThickness, 0, 100, 0), FlangeThickness = Size(type.FlangeThickness, 0, 100, 0),
+                WebThickness = Size(type.WebThickness, 0, 100, 0), FlangeThickness = Size(type.FlangeThickness, 0, 100, 0), WallThickness = Size(type.WallThickness, 0, 100, 0),
                 EndNotch = Size(type.EndNotch, 0, 2000, 0), EndNotchLength = Size(type.EndNotchLength, 0, 2000, 0), Connection = ParseEnum(type.Connection, BeamConnection.EndPlate),
                 MaterialId = type.MaterialId, FireRating = type.FireRating ?? string.Empty, Cost = type.Cost, Description = type.Description ?? string.Empty
             });
@@ -3309,6 +3319,7 @@ public static partial class ProjectFile
             {
                 Id = saved.Id, TypeId = saved.TypeId, LevelId = saved.LevelId, Start = start, End = end,
                 StartOffset = double.IsFinite(saved.StartOffset) ? saved.StartOffset : 0, EndOffset = double.IsFinite(saved.EndOffset) ? saved.EndOffset : 0,
+                EndLevelId = saved.EndLevelId is { } endLevel && document.FindLevel(endLevel) is not null ? endLevel : Guid.Empty,
                 Justification = ParseEnum(saved.Justification, BeamJustification.Top), Usage = ParseEnum(saved.Usage, BeamUsage.Beam),
                 StartRelease = ParseEnum(saved.StartRelease, MemberRelease.Pinned), EndRelease = ParseEnum(saved.EndRelease, MemberRelease.Pinned),
                 Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty,
@@ -4133,10 +4144,19 @@ public static partial class ProjectFile
                 var schedule = new ScheduleDefinition(saved.Name ?? "Schedule", ParseEnum(saved.Category, BuiltInCategory.Walls), (saved.Fields ?? new List<string>()).ToArray())
                 {
                     Id = saved.Id == Guid.Empty ? Guid.NewGuid() : saved.Id,
-                    SortBy = saved.SortBy, SortDescending = saved.SortDescending, GroupBy = saved.GroupBy, ShowTotals = saved.ShowTotals,
+                    ShowTotals = saved.ShowTotals,
+                    GrandTotalShows = ParseEnum(saved.GrandTotalShows, ScheduleFooter.TitleCountAndTotals),
+                    GrandTotalTitle = string.IsNullOrWhiteSpace(saved.GrandTotalTitle) ? ScheduleDefinition.DefaultGrandTotalTitle : saved.GrandTotalTitle,
                     Itemize = saved.Itemize, ShowFormatsOnSheets = saved.ShowFormatsOnSheets, IncludeLinks = saved.IncludeLinks == true,
                     KeyName = string.IsNullOrWhiteSpace(saved.KeyName) ? null : saved.KeyName
                 };
+                // Its sort levels; or, from a file before them, its one sort and one group - subtotalled where it was totalled.
+                schedule.Sorting.AddRange(saved.Sorting is { } levels
+                    ? levels.Where(level => !string.IsNullOrWhiteSpace(level.Field)).Select(level => new ScheduleSortLevel(level.Field, level.Descending)
+                    {
+                        Header = level.Header, Footer = level.Footer, FooterShows = ParseEnum(level.FooterShows, ScheduleFooter.TitleCountAndTotals), BlankLine = level.BlankLine
+                    })
+                    : ScheduleDefinition.LevelsOf(saved.SortBy, saved.SortDescending == true, saved.GroupBy, saved.ShowTotals));
                 foreach (var key in saved.Keys ?? new List<ScheduleKeyDto>())
                 {
                     if (string.IsNullOrWhiteSpace(key.Name) || schedule.Keys.Any(other => other.Name == key.Name)) continue;

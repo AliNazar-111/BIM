@@ -56,14 +56,31 @@ public sealed class ScheduleRow
     public string Text(string field) => this[field]?.DisplayValue ?? string.Empty;
 }
 
-/// <summary>A group of rows under a shared heading, with its own subtotals.</summary>
+/// <summary>
+/// A group of rows under a shared heading, with its own subtotals: the rows alike in its sort
+/// level's field and in every level's before it - and, where a later level groups too, the
+/// groups it is parted into.
+/// </summary>
 public sealed class ScheduleGroup
 {
+    /// <summary>The value its rows share in its level's field; "(none)" where they have none.</summary>
     public required string Heading { get; init; }
 
+    /// <summary>Every row in it, in order, whichever of its own groups each is in.</summary>
     public required IReadOnlyList<ScheduleRow> Rows { get; init; }
 
     public required IReadOnlyDictionary<string, double> Subtotals { get; init; }
+
+    /// <summary>The sort level that made it, saying whether it is headed, footed and followed by a blank line.</summary>
+    public ScheduleSortLevel Level { get; init; } = new(string.Empty) { Header = true, Footer = true };
+
+    /// <summary>How deep it is: 0 for the outermost groups.</summary>
+    public int Depth { get; init; }
+
+    /// <summary>The groups its rows are parted into by the next level that groups; none where none does.</summary>
+    public IReadOnlyList<ScheduleGroup> Groups { get; init; } = Array.Empty<ScheduleGroup>();
+
+    public int Count => Rows.Count;
 }
 
 /// <summary>The answer a schedule definition produces when run against a project.</summary>
@@ -84,6 +101,32 @@ public sealed class ScheduleResult
     public IReadOnlyDictionary<string, string> Problems { get; init; } = new Dictionary<string, string>();
 
     public int Count => Rows.Count;
+
+    /// <summary>What a group's footer says before its subtotals, as its level asks: "Kitchen: 6", "Kitchen", "6" or nothing.</summary>
+    public static string FooterText(ScheduleGroup group) => Said(group.Level.FooterShows, group.Heading, group.Count);
+
+    /// <summary>What the grand total line says before its totals: "Total: 42", "Total", "42" or nothing.</summary>
+    public string GrandTotalText => Said(Definition.GrandTotalShows, string.IsNullOrWhiteSpace(Definition.GrandTotalTitle) ? ScheduleDefinition.DefaultGrandTotalTitle : Definition.GrandTotalTitle, Count);
+
+    private static string Said(ScheduleFooter shows, string title, int count) => shows switch
+    {
+        ScheduleFooter.TitleCountAndTotals => $"{title}: {count.ToString(CultureInfo.InvariantCulture)}",
+        ScheduleFooter.TitleAndTotals => title,
+        ScheduleFooter.CountAndTotals => count.ToString(CultureInfo.InvariantCulture),
+        _ => string.Empty
+    };
+
+    /// <summary>Every group at every depth, each before those within it.</summary>
+    public IEnumerable<ScheduleGroup> AllGroups()
+    {
+        var stack = new Stack<ScheduleGroup>(Groups.Reverse());
+        while (stack.Count > 0)
+        {
+            var group = stack.Pop();
+            yield return group;
+            foreach (var inner in group.Groups.Reverse()) stack.Push(inner);
+        }
+    }
 
     /// <summary>The colour a cell is given by the schedule's conditional formatting, or null.</summary>
     public ColourRgb? BackgroundOf(ScheduleRow row, string field)
@@ -227,10 +270,10 @@ public static class Schedule
 
             if (calculated.Kind == CalculatedKind.Percentage)
             {
-                // Shares of the whole schedule, or of each group under its heading.
-                var groupBy = calculated.ByGroup ? definition.GroupBy : null;
-                string GroupOf(Dictionary<string, ParameterValue> row) =>
-                    string.IsNullOrWhiteSpace(groupBy) ? string.Empty : row.TryGetValue(groupBy, out var cell) ? cell.DisplayValue : string.Empty;
+                // Shares of the whole schedule, or of each of its outermost groups: those alike down to the first level that groups.
+                var groupBy = calculated.ByGroup ? OuterGroupFields(definition) : Array.Empty<string>();
+                string GroupOf(Dictionary<string, ParameterValue> row) => string.Join("\u001F",
+                    groupBy.Select(field => (row.TryGetValue(field, out var cell) ? cell.DisplayValue : string.Empty).Trim().ToUpperInvariant()));
                 var totals = cells
                     .GroupBy(GroupOf)
                     .ToDictionary(group => group.Key, group => group.Sum(row => row.TryGetValue(calculated.PercentageOf, out var cell) ? Numeric(cell) ?? 0 : 0));
@@ -452,38 +495,115 @@ public static class Schedule
 
     // ---- sorting and grouping --------------------------------------------------
 
-    private static List<ScheduleRow> Sort(List<ScheduleRow> rows, ScheduleDefinition definition)
+    /// <summary>The sort levels that name a field, in order.</summary>
+    private static List<ScheduleSortLevel> LevelsOf(ScheduleDefinition definition) =>
+        definition.Sorting.Where(level => !string.IsNullOrWhiteSpace(level.Field)).ToList();
+
+    /// <summary>The fields that together say which outermost group a row is in: those of the levels down to the first that groups; none where none does.</summary>
+    private static IReadOnlyList<string> OuterGroupFields(ScheduleDefinition definition)
     {
-        var field = definition.SortBy;
-        if (string.IsNullOrWhiteSpace(field)) return rows;
-
-        // Numbers sort as numbers; everything else as text. Sorting lengths alphabetically
-        // would put 10 m before 2 m, which is exactly the kind of error a schedule hides.
-        var ordered = rows.Any(row => Numeric(row[field]) is not null)
-            ? rows.OrderBy(row => Numeric(row[field]) ?? double.MaxValue)
-            : rows.OrderBy(row => row.Text(field), StringComparer.OrdinalIgnoreCase)
-                  .ThenBy(_ => 0);
-
-        var result = definition.SortDescending ? ordered.Reverse() : ordered;
-        return result.ToList();
+        var levels = LevelsOf(definition);
+        var first = levels.FindIndex(level => level.Groups);
+        return first < 0 ? Array.Empty<string>() : levels.Take(first + 1).Select(level => level.Field).ToList();
     }
 
+    /// <summary>
+    /// The rows in order of each sort level in turn - by the first, those alike in it by the second,
+    /// and so on - the rows alike in all of them left in model order.
+    /// </summary>
+    private static List<ScheduleRow> Sort(List<ScheduleRow> rows, ScheduleDefinition definition)
+    {
+        var levels = LevelsOf(definition);
+        if (levels.Count == 0) return rows;
+
+        IOrderedEnumerable<ScheduleRow>? ordered = null;
+        foreach (var level in levels)
+        {
+            var order = new LevelOrder(level, rows);
+            ordered = ordered is null ? rows.OrderBy(row => row, order) : ordered.ThenBy(row => row, order);
+        }
+
+        return ordered!.ToList();
+    }
+
+    /// <summary>
+    /// How one level orders two rows. Numbers sort as numbers; everything else as text. Sorting
+    /// lengths alphabetically would put 10 m before 2 m, which is exactly the kind of error a
+    /// schedule hides. A row with nothing in the field comes after those with something, whichever
+    /// way the level runs - the "(none)" group at the foot, not the head.
+    /// </summary>
+    private sealed class LevelOrder : IComparer<ScheduleRow>
+    {
+        private readonly string _field;
+        private readonly bool _descending;
+        private readonly bool _numeric;
+
+        public LevelOrder(ScheduleSortLevel level, IReadOnlyList<ScheduleRow> rows)
+        {
+            (_field, _descending) = (level.Field, level.Descending);
+            _numeric = rows.Any(row => Numeric(row[_field]) is not null);
+        }
+
+        public int Compare(ScheduleRow? x, ScheduleRow? y)
+        {
+            if (x is null || y is null) return 0;
+            if (_numeric)
+            {
+                var (a, b) = (Numeric(x[_field]), Numeric(y[_field]));
+                if (a is null || b is null) return a is null == b is null ? 0 : a is null ? 1 : -1;
+                return _descending ? b.Value.CompareTo(a.Value) : a.Value.CompareTo(b.Value);
+            }
+
+            var (one, other) = (x.Text(_field), y.Text(_field));
+            var (blank, otherBlank) = (string.IsNullOrWhiteSpace(one), string.IsNullOrWhiteSpace(other));
+            if (blank || otherBlank) return blank == otherBlank ? 0 : blank ? 1 : -1;
+            var compared = StringComparer.OrdinalIgnoreCase.Compare(one, other);
+            return _descending ? -compared : compared;
+        }
+    }
+
+    /// <summary>
+    /// The sorted rows parted into groups by each level that groups: a group is a run of rows alike
+    /// in its level's field and in every level's before it, so a later level's groups fall within an
+    /// earlier's - each with its own subtotals.
+    /// </summary>
     private static List<ScheduleGroup> Group(
         List<ScheduleRow> rows, List<ScheduleColumn> columns, ScheduleDefinition definition)
     {
-        var field = definition.GroupBy;
-        if (string.IsNullOrWhiteSpace(field)) return new List<ScheduleGroup>();
+        var levels = LevelsOf(definition);
+        var grouping = levels.Select((level, index) => (level, index)).Where(entry => entry.level.Groups).ToList();
+        if (grouping.Count == 0) return new List<ScheduleGroup>();
 
-        return rows
-            .GroupBy(row => row.Text(field))
-            .Select(group => new ScheduleGroup
+        bool Alike(ScheduleRow one, ScheduleRow other, int upTo) => levels.Take(upTo + 1)
+            .All(level => string.Equals(one.Text(level.Field).Trim(), other.Text(level.Field).Trim(), StringComparison.OrdinalIgnoreCase));
+
+        List<ScheduleGroup> Parted(List<ScheduleRow> within, int depth)
+        {
+            var groups = new List<ScheduleGroup>();
+            if (depth >= grouping.Count) return groups;
+            var (level, index) = grouping[depth];
+            var start = 0;
+            for (var i = 1; i <= within.Count; i++)
             {
-                Heading = string.IsNullOrWhiteSpace(group.Key) ? "(none)" : group.Key,
-                Rows = group.ToList(),
-                Subtotals = Total(group.ToList(), columns)
-            })
-            .OrderBy(group => group.Heading, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+                if (i < within.Count && Alike(within[i - 1], within[i], index)) continue;
+                var run = within.GetRange(start, i - start);
+                var heading = run[0].Text(level.Field);
+                groups.Add(new ScheduleGroup
+                {
+                    Heading = string.IsNullOrWhiteSpace(heading) ? "(none)" : heading,
+                    Rows = run,
+                    Subtotals = Total(run, columns),
+                    Level = level,
+                    Depth = depth,
+                    Groups = Parted(run, depth + 1)
+                });
+                start = i;
+            }
+
+            return groups;
+        }
+
+        return Parted(rows, 0);
     }
 
     // ---- totals ----------------------------------------------------------------

@@ -129,6 +129,7 @@ public sealed class DeleteLevelCommand : IUndoableCommand
     private readonly List<(Column Column, double Height, double WasHeight)> _releasedColumns;
     private readonly List<(Stair Stair, Guid? Top, Guid? Repeat, double Height, Guid? WasTop, Guid? WasRepeat, double WasHeight)> _releasedStairs;
     private readonly List<(Ramp Ramp, double Height, double WasHeight)> _releasedRamps;
+    private readonly List<(Beam Beam, double Offset, double WasOffset)> _releasedBraces;
 
     public DeleteLevelCommand(BimDocument document, Level level)
     {
@@ -176,6 +177,12 @@ public sealed class DeleteLevelCommand : IUndoableCommand
             .Where(ramp => !_hosted.Contains(ramp) && ramp.TopLevelId == level.Id)
             .Select(ramp => (ramp, Ramps.Top(document, ramp) - Ramps.Bottom(document, ramp), ramp.UnconnectedHeight))
             .ToList();
+
+        // A brace up to it keeps its top where it is, measured from its own level (round 234).
+        _releasedBraces = document.All<Beam>()
+            .Where(beam => !_hosted.Contains(beam) && beam.EndLevelId == level.Id)
+            .Select(beam => (beam, Beams.Line(document, beam, 1) - (document.FindLevel(beam.LevelId)?.Elevation ?? 0), beam.EndOffset))
+            .ToList();
     }
 
     public string Name => $"Delete {_level.Name}";
@@ -217,6 +224,8 @@ public sealed class DeleteLevelCommand : IUndoableCommand
             ramp.UnconnectedHeight = Math.Max(Ramps.MinimumRise, height);
         }
 
+        foreach (var (beam, offset, _) in _releasedBraces) (beam.EndLevelId, beam.EndOffset) = (Guid.Empty, offset);
+
         foreach (var element in _hosted) _document.Remove(element);
 
         _document.RemoveLevel(_level);
@@ -247,5 +256,7 @@ public sealed class DeleteLevelCommand : IUndoableCommand
 
         foreach (var (ramp, _, wasHeight) in _releasedRamps)
             (ramp.TopLevelId, ramp.UnconnectedHeight) = (_level.Id, wasHeight);
+
+        foreach (var (beam, _, wasOffset) in _releasedBraces) (beam.EndLevelId, beam.EndOffset) = (_level.Id, wasOffset);
     }
 }

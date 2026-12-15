@@ -202,6 +202,7 @@ public static class Ifc2x3Export
                     "Qto_SpaceBaseQuantities" => product is IfcSpace,
                     "Qto_ColumnBaseQuantities" => product is IfcColumn,
                     "Qto_BeamBaseQuantities" => product is IfcBeam,
+                    "Qto_MemberBaseQuantities" => product is IfcMember member && member.ObjectType?.ToString() == "BRACE",
                     // 2026-12-09 audit: railings, footings and piles went out with none.
                     "Qto_RailingBaseQuantities" => product is IfcRailing,
                     "Qto_FootingBaseQuantities" => product is Xbim.Ifc2x3.StructuralElementsDomain.IfcFooting,
@@ -790,6 +791,8 @@ public static class Ifc2x3Export
                 Stair => New<IfcStair>(Set),
                 Ramp => New<IfcRamp>(Set),
                 Railing => New<IfcRailing>(Set),
+                // A brace as a member: IFC2x3's IfcMember takes what it is by its object type (round 234).
+                Beam { Usage: BeamUsage.Brace } => New<IfcMember>(member => { Set(member); member.ObjectType = "BRACE"; }),
                 Beam => New<IfcBeam>(Set),
                 Column => New<IfcColumn>(Set),
                 Roof => New<IfcRoof>(Set),

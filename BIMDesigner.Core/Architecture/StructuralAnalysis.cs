@@ -180,16 +180,20 @@ public sealed class StructuralAnalysis
         // Plates: meshed in their own plane.
         foreach (var panel in Model.Panels.Concat(Model.Diaphragms)) Mesh(panel, StudShare(document, panel));
 
-        // Supports.
+        // Supports. A pinned pad or pile is pinned against bending, not twisting: its holding-down bolts keep the column's foot from turning on it about the
+        // vertical - or a column pinned at its foot and at the beams round its top, in a braced frame, would be free to spin (round 234).
         foreach (var support in Model.Supports)
         {
             var nodes = support.IsLine && support.Panel is { } panel && support.From is { } from && support.To is { } to
                 ? Divide(from.At, to.At).Select(Node).Distinct().ToList()
                 : support.Node is { } node ? new List<int> { _nodeOf[node] } : new List<int>();
             foreach (var n in nodes)
-                Solver.Restrain(n, support.Fixity == SupportFixity.Fixed ? new[] { true, true, true, true, true, true } : new[] { true, true, true, false, false, false });
+                Solver.Restrain(n, support.Fixity == SupportFixity.Fixed ? new[] { true, true, true, true, true, true } : new[] { true, true, true, false, false, !support.IsLine });
             _supportNodes.Add((support, nodes));
         }
+
+        if (Model.Supports.Any(support => !support.IsLine && support.Fixity == SupportFixity.Pinned))
+            Notes.Add("A pinned pad or pile holds what stands on it from moving and from twisting about the vertical - its holding-down bolts - but not from turning over: pinned against bending only.");
 
         // The ground under a raft or slab: a spring under each node, its share of the area at the ground's stiffness.
         foreach (var panel in Model.Panels.Where(panel => panel.Subgrade is not null))
@@ -1113,11 +1117,11 @@ public sealed class StructuralAnalysis
 
     /// <summary>
     /// A beam's deflection limits - under the loads that vary, and under all of them - as its material and
-    /// the project's standard set them: span over so much, and where it comes from. A column has none.
+    /// the project's standard set them: span over so much, and where it comes from. A column has none, nor a brace.
     /// </summary>
     public static ((double Limit, string Said)? Variable, (double Limit, string Said)? Total) LimitsOf(BimDocument document, AnalyticalMember member)
     {
-        if (member.Kind is AnalyticalMemberKind.Column) return (null, null);
+        if (member.Kind is AnalyticalMemberKind.Column or AnalyticalMemberKind.Brace) return (null, null);
         if (document.ProjectInformation.ClearanceStandard.IsUs())
             return ((360, "L/360 under live load, IBC Table 1604.3 (floor members)"), (240, "L/240 under dead and live load, IBC Table 1604.3"));
         return member.Section.Material.Kind switch
@@ -1140,7 +1144,7 @@ public sealed class StructuralAnalysis
     {
         var results = new List<MemberResult>();
         var us = document.ProjectInformation.ClearanceStandard.IsUs();
-        foreach (var member in Model.Members.Where(member => member.Kind != AnalyticalMemberKind.Column))
+        foreach (var member in Model.Members.Where(member => member.Kind is not (AnalyticalMemberKind.Column or AnalyticalMemberKind.Brace)))
         {
             var (variable, total) = LimitsOf(document, member);
             var kind = member.Section.Material.Kind;

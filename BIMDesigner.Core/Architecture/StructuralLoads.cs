@@ -153,9 +153,13 @@ public sealed record LineLoad(LoadCase Case, AnalyticalMember? Member, Analytica
 /// in combinations 3 and 4, as its exception 1 lets for live loads of 100 psf and less - and by
 /// 2.4.1 for allowable stress design.
 ///
+/// The cladding - outside walls not bearing, and curtain walls - passes the wind on it to what holds
+/// it: spanning up between the beams and floor edges along it, or across to the columns along it where
+/// nothing holds its head; where it stands on a beam or a floor's edge its weight is put there (round 235).
+///
 /// Left out, and said so: drifted and unbalanced snow (the UK's Table NA.1, ASCE 7's 7.6), the wind
-/// on side walls and roofs, internal pressure, the wind on walls that are not bearing, seismic loads,
-/// and imposed loads reduced for the area carried.
+/// on side walls and roofs, internal pressure, seismic loads, and imposed loads reduced for the area
+/// carried.
 /// </summary>
 public sealed class StructuralLoading
 {
@@ -216,10 +220,19 @@ public sealed class StructuralLoading
         -SurfaceLoads.Where(load => load.Case == loadCase).Sum(load => load.Force.Z * load.LoadedArea / 1e6)
         - LineLoads.Where(load => load.Case == loadCase).Sum(load => load.Force.Z * load.Length / 1000);
 
-    /// <summary>A case's loads across, kN: the push of the wind, the way it blows - a side wall drawn off square to it adding nothing.</summary>
-    public double Across(LoadCase loadCase) => loadCase.Wind is { } way
-        ? Math.Abs(SurfaceLoads.Where(load => load.Case == loadCase).Sum(load => (load.Force.X * way.X + load.Force.Y * way.Y) * load.LoadedArea / 1e6))
-        : SurfaceLoads.Where(load => load.Case == loadCase).Sum(load => Math.Sqrt(load.Force.X * load.Force.X + load.Force.Y * load.Force.Y) * load.LoadedArea / 1e6);
+    /// <summary>
+    /// A case's loads across, kN: the push of the wind, the way it blows - a side wall drawn off square to it adding nothing - on the plates and along the lines it is put on:
+    /// a roof's slopes on what they bear on, the cladding on the beams and columns that hold it (round 235).
+    /// </summary>
+    public double Across(LoadCase loadCase)
+    {
+        var spread = SurfaceLoads.Where(load => load.Case == loadCase).Select(load => (load.Force, Amount: load.LoadedArea / 1e6));
+        var lines = LineLoads.Where(load => load.Case == loadCase).Select(load => (load.Force, Amount: load.Length / 1000));
+        var all = spread.Concat(lines).ToList();
+        return loadCase.Wind is { } way
+            ? Math.Abs(all.Sum(each => (each.Force.X * way.X + each.Force.Y * way.Y) * each.Amount))
+            : all.Sum(each => Math.Sqrt(each.Force.X * each.Force.X + each.Force.Y * each.Force.Y) * each.Amount);
+    }
 
     public static StructuralLoading Of(BimDocument document, AnalyticalModel model) => new Builder(document, model).Build();
 
@@ -380,6 +393,7 @@ public sealed class StructuralLoading
             foreach (var (way, name) in new[] { (Vector2D.UnitX, "+X"), (-Vector2D.UnitX, "-X"), (Vector2D.UnitY, "+Y"), (-Vector2D.UnitY, "-Y") })
                 _wind.Add(new LoadCase($"W{_wind.Count + 1}", $"Wind {name}", LoadNature.Wind, way));
 
+            Claddings();
             Panels();
             SpanningFloors();
             PitchedRoofs();
@@ -468,7 +482,7 @@ public sealed class StructuralLoading
         /// </summary>
         private (double Imposed, double Dead, string Said) Partitions(Slab slab, bool onGround = false)
         {
-            var walls = _document.Walls.Where(wall => wall.LevelId == slab.LevelId && wall.StructuralUsage == StructuralUsage.NonBearing && !_document.IsCurtainWall(wall)
+            var walls = _document.Walls.Where(wall => wall.LevelId == slab.LevelId && wall.StructuralUsage == StructuralUsage.NonBearing && !_document.IsCurtainWall(wall) && !_standing.Contains(wall)
                                                      && slab.Contains(wall.Start.MidpointTo(wall.End)) && _document.GetWallType(wall) is not null).ToList();
             if (walls.Count == 0) return (0, 0, string.Empty);
             var perMetre = walls.Select(wall => (Wall: wall, Load: Loads.Weight(_document, _document.GetWallType(wall)!.Structure) * wall.GetHeight(_document) / 1000)).ToList();
@@ -499,6 +513,137 @@ public sealed class StructuralLoading
 
             var allowance = heaviest <= 1 ? 0.5 : heaviest <= 2 ? 0.8 : 1.2;
             return (allowance, 0, $"partitions of up to {heaviest:0.0} kN/m, {allowance:0.0} kN/m² (6.3.1.2(8))");
+        }
+
+        // ---- the cladding: what is hung on the frame (round 235) ---------------------------
+
+        /// <summary>
+        /// A stretch of what holds a wall of cladding: along a beam, a plate's edge or a bearing wall's top, from so far to so far along it in plan, taking so much of the wall's
+        /// height; or up a column, from so far to so far up it, taking so much of the wall's length - mm.
+        /// </summary>
+        private sealed record Held(Bearing? Bearing, AnalyticalMember? Column, double Start, double End, double Width);
+
+        /// <summary>A wall of cladding and what holds it against the wind.</summary>
+        private sealed record Clad(Wall Wall, List<Held> Wind);
+
+        private readonly List<Clad> _clad = new();
+
+        /// <summary>The walls of cladding whose weight is put on what they stand on, not spread over the floor as partitions.</summary>
+        private readonly HashSet<Wall> _standing = new();
+
+        /// <summary>The walls of cladding the wind on which reaches nothing of the structure.</summary>
+        private readonly List<Wall> _unheld = new();
+
+        private readonly Dictionary<double, List<Bearing>> _linesAt = new();
+
+        private string CladName(Wall wall) => _document.IsCurtainWall(wall) ? $"curtain wall {_document.GetWallType(wall)?.Name}".TrimEnd() : $"cladding {_document.GetWallType(wall)?.Name}".TrimEnd();
+
+        /// <summary>The lines at a height cladding may be held along: the beams and joists and bearing walls' tops there, and the edges of the floors and flat roofs that are plates.</summary>
+        private List<Bearing> Lines(double height)
+        {
+            if (_linesAt.TryGetValue(height, out var known)) return known;
+            var found = BearingsAt(height);
+            foreach (var panel in _model.Panels.Where(panel => panel.Kind is AnalyticalPanelKind.Floor or AnalyticalPanelKind.Roof))
+            foreach (var (from, to) in panel.Edges)
+                if (Math.Abs(from.At.Z - to.At.Z) <= 1 && Math.Abs(from.At.Z - height) <= 600)
+                    found.Add(new Bearing(panel, from, to, null, new Point2D(from.At.X, from.At.Y), new Point2D(to.At.X, to.At.Y)));
+            return _linesAt[height] = found;
+        }
+
+        /// <summary>
+        /// Each outside wall that is not bearing, and each curtain wall, above the ground: what holds it. It spans up between what runs along it - a beam, the edge of a floor or
+        /// flat roof that is a plate, a bearing wall's top - at its foot, its head and the levels between, each taking half the height to the next; where its foot is on the
+        /// ground with nothing of the frame along it, the ground takes the half below the first. Where nothing holds its upper half, it spans across to the columns along it, as
+        /// sheeting rails do, each taking half the way to the next. Where it stands on a beam or a floor's edge, its weight is put there, a line load, not spread over the floor
+        /// as a partition. A wall is held by what is within its half thickness and 600 mm of its line, parallel to it, and as much of it as runs along the wall.
+        /// </summary>
+        private void Claddings()
+        {
+            var grade = Architecture.Wind.Grade(_document);
+            var plates = _model.Panels.Where(panel => panel.Kind == AnalyticalPanelKind.Wall).Select(panel => panel.Element).ToHashSet();
+            foreach (var wall in _document.Walls.Where(wall => !wall.IsCurved && wall.Length >= 100 && wall.StructuralUsage == StructuralUsage.NonBearing && !plates.Contains(wall)
+                                                          && (_document.IsCurtainWall(wall) || _document.GetWallType(wall) is { Function: WallFunction.Exterior })))
+            {
+                var (low, high) = (wall.GetBaseElevation(_document), wall.GetTopElevation(_document));
+                if (high <= grade + 1 || high - low < 100) continue;
+                var along = (wall.End - wall.Start) / wall.Length;
+                var reach = (_document.GetWallType(wall)?.Width ?? 0) / 2 + 600;
+
+                // What runs along it at a height: the beams there, or where there are none, the edges of plates and bearing walls' tops - each the stretch of it along the wall.
+                List<(Bearing Bearing, double Start, double End)> At(double height)
+                {
+                    var lines = new List<(Bearing Bearing, double Start, double End)>();
+                    foreach (var bearing in Lines(height))
+                    {
+                        var length = bearing.A.DistanceTo(bearing.B);
+                        if (length < 1 || Math.Abs((bearing.B - bearing.A).Cross(along)) / length > 0.05) continue;
+                        if (Math.Abs((bearing.A.MidpointTo(bearing.B) - wall.Start).Cross(along)) > reach) continue;
+                        var (a, b) = ((bearing.A - wall.Start).Dot(along), (bearing.B - wall.Start).Dot(along));
+                        var (from, to) = (Math.Max(0, Math.Min(a, b)), Math.Min(wall.Length, Math.Max(a, b)));
+                        if (to - from < 1) continue;
+                        var (s, t) = ((from - a) / (b - a) * length, (to - a) / (b - a) * length);
+                        lines.Add((bearing, Math.Min(s, t), Math.Max(s, t)));
+                    }
+
+                    var members = lines.Where(line => line.Bearing.Member is not null).ToList();
+                    return members.Count > 0 ? members : lines;
+                }
+
+                var heights = new[] { low, high }.Concat(_document.Levels.Select(level => level.Elevation).Where(z => z > low + 300 && z < high - 300)).Distinct().OrderBy(z => z).ToList();
+                var holds = heights.Select(z => (Height: z, Lines: At(z))).Where(each => each.Lines.Count > 0).ToList();
+                var wind = new List<Held>();
+
+                // Spanning up: something holds its upper half.
+                if (holds.Any(each => each.Height >= (low + high) / 2))
+                {
+                    var grounded = holds[0].Height > low + 1 && low <= grade + 600;
+                    var spans = (grounded ? new[] { low } : Array.Empty<double>()).Concat(holds.Select(each => each.Height)).ToList();
+                    for (var i = 0; i < spans.Count; i++)
+                    {
+                        if (grounded && i == 0) continue;
+                        var below = i == 0 ? low : (spans[i - 1] + spans[i]) / 2;
+                        var above = i == spans.Count - 1 ? high : (spans[i] + spans[i + 1]) / 2;
+                        foreach (var (bearing, start, end) in holds[grounded ? i - 1 : i].Lines)
+                            wind.Add(new Held(bearing, null, start, end, above - below));
+                    }
+                }
+                else
+                {
+                    // Spanning across, to the columns along it.
+                    var posts = _model.Members.Where(member => member.Kind == AnalyticalMemberKind.Column)
+                        .Select(member => (Member: member, Along: (new Point2D(member.Start.At.X, member.Start.At.Y) - wall.Start).Dot(along),
+                                           Off: (new Point2D(member.Start.At.X, member.Start.At.Y) - wall.Start).Cross(along),
+                                           Low: Math.Min(member.Start.At.Z, member.End.At.Z), High: Math.Max(member.Start.At.Z, member.End.At.Z)))
+                        .Where(post => Math.Abs(post.Off) <= reach && post.Along >= -reach && post.Along <= wall.Length + reach && Math.Min(post.High, high) - Math.Max(post.Low, low) >= 1)
+                        .ToList();
+                    var stations = posts.Select(post => Math.Round(Math.Clamp(post.Along, 0, wall.Length) / 10) * 10).Distinct().OrderBy(at => at).ToList();
+                    for (var k = 0; k < stations.Count; k++)
+                    {
+                        var width = (k == stations.Count - 1 ? wall.Length : (stations[k] + stations[k + 1]) / 2) - (k == 0 ? 0 : (stations[k - 1] + stations[k]) / 2);
+                        foreach (var post in posts.Where(post => Math.Abs(Math.Round(Math.Clamp(post.Along, 0, wall.Length) / 10) * 10 - stations[k]) < 1e-6))
+                        {
+                            var rise = post.Member.End.At.Z - post.Member.Start.At.Z;
+                            if (Math.Abs(rise) < 1) continue;
+                            double Up(double z) => (z - post.Member.Start.At.Z) / rise * post.Member.Length;
+                            var (from, to) = (Up(Math.Max(post.Low, low)), Up(Math.Min(post.High, high)));
+                            wind.Add(new Held(null, post.Member, Math.Min(from, to), Math.Max(from, to), width));
+                        }
+                    }
+                }
+
+                if (wind.Count == 0) _unheld.Add(wall);
+                else _clad.Add(new Clad(wall, wind));
+
+                // Its weight on what it stands on, where that is of the frame - a curtain wall's left out, no weight being given it.
+                if (!_document.IsCurtainWall(wall) && _document.GetWallType(wall) is { } type && holds.FirstOrDefault() is { Lines.Count: > 0 } foot && foot.Height <= low + 1)
+                {
+                    var perMetre = Loads.Weight(_document, type.Structure) * (high - low) / 1000;
+                    if (perMetre <= 0) continue;
+                    _standing.Add(wall);
+                    foreach (var (bearing, start, end) in foot.Lines)
+                        Line(_dead, bearing, start, end, perMetre, $"{CladName(wall)} standing on it, {(high - low) / 1000:0.00} m high at {perMetre * 1000 / (high - low):0.00} kN/m²");
+                }
+            }
         }
 
         private string SnowSaid(double pitch) => _us
@@ -1221,17 +1366,13 @@ public sealed class StructuralLoading
                 // average over its length; ASCE 7-16 Figure 27.3-1's -0.7.
                 var windward = corners.Min(p => (p - default(Point2D)).Dot(way));
                 var e = Math.Min(breadth, 2 * height) * 1000;
-                // A wall wholly below the ground outside - a basement's - takes the ground's pressure, not the wind's.
-                foreach (var panel in _model.Panels.Where(panel => panel.Kind == AnalyticalPanelKind.Wall && panel.Element is Wall wall && _document.GetWallType(wall) is { Function: WallFunction.Exterior }
-                                                                  && wall.GetTopElevation(_document) > grade + 1))
+                // What presses on an outside wall, kN/m² in the building's directions, its ends so far along the wind from the windward edge: into it or out of it, or drawn off it as a side wall.
+                (Direction3D Force, string Said)? OnWall(Vector2D normal, double nearEnd, double farEnd)
                 {
-                    var normal = Outward((Wall)panel.Element, outside);
                     var facing = normal.Dot(way);
                     if (Math.Abs(facing) <= 0.7)
                     {
-                        var flat = panel.FlatOutline;
-                        var ends = new[] { flat.Min(p => p.X), flat.Max(p => p.X) }.Select(x => (panel.Origin.X + panel.U.X * x) * way.X + (panel.Origin.Y + panel.U.Y * x) * way.Y - windward).ToArray();
-                        var (from, to) = (Math.Max(0, ends.Min()), Math.Max(0, ends.Max()));
+                        var (from, to) = (Math.Max(0, Math.Min(nearEnd, farEnd)), Math.Max(0, Math.Max(nearEnd, farEnd)));
                         double Zone(double s) => s < e / 5 ? -1.2 : s < e ? -0.8 : -0.5;
                         double Averaged()
                         {
@@ -1244,13 +1385,37 @@ public sealed class StructuralLoading
 
                         var (coefficient, side) = _us ? (-0.7, "side wall: qh x G 0.85 x Cp -0.7 (ASCE 7-16 Figure 27.3-1)") : (Averaged(), $"side wall: cpe {Averaged():0.00} over zones A, B and C, e {e / 1000:0.0} m (BS EN 1991-1-4 Table 7.1)");
                         var suction = -coefficient * velocity;
-                        if (suction > 0) _loading.SurfaceLoads.Add(new SurfaceLoad(wind, panel, new Direction3D(normal.X * suction, normal.Y * suction, 0), side));
-                        continue;
+                        return suction > 0 ? (new Direction3D(normal.X * suction, normal.Y * suction, 0), side) : null;
                     }
 
                     var pressure = facing < -0.7 ? into : facing > 0.7 ? outOf : 0;
-                    if (pressure <= 0) continue;
-                    _loading.SurfaceLoads.Add(new SurfaceLoad(wind, panel, new Direction3D(way.X * pressure, way.Y * pressure, 0), $"{(facing < 0 ? "into the wind" : "out of the wind")}: {said}"));
+                    return pressure > 0 ? (new Direction3D(way.X * pressure, way.Y * pressure, 0), $"{(facing < 0 ? "into the wind" : "out of the wind")}: {said}") : null;
+                }
+
+                // A wall wholly below the ground outside - a basement's - takes the ground's pressure, not the wind's.
+                foreach (var panel in _model.Panels.Where(panel => panel.Kind == AnalyticalPanelKind.Wall && panel.Element is Wall wall && _document.GetWallType(wall) is { Function: WallFunction.Exterior }
+                                                                  && wall.GetTopElevation(_document) > grade + 1))
+                {
+                    var flat = panel.FlatOutline;
+                    var ends = new[] { flat.Min(p => p.X), flat.Max(p => p.X) }.Select(x => (panel.Origin.X + panel.U.X * x) * way.X + (panel.Origin.Y + panel.U.Y * x) * way.Y - windward).ToArray();
+                    if (OnWall(Outward((Wall)panel.Element, outside), ends[0], ends[1]) is { } pressing)
+                        _loading.SurfaceLoads.Add(new SurfaceLoad(wind, panel, pressing.Force, pressing.Said));
+                }
+
+                // The cladding - outside walls not bearing, and curtain walls - passing what presses on it to what holds it: the beams and floor edges along it, each
+                // over the height it takes, or the columns along it, each over the width (round 235).
+                foreach (var clad in _clad)
+                {
+                    var along = new[] { clad.Wall.Start, clad.Wall.End }.Select(point => (point - default(Point2D)).Dot(way) - windward).ToArray();
+                    if (OnWall(Outward(clad.Wall, outside), along[0], along[1]) is not { } pressing) continue;
+                    foreach (var held in clad.Wind)
+                    {
+                        var force = Times(pressing.Force, held.Width / 1000);
+                        var what = $"{CladName(clad.Wall)}, {held.Width / 1000:0.00} m of it {(held.Column is null ? "high" : "wide")} - {pressing.Said}";
+                        _loading.LineLoads.Add(held.Column is { } column
+                            ? new LineLoad(wind, column, null, null, null, held.Start, held.End, force, what)
+                            : new LineLoad(wind, held.Bearing!.Member, held.Bearing.Panel, held.Bearing.From, held.Bearing.To, held.Start, held.End, force, what));
+                    }
                 }
 
                 // Its roof: each slope by which way it faces, what presses on it across the slope, so sideways and down; each bearing on the wall under its eave, as its weight does.
@@ -1563,10 +1728,14 @@ public sealed class StructuralLoading
         private void Notes()
         {
             var project = _document.ProjectInformation;
+            if (_clad.Count > 0 || _standing.Count > 0)
+                _loading.Notes.Add($"Cladding: {_clad.Count} outside wall{(_clad.Count == 1 ? "" : "s")} not bearing or curtain wall{(_clad.Count == 1 ? "" : "s")} passing the wind on {(_clad.Count == 1 ? "it" : "them")} to the frame - spanning up between the beams and floor edges along {(_clad.Count == 1 ? "it" : "them")}, each taking half the height to the next and the ground the half below the first where {(_clad.Count == 1 ? "it stands" : "they stand")} on it, or across to the columns along {(_clad.Count == 1 ? "it" : "them")} where nothing holds {(_clad.Count == 1 ? "its" : "their")} heads; {_standing.Count} standing on a beam or a floor's edge, {(_standing.Count == 1 ? "its" : "their")} weight put there as a line load, openings not taken off. A curtain wall's weight is not given.");
+            if (_unheld.Count > 0)
+                _loading.Notes.Add($"The wind on {_unheld.Count} outside wall{(_unheld.Count == 1 ? "" : "s")} not bearing reaches nothing of the structure - nothing runs along {(_unheld.Count == 1 ? "its" : "their")} head{(_unheld.Count == 1 ? "" : "s")}, no column along {(_unheld.Count == 1 ? "it" : "them")} - and is left out: {string.Join(", ", _unheld.Select(CladName).Distinct())}. Set the Structural Usage of a wall that holds itself up to Bearing.");
             if (_us)
             {
                 _loading.Notes.Add($"Snow: pg {project.GroundSnowLoad:0} psf, Ce {(project.Terrain == WindTerrain.Sea ? 0.9 : 1.0):0.0}, Ct 1.0, Is 1.0 - S1 the snow lying evenly{(_drifts ? "; a gable roof from 1/2 on 12 to 7 on 12 unbalanced by 7.6.1 one way and the other as S2 and S3" : "; no roof here unbalanced by 7.6.1, none being a gable from 1/2 on 12 to 7 on 12")}{(_stepped is null ? "; no flat roof here has a taller part or a parapet to drift against (7.7, 7.8)" : $"; drifted against taller parts and parapets by 7.7.1 and 7.8 on top of it as {_stepped.Name}")}; sliding snow (7.9) left out.");
-                const string usWhere = "into the bearing outside walls and out of them, the side walls drawn off at Cp -0.7, each roof's slopes by Figure 27.3-1, a windward slope of 10° to 45° also drawn off by its lesser values as a case of its own in 2.3.1 (5) and 2.4.1 (7), along a ridge or over a flat roof by how far along the wind, a windward overhang lifted at Cp 0.8; internal pressure and the walls not bearing left out.";
+                const string usWhere = "into the bearing outside walls and out of them, the side walls drawn off at Cp -0.7, each roof's slopes by Figure 27.3-1, a windward slope of 10° to 45° also drawn off by its lesser values as a case of its own in 2.3.1 (5) and 2.4.1 (7), along a ridge or over a flat roof by how far along the wind, a windward overhang lifted at Cp 0.8; the cladding - outside walls not bearing, and curtain walls - spanning up to the beams and floor edges along it or across to the columns; internal pressure left out.";
                 _loading.Notes.Add(Architecture.Wind.FromSite(_document)
                     ? $"Wind: {project.BasicWindSpeed:0} mph, exposure {(project.Terrain switch { WindTerrain.Sea => "D", WindTerrain.OpenCountry => "C", _ => "B" })}, {usWhere}"
                     : $"Wind: no basic wind speed set, the {Units.Kilopascals(project.WindPressure, "0.00")} set taken as qh, {usWhere}");
@@ -1580,7 +1749,7 @@ public sealed class StructuralLoading
             else
             {
                 _loading.Notes.Add($"Snow: zone {project.SnowZone:0.#} at {project.SiteAltitude:0} m{(project.SiteAltitude < 100 ? ", taken as the map's 100 m" : "")}, sk {GroundSnow(project.SnowZone, project.SiteAltitude):0.00} kN/m² - S1 the snow lying evenly{(_drifts ? "; a pitched roof's drifted by 5.3.3 as S2 and S3, half on the slope the wind comes over one way and the other" : "")}{(_stepped is null ? "; no flat roof here has a taller part or a parapet to drift against" : $"; drifted against taller parts and parapets by Annex B, as the UK National Annex has it in place of 5.3.6 and 6.2, as {_stepped.Name}: exceptional, an accidental action with no snow elsewhere, combined by BS EN 1990 6.11b; all at once, where the Annex has them as alternatives")}; drifts in valleys and sliding snow left out.");
-                const string ukWhere = "into the bearing outside walls and out of them by Table 7.1's zones D and E, the side walls drawn off by its zones A to C, each roof's slopes by Table 7.4a with F and G along a windward eave and J along a leeward ridge, a hipped roof's by Table 7.5, a windward slope of 5° to 45° also drawn off by their lesser values as a case of its own where the weight helps the wind, along a ridge by Table 7.4b, a flat roof by Table 7.2, a windward overhang lifted at zone D's pressure (7.2.1(2)); internal pressure and the walls not bearing left out.";
+                const string ukWhere = "into the bearing outside walls and out of them by Table 7.1's zones D and E, the side walls drawn off by its zones A to C, each roof's slopes by Table 7.4a with F and G along a windward eave and J along a leeward ridge, a hipped roof's by Table 7.5, a windward slope of 5° to 45° also drawn off by their lesser values as a case of its own where the weight helps the wind, along a ridge by Table 7.4b, a flat roof by Table 7.2, a windward overhang lifted at zone D's pressure (7.2.1(2)); the cladding - outside walls not bearing, and curtain walls - spanning up to the beams and floor edges along it or across to the columns; internal pressure left out.";
                 _loading.Notes.Add(Architecture.Wind.FromSite(_document)
                     ? $"Wind: {project.BasicWindSpeed:0.0} m/s at {project.SiteAltitude:0} m, {ukWhere}"
                     : $"Wind: no basic wind speed set, the {project.WindPressure:0.00} kPa set taken as qp, {ukWhere}");

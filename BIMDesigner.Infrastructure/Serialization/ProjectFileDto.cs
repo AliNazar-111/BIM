@@ -705,10 +705,18 @@ internal sealed class ScheduleDto
     public string Category { get; set; } = "Walls";
     public List<string> Fields { get; set; } = new();
     public List<ScheduleFilterDto> Filters { get; set; } = new();
+    /// <summary>A file from before round 233's single sort and group, read into <see cref="Sorting"/>; not written now.</summary>
     public string? SortBy { get; set; }
-    public bool SortDescending { get; set; }
+    public bool? SortDescending { get; set; }
     public string? GroupBy { get; set; }
+
+    /// <summary>The sort levels, in order; missing in a file from before them.</summary>
+    public List<ScheduleSortDto>? Sorting { get; set; }
     public bool ShowTotals { get; set; } = true;
+
+    /// <summary>What the grand total line says, and what it calls itself; missing where as a schedule starts.</summary>
+    public string? GrandTotalShows { get; set; }
+    public string? GrandTotalTitle { get; set; }
     public bool Itemize { get; set; } = true;
 
     /// <summary>Whether the linked models' elements are rows too; missing where not.</summary>
@@ -729,6 +737,17 @@ internal sealed class ScheduleKeyDto
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public Dictionary<string, string> Values { get; set; } = new();
+}
+
+/// <summary>One level of a schedule's sorting: its field and way, and whether its groups are headed, footed and spaced.</summary>
+internal sealed class ScheduleSortDto
+{
+    public string Field { get; set; } = string.Empty;
+    public bool Descending { get; set; }
+    public bool Header { get; set; }
+    public bool Footer { get; set; }
+    public string? FooterShows { get; set; }
+    public bool BlankLine { get; set; }
 }
 
 internal sealed class ScheduleFilterDto
@@ -2912,6 +2931,9 @@ internal sealed class BeamTypeDto
     public double Width { get; set; }
     public double WebThickness { get; set; }
     public double FlangeThickness { get; set; }
+
+    /// <summary>A hollow section's wall (round 234).</summary>
+    public double WallThickness { get; set; }
     public Guid MaterialId { get; set; }
     public string FireRating { get; set; } = string.Empty;
     public double EndNotch { get; set; }
@@ -3231,6 +3253,9 @@ internal sealed class BeamDto
     public double EndY { get; set; }
     public double StartOffset { get; set; }
     public double EndOffset { get; set; }
+
+    /// <summary>The level its end's offset is from - a brace's top; missing for its own level (round 234).</summary>
+    public Guid? EndLevelId { get; set; }
     public string Justification { get; set; } = "Top";
     public string Usage { get; set; } = "Beam";
 

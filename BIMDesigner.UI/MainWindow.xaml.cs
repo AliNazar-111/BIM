@@ -755,7 +755,7 @@ public partial class MainWindow : Window
             or PlanTool.Paint or PlanTool.SplitFace
             or PlanTool.WallJoins or PlanTool.JoinGeometry or PlanTool.WallOpening
             or PlanTool.JoinRoof or PlanTool.DormerOpening or PlanTool.RoofShape or PlanTool.Dormer or PlanTool.Shaft or PlanTool.FaceOpening or PlanTool.Downpipe or PlanTool.RoofDrain or PlanTool.Chimney
-            or PlanTool.Stair or PlanTool.Ramp or PlanTool.Railing or PlanTool.Beam or PlanTool.RoomSeparator or PlanTool.CavityBarrier or PlanTool.DetailLine or PlanTool.FilledRegion or PlanTool.RepeatingDetail or PlanTool.AreaBoundary or PlanTool.Area or PlanTool.Pipe or PlanTool.Valve or PlanTool.Duct or PlanTool.CableTray or PlanTool.Terrain or PlanTool.Region or PlanTool.Joists
+            or PlanTool.Stair or PlanTool.Ramp or PlanTool.Railing or PlanTool.Beam or PlanTool.Brace or PlanTool.RoomSeparator or PlanTool.CavityBarrier or PlanTool.DetailLine or PlanTool.FilledRegion or PlanTool.RepeatingDetail or PlanTool.AreaBoundary or PlanTool.Area or PlanTool.Pipe or PlanTool.Valve or PlanTool.Duct or PlanTool.CableTray or PlanTool.Terrain or PlanTool.Region or PlanTool.Joists
             or PlanTool.Pad or PlanTool.PropertyLine or PlanTool.SpotElevation or PlanTool.Mass or PlanTool.Camera or PlanTool.Walkthrough
             or PlanTool.InteriorElevation or PlanTool.Callout or PlanTool.ScopeBox or PlanTool.AngularDimension or PlanTool.RadialDimension
             or PlanTool.RevisionCloud or PlanTool.Keynote;
@@ -779,6 +779,8 @@ public partial class MainWindow : Window
         if (tool == PlanTool.Railing) ShowRailingOptions();
         BeamOptions.Visibility = tool == PlanTool.Beam ? Visibility.Visible : Visibility.Collapsed;
         if (tool == PlanTool.Beam) ShowBeamOptions();
+        BraceOptions.Visibility = tool == PlanTool.Brace ? Visibility.Visible : Visibility.Collapsed;
+        if (tool == PlanTool.Brace) ShowBraceOptions();
         PipeOptions.Visibility = tool == PlanTool.Pipe ? Visibility.Visible : Visibility.Collapsed;
         if (tool == PlanTool.Pipe) ShowPipeOptions();
         DuctOptions.Visibility = tool == PlanTool.Duct ? Visibility.Visible : Visibility.Collapsed;
@@ -1528,6 +1530,39 @@ public partial class MainWindow : Window
         if (BeamTypePicker.SelectedItem is BeamType type) Plan.ActiveBeamTypeId = type.Id;
         if (TryLength(BeamOffsetBox.Text, out var offset) && Math.Abs(offset) <= 20000) Plan.ActiveBeamOffset = offset;
         ShowBeamOptions();
+    }
+
+    /// <summary>The Brace tool's option bar: its type - a hollow section to start with - its foot's offset, the level its top is at and how far over it, and Crossed (round 234).</summary>
+    private void ShowBraceOptions()
+    {
+        _loadingOptions = true;
+        var types = _document.TypesOf<BeamType>().OrderBy(type => type.IsHollow ? 0 : 1).ThenBy(type => type.Name).ToList();
+        BraceTypePicker.ItemsSource = types;
+        BraceTypePicker.SelectedItem = types.FirstOrDefault(type => type.Id == Plan.ActiveBraceTypeId)
+                                       ?? StartingType(types, _document.ProjectInformation.ClearanceStandard.IsUs() ? new[] { "HSS4.500x0.237", "HSS" } : new[] { "CHS 114.3x6.3", "CHS" });
+        Plan.ActiveBraceTypeId = (BraceTypePicker.SelectedItem as BeamType)?.Id ?? Guid.Empty;
+        var here = _document.FindLevel(Plan.ActiveLevelId)?.Elevation ?? 0;
+        var above = _document.Levels.Where(level => level.Elevation > here).OrderBy(level => level.Elevation).ToList();
+        BraceTopLevelPicker.ItemsSource = above;
+        BraceTopLevelPicker.DisplayMemberPath = nameof(Core.Datums.Level.Name);
+        BraceTopLevelPicker.SelectedItem = Plan.BraceTopLevel();
+        BraceTopLevelPicker.IsEnabled = above.Count > 0;
+        BraceBaseOffsetBox.Text = LengthText(Plan.ActiveBraceBaseOffset);
+        BraceTopOffsetBox.Text = LengthText(Plan.ActiveBraceTopOffset);
+        BraceCrossedBox.IsChecked = Plan.ActiveBraceCrossed;
+        _loadingOptions = false;
+    }
+
+    private void OnBraceOptionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingOptions || Plan is null) return;
+
+        if (BraceTypePicker.SelectedItem is BeamType type) Plan.ActiveBraceTypeId = type.Id;
+        if (BraceTopLevelPicker.SelectedItem is Core.Datums.Level top) Plan.ActiveBraceTopLevelId = top.Id;
+        if (TryLength(BraceBaseOffsetBox.Text, out var foot) && Math.Abs(foot) <= 20000) Plan.ActiveBraceBaseOffset = foot;
+        if (TryLength(BraceTopOffsetBox.Text, out var head) && Math.Abs(head) <= 20000) Plan.ActiveBraceTopOffset = head;
+        Plan.ActiveBraceCrossed = BraceCrossedBox.IsChecked == true;
+        ShowBraceOptions();
     }
 
     private void ShowGroundOptions()
@@ -2562,7 +2597,7 @@ public partial class MainWindow : Window
     private RadioButton[] ToolButtons() =>
     [
         SelectTool, WallTool, DoorTool, WindowTool, RoomTool, RoomSeparatorTool, CavityBarrierTool, DetailLineTool, FilledRegionTool, RepeatingDetailTool, AreaBoundaryTool, AreaTool, ComponentTool, ColumnTool, FloorTool, CeilingTool, RoofTool, RoofExtrusionTool, DormerTool,
-        FasciaTool, GutterTool, SoffitTool, EaveTool, RoofWindowTool, ShaftTool, FaceOpeningTool, DownpipeTool, RoofDrainTool, ChimneyTool, StairTool, RampTool, RailingTool, BeamTool, PipeTool, ValveTool, DuctTool, TerrainTool,
+        FasciaTool, GutterTool, SoffitTool, EaveTool, RoofWindowTool, ShaftTool, FaceOpeningTool, DownpipeTool, RoofDrainTool, ChimneyTool, StairTool, RampTool, RailingTool, BeamTool, BraceTool, PipeTool, ValveTool, DuctTool, TerrainTool,
         StructuralColumnTool, WallFootingTool, PadFootingTool, RaftTool, PilesTool,
         RegionTool, JoistsTool, PadTool, PropertyLineTool, SpotElevationTool, GridTool,
         SectionTool, DimensionTool, TagTool, TextTool, SplitTool, SplitGapTool, TrimTool, AlignTool, OffsetTool, MirrorTool, ArrayTool,
@@ -2674,6 +2709,7 @@ public partial class MainWindow : Window
             : RampTool.IsChecked == true ? PlanTool.Ramp
             : RailingTool.IsChecked == true ? PlanTool.Railing
             : BeamTool.IsChecked == true ? PlanTool.Beam
+            : BraceTool.IsChecked == true ? PlanTool.Brace
             : PipeTool.IsChecked == true ? PlanTool.Pipe
             : ValveTool.IsChecked == true ? PlanTool.Valve
             : DuctTool.IsChecked == true ? PlanTool.Duct
@@ -7650,32 +7686,37 @@ public partial class MainWindow : Window
             ScheduleGrid.Columns.Add(gridColumn);
         }
 
-        // Each group headed with what its rows add up to: "1 Kitchen  —  Count: 6     Total Cost: £1,020".
-        var headings = result.Groups.ToDictionary(group => group.Heading, group =>
+        // Each group, at each depth, headed with what its rows add up to: "1 Kitchen  —  Count: 6     Total Cost: £1,020".
+        var groupsOf = new Dictionary<ScheduleRow, List<ScheduleGridHeading>>(ReferenceEqualityComparer.Instance);
+        var depths = 0;
+        foreach (var group in result.AllGroups())
         {
             var subtotals = result.Columns
                 .Where(column => column.IsTotalled && group.Subtotals.ContainsKey(column.Field))
                 .Select(column => $"{column.Field}: {ScheduleCsv.ParameterTotalText(column, group.Subtotals[column.Field])}")
                 .ToList();
-            var label = string.IsNullOrWhiteSpace(group.Heading) ? "(none)" : group.Heading;
-            return subtotals.Count == 0
-                ? $"{label}  —  {group.Rows.Count} {(group.Rows.Count == 1 ? "row" : "rows")}"
-                : $"{label}  —  {string.Join("     ", subtotals)}";
-        });
-        string Heading(string key) => headings.TryGetValue(string.IsNullOrWhiteSpace(key) ? "(none)" : key, out var heading) ? heading : key;
+            var heading = new ScheduleGridHeading(subtotals.Count == 0
+                ? $"{group.Heading}  —  {group.Count} {(group.Count == 1 ? "row" : "rows")}"
+                : $"{group.Heading}  —  {string.Join("     ", subtotals)}", group.Depth);
+            depths = Math.Max(depths, group.Depth + 1);
+            foreach (var row in group.Rows)
+            {
+                if (!groupsOf.TryGetValue(row, out var headings)) groupsOf[row] = headings = new List<ScheduleGridHeading>();
+                headings.Add(heading);
+            }
+        }
 
         var rows = result.Rows
             .Select(row =>
             {
-                var view = new ScheduleRowView(row, definition.GroupBy, Heading, coloured.Count == 0 ? null : result.BackgroundOf);
+                var view = new ScheduleRowView(row, groupsOf.GetValueOrDefault(row), coloured.Count == 0 ? null : result.BackgroundOf);
                 view.CellEdited += OnScheduleCellCommitted;
                 return view;
             })
             .ToList();
 
         var view = new CollectionViewSource { Source = rows }.View;
-        if (!string.IsNullOrWhiteSpace(definition.GroupBy))
-            view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ScheduleRowView.GroupKey)));
+        for (var depth = 0; depth < depths; depth++) view.GroupDescriptions.Add(new ScheduleGridGrouping(depth));
 
         ScheduleGrid.ItemsSource = view;
 

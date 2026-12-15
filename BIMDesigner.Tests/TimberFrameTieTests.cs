@@ -157,7 +157,8 @@ public class TimberFrameTieTests
         var loading = analysis.Loading;
         var wind = loading.Cases.Where(c => c.Nature == LoadNature.Wind && Math.Abs(c.Wind!.Value.Y) > 0.5).First();
         var roof = Math.Abs(loading.LineLoads.Where(load => load.Case == wind).Sum(load => load.Force.Y * load.Length / 1000));
-        var walls = loading.Across(wind);
+        // The walls' push alone: Across counts the roof's line loads too (round 235).
+        var walls = Math.Abs(loading.SurfaceLoads.Where(load => load.Case == wind).Sum(load => (load.Force.X * wind.Wind!.Value.X + load.Force.Y * wind.Wind.Value.Y) * load.LoadedArea / 1e6));
         var lower = walls / 2;
 
         // 1.5 on the wind, between two end walls: the roof, three quarters of the two storeys' wind on walls, half the lower's being at the foot.

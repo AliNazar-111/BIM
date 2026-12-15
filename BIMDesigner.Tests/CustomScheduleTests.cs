@@ -112,11 +112,14 @@ public class CustomScheduleTests
         schedule.Calculated.Add(new CalculatedField { Name = "Share", Kind = CalculatedKind.Percentage, PercentageOf = "Length" });
         schedule.Calculated.Add(new CalculatedField { Name = "Of Group", Kind = CalculatedKind.Percentage, PercentageOf = "Length", ByGroup = true });
 
+        // Read wall by wall: grouped, the rows run group by group (round 233), W2 the inside wall's after W1's and W3's.
         var result = Schedule.Run(document, schedule);
-        Assert.Equal(new[] { "60%", "20%", "20%" }, result.Rows.Select(row => row.Text("Share")));
+        var rows = new[] { "W1", "W2", "W3" }.Select(mark => result.Rows.Single(row => row.Text("Mark") == mark)).ToList();
+        Assert.Equal(new[] { "60%", "20%", "20%" }, rows.Select(row => row.Text("Share")));
 
         // W1 and W3 are outside walls, W2 inside: 75% and 25% of the outside walls, all of the inside.
-        Assert.Equal(new[] { "75%", "100%", "25%" }, result.Rows.Select(row => row.Text("Of Group")));
+        Assert.Equal(new[] { "75%", "100%", "25%" }, rows.Select(row => row.Text("Of Group")));
+        Assert.Equal(new[] { "W1", "W3", "W2" }, result.Rows.Select(row => row.Text("Mark")));
         Assert.Equal(100, result.Totals["Share"], 6);
         Assert.False(result.Columns.Single(column => column.Field == "Of Group").IsTotalled);
     }

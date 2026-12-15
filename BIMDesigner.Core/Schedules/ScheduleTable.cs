@@ -12,14 +12,20 @@ public enum ScheduleLineKind
     GroupHeading,
     Row,
     Subtotal,
-    Total
+    Total,
+
+    /// <summary>An empty line after a group, where its sort level asks for one.</summary>
+    Blank
 }
 
 /// <summary>One line of a schedule's table: its cells' text, their colours where formatting gives them one, and its depth on the paper.</summary>
 public sealed record ScheduleTableLine(ScheduleLineKind Kind, IReadOnlyList<string> Cells, IReadOnlyList<ColourRgb?> Backgrounds, double Height)
 {
-    /// <summary>Whether it is one text across the table: the title, a group's heading.</summary>
-    public bool Spans => Kind is ScheduleLineKind.Title or ScheduleLineKind.GroupHeading;
+    /// <summary>Whether it is one text across the table: the title, a group's heading, a blank line.</summary>
+    public bool Spans => Kind is ScheduleLineKind.Title or ScheduleLineKind.GroupHeading or ScheduleLineKind.Blank;
+
+    /// <summary>How far in a group's heading is set, paper millimetres: those within others further.</summary>
+    public double Indent { get; init; }
 }
 
 /// <summary>
@@ -38,6 +44,9 @@ public sealed class ScheduleTable
 
     /// <summary>Room each side of a cell's text.</summary>
     public const double Padding = 1.5;
+
+    /// <summary>How much further in each depth of group's heading is set.</summary>
+    public const double GroupIndent = 3;
 
     public required string Title { get; init; }
 
@@ -86,21 +95,25 @@ public sealed class ScheduleTable
             none,
             TextSize * 2);
 
-        if (result.Groups.Count > 0)
+        // Each group as its level asks: headed with its value, its rows or its own groups, closed with
+        // its count and subtotals, and a blank line after.
+        void Lay(IReadOnlyList<ScheduleGroup> groups)
         {
-            foreach (var group in result.Groups)
+            foreach (var group in groups)
             {
-                lines.Add(new ScheduleTableLine(ScheduleLineKind.GroupHeading, new[] { group.Heading }, none, TextSize * 2));
-                lines.AddRange(group.Rows.Select(Row));
-                if (definition.ShowTotals) lines.Add(Totals(ScheduleLineKind.Subtotal, group.Subtotals, $"{group.Rows.Count}"));
+                if (group.Level.Header)
+                    lines.Add(new ScheduleTableLine(ScheduleLineKind.GroupHeading, new[] { group.Heading }, none, TextSize * 2) { Indent = group.Depth * GroupIndent });
+                if (group.Groups.Count > 0) Lay(group.Groups);
+                else lines.AddRange(group.Rows.Select(Row));
+                if (group.Level.Footer) lines.Add(Totals(ScheduleLineKind.Subtotal, group.Subtotals, ScheduleResult.FooterText(group)));
+                if (group.Level.BlankLine) lines.Add(new ScheduleTableLine(ScheduleLineKind.Blank, new[] { string.Empty }, none, TextSize * 2));
             }
         }
-        else
-        {
-            lines.AddRange(result.Rows.Select(Row));
-        }
 
-        if (definition.ShowTotals) lines.Add(Totals(ScheduleLineKind.Total, result.Totals, $"Total: {result.Count}"));
+        if (result.Groups.Count > 0) Lay(result.Groups);
+        else lines.AddRange(result.Rows.Select(Row));
+
+        if (definition.ShowTotals) lines.Add(Totals(ScheduleLineKind.Total, result.Totals, result.GrandTotalText));
 
         // Each column as wide as the widest it holds, its heading included.
         var widths = columns.Select((_, index) => lines
@@ -112,7 +125,7 @@ public sealed class ScheduleTable
 
         // And all of them wide enough for the title and the group headings.
         var spanning = lines.Where(line => line.Spans)
-            .Select(line => TextWidth(line.Cells[0], line.Kind == ScheduleLineKind.Title ? TitleSize : TextSize) + Padding * 2)
+            .Select(line => TextWidth(line.Cells[0], line.Kind == ScheduleLineKind.Title ? TitleSize : TextSize) + Padding * 2 + line.Indent)
             .DefaultIfEmpty(0)
             .Max();
         if (widths.Count == 0) widths.Add(spanning);

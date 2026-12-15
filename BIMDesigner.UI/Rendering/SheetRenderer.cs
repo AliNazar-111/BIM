@@ -337,7 +337,7 @@ public sealed class SheetRenderer
             {
                 var text = Text(line.Cells[0], size, _titleTextBrush, bold);
                 var row = Cell(left, y, left + table.Width, bottom);
-                var x = line.Kind == ScheduleLineKind.Title ? row.X + (row.Width - text.Width) / 2 : row.X + Paper(ScheduleTable.Padding);
+                var x = line.Kind == ScheduleLineKind.Title ? row.X + (row.Width - text.Width) / 2 : row.X + Paper(ScheduleTable.Padding + line.Indent);
                 dc.DrawText(text, new Point(x, row.Y + (row.Height - text.Height) / 2));
             }
             else

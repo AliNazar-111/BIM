@@ -226,6 +226,9 @@ public enum PlanTool
     /// <summary>A beam from one click to the next, hung from this level; then the next on from it.</summary>
     Beam,
 
+    /// <summary>A brace from its foot on this level to its top on the level over it - or two, crossed (round 234).</summary>
+    Brace,
+
     /// <summary>A spot level on the ground at each click, at the height the option bar says.</summary>
     Terrain,
 
@@ -1341,6 +1344,7 @@ public partial class PlanView : FrameworkElement
         PlanTool.Ramp => "Click where the ramp starts, then which way it runs: up from the ground to this storey's floor, or - from the edge of a floor, a doorway or a terrace - down to the ground. Its flights and landings it lays out itself, as Approved Document M or the ADA asks at the gradient on the option bar.",
         PlanTool.Railing => "Click along where the railing runs - each corner - and double-click where it ends, or click its first point to take it all the way round. It stands on the floor, balcony or terrace under it. To guard a whole balcony or terrace, pick it and use Guard Edges.",
         PlanTool.Beam => "Click where the beam starts, then where it ends: it hangs from this level, its top there, under the floor it carries - the next starts where it ended. Type and offset are on the option bar; Esc to stop.",
+        PlanTool.Brace => "Click where the brace's foot is, then where its top is: it runs up from this level to the one over it, pinned to the columns and beams it meets. Type, top level, offsets and Crossed - an X, two at once - are on the option bar; Esc to stop.",
         PlanTool.RoomSeparator => "Click where the room separator starts, then where it ends: rooms are bounded by it where there is no wall - the next starts where it ended. Esc to stop.",
         PlanTool.CavityBarrier => "Click where the cavity barrier starts, then where it ends: it closes the void over the ceilings, or the roof space, up to the floor or roof over it - along the line of a wall that stops short, or across a large void. The next starts where it ended. Esc to stop.",
         PlanTool.DetailLine => "Click where the detail line starts, then where it ends - or type its length: the next starts where it ended. Esc to stop.",
@@ -1544,6 +1548,7 @@ public partial class PlanView : FrameworkElement
                       | CancelRamp()
                       | CancelRailing()
                       | CancelBeam()
+                      | CancelBrace()
                       | CancelRoomSeparator()
                       | CancelCavityBarrier()
                       | CancelDetailLine()
@@ -1997,6 +2002,11 @@ public partial class PlanView : FrameworkElement
         {
             _cursorModel = SnapPoint(raw, null, out _cursorIsSnapped);
             BeamHover(_cursorModel);
+        }
+        else if (ActiveTool == PlanTool.Brace)
+        {
+            _cursorModel = SnapPoint(raw, null, out _cursorIsSnapped);
+            BraceHover(_cursorModel);
         }
         else if (ActiveTool == PlanTool.Pipe)
         {
@@ -2505,6 +2515,10 @@ public partial class PlanView : FrameworkElement
 
             case PlanTool.Beam:
                 ClickBeam(SnapPoint(raw, null, out _));
+                return;
+
+            case PlanTool.Brace:
+                ClickBrace(SnapPoint(raw, null, out _));
                 return;
 
             case PlanTool.RoomSeparator:
@@ -5021,6 +5035,14 @@ public partial class PlanView : FrameworkElement
                     stair.RepeatToLevelId = stair.TopLevelId is not null && stair.RepeatToLevelId is { } repeat ? Shifted(repeat) : null;
                     break;
                 }
+                case Beam beam when beam.EndLevelId != Guid.Empty:
+                {
+                    // A brace up to the next floor goes up to the next floor from where it now stands, or keeps the rise it had (round 234).
+                    var rise = Beams.Line(Document, beam, 1) - (Document.FindLevel(beam.LevelId)?.Elevation ?? 0);
+                    if (Shifted(beam.EndLevelId) is { } shifted) beam.EndLevelId = shifted;
+                    else (beam.EndLevelId, beam.EndOffset) = (Guid.Empty, rise);
+                    break;
+                }
             }
         }
 
@@ -7036,6 +7058,7 @@ public partial class PlanView : FrameworkElement
         DrawRampPreview(dc);
         DrawRailingPreview(dc);
         DrawBeamPreview(dc);
+        DrawBracePreview(dc);
         DrawRoomSeparatorPreview(dc);
         DrawCavityBarrierPreview(dc);
         DrawDetailLinePreview(dc);

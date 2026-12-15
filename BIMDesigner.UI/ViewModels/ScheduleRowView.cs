@@ -36,13 +36,12 @@ public sealed class ScheduleRowView : INotifyPropertyChanged
 {
     private readonly ScheduleRow _row;
 
-    /// <param name="heading">How the row's group is headed, given its value in the grouped field - with its subtotals, say.</param>
+    /// <param name="groups">The groups the row is in, outermost first, each as the grid heads it.</param>
     /// <param name="colour">The colour a cell of the row is given by the schedule's formatting, or null.</param>
-    public ScheduleRowView(ScheduleRow row, string? groupField, Func<string, string>? heading = null, Func<ScheduleRow, string, ColourRgb?>? colour = null)
+    public ScheduleRowView(ScheduleRow row, IReadOnlyList<ScheduleGridHeading>? groups = null, Func<ScheduleRow, string, ColourRgb?>? colour = null)
     {
         _row = row;
-        var key = string.IsNullOrWhiteSpace(groupField) ? string.Empty : row.Text(groupField);
-        GroupKey = heading is null ? key : heading(key);
+        Groups = groups ?? Array.Empty<ScheduleGridHeading>();
         Colours = new CellColours(field => colour?.Invoke(_row, field));
     }
 
@@ -54,8 +53,8 @@ public sealed class ScheduleRowView : INotifyPropertyChanged
     /// <summary>Each cell's background by its field: what conditional formatting colours it, or nothing.</summary>
     public CellColours Colours { get; private set; }
 
-    /// <summary>What the grid groups on, when the schedule groups at all.</summary>
-    public string GroupKey { get; }
+    /// <summary>The groups the row is in, outermost first: what the grid groups on, one depth each.</summary>
+    public IReadOnlyList<ScheduleGridHeading> Groups { get; }
 
     /// <summary>
     /// Indexed by field name so the grid can bind columns it only learns about at runtime.
@@ -95,6 +94,42 @@ public sealed class ScheduleRowView : INotifyPropertyChanged
     /// <summary>A field's name as a binding path to it by index: its commas and brackets escaped.</summary>
     public static string IndexPath(string field) =>
         "[" + field.Replace("^", "^^").Replace(",", "^,").Replace("]", "^]") + "]";
+}
+
+/// <summary>
+/// A group of the schedule as the grid heads it: its value and what its rows add up to, set
+/// further in the deeper it is. One for each group, so two runs alike in their own field but
+/// not in a level between are not run together.
+/// </summary>
+public sealed class ScheduleGridHeading
+{
+    public ScheduleGridHeading(string text, int depth)
+    {
+        Text = text;
+        Depth = depth;
+    }
+
+    public string Text { get; }
+
+    public int Depth { get; }
+
+    /// <summary>How far in the heading sits.</summary>
+    public System.Windows.Thickness Indent => new(Depth * 18, 0, 0, 0);
+
+    public override string ToString() => Text;
+}
+
+/// <summary>Groups the schedule grid's rows at one depth by the group each is in there.</summary>
+public sealed class ScheduleGridGrouping : System.ComponentModel.GroupDescription
+{
+    private readonly int _depth;
+
+    public ScheduleGridGrouping(int depth) => _depth = depth;
+
+    public override object? GroupNameFromItem(object item, int level, System.Globalization.CultureInfo culture) =>
+        item is ScheduleRowView row && _depth < row.Groups.Count ? row.Groups[_depth] : null;
+
+    public override bool NamesMatch(object groupName, object itemName) => ReferenceEquals(groupName, itemName);
 }
 
 /// <summary>A row's cell colours, by field - bindable as an indexer.</summary>

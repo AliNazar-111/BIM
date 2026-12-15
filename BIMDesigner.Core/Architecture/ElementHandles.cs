@@ -267,7 +267,7 @@ public static class ElementHandles
                     case "start": beam.Start = to; break;
                     case "end": beam.End = to; break;
                     case "raise:start": beam.StartOffset = Math.Round(height - 300 - justification - level); break;
-                    case "raise:end": beam.EndOffset = Math.Round(height - 300 - justification - level); break;
+                    case "raise:end": beam.EndOffset = Math.Round(height - 300 - justification - Beams.EndLevelOf(document, beam)); break;
                     default: return (string.Empty, handle.Key);
                 }
 

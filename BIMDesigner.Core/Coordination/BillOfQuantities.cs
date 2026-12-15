@@ -559,7 +559,8 @@ public static class BillOfQuantities
             {
                 case BeamMaterial.Steel:
                 {
-                    var (rule, said) = SteelBands(length, type.MassPerMetre, 2, "beams");
+                    // NRM2 Table 15.1's third level: 2 for beams, 3 for bracings (round 234).
+                    var (rule, said) = beam.Usage == BeamUsage.Brace ? SteelBands(length, type.MassPerMetre, 3, "bracings") : SteelBands(length, type.MassPerMetre, 2, "beams");
                     take.Add($"15.1.{rule}", $"Framed members, framing and fabrication; {said}", "t", type.MassPerMetre * length / 1000, beam.Id);
                     take.Add("15.2", "Framed members, permanent erection on site", "t", type.MassPerMetre * length / 1000, beam.Id);
                     break;

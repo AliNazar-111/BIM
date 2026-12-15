@@ -242,8 +242,7 @@ public partial class ScheduleEditorWindow : System.Windows.Window
         foreach (var filter in _working.Filters) filter.Field = Swap(filter.Field, old, name);
         foreach (var format in _working.Formats) format.Field = Swap(format.Field, old, name);
         foreach (var other in _working.Calculated) other.PercentageOf = Swap(other.PercentageOf, old, name);
-        if (_working.SortBy is { } sort) _working.SortBy = Swap(sort, old, name);
-        if (_working.GroupBy is { } group) _working.GroupBy = Swap(group, old, name);
+        foreach (var level in _working.Sorting) level.Field = Swap(level.Field, old, name);
         RefreshFields();
         RefreshFilters();
         RefreshSorting();
@@ -364,26 +363,103 @@ public partial class ScheduleEditorWindow : System.Windows.Window
 
     // ---- sorting, grouping and totals --------------------------------------------
 
+    /// <summary>How many sort levels the tab offers - Revit's sort by and three then bys.</summary>
+    private const int SortLevels = 4;
+
+    /// <summary>What a footer can say, in the order of <see cref="ScheduleFooter"/>.</summary>
+    private static readonly string[] FooterChoices = { "Title, count and totals", "Title and totals", "Count and totals", "Totals only" };
+
     private void RefreshSorting()
     {
         SortingDetails.Children.Clear();
         const string None = "(none)";
         var fields = new[] { None }.Concat(_working.Fields).ToList();
 
-        var sort = new ComboBox { ItemsSource = fields, SelectedItem = fields.FirstOrDefault(f => f.Equals(_working.SortBy ?? None, StringComparison.OrdinalIgnoreCase)) ?? None, Width = 240 };
-        sort.SelectionChanged += (_, _) => _working.SortBy = sort.SelectedItem is string chosen && chosen != None ? chosen : null;
-        var descending = new CheckBox { Content = "Descending", IsChecked = _working.SortDescending, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-        descending.Click += (_, _) => _working.SortDescending = descending.IsChecked == true;
-        SortingDetails.Children.Add(Label("Sort by"));
-        SortingDetails.Children.Add(Row(sort, descending));
+        // Sort by, then by, then by, then by: each level a field and a way, and whether the runs of rows
+        // alike in it are headed, closed with their count and subtotals, and spaced from the next.
+        var slots = Math.Max(SortLevels, _working.Sorting.Count);
+        for (var slot = 0; slot < slots; slot++)
+        {
+            var index = slot;
+            var level = index < _working.Sorting.Count ? _working.Sorting[index] : null;
 
-        var group = new ComboBox { ItemsSource = fields, SelectedItem = fields.FirstOrDefault(f => f.Equals(_working.GroupBy ?? None, StringComparison.OrdinalIgnoreCase)) ?? None, Width = 240 };
-        group.SelectionChanged += (_, _) => _working.GroupBy = group.SelectedItem is string chosen && chosen != None ? chosen : null;
-        SortingDetails.Children.Add(Label("Group under"));
-        SortingDetails.Children.Add(Row(group));
+            // A level may sort by a field no longer shown: it is still offered, as it still sorts.
+            var offered = level is null || fields.Any(f => f.Equals(level.Field, StringComparison.OrdinalIgnoreCase)) ? fields : fields.Append(level.Field).ToList();
+            var field = new ComboBox
+            {
+                ItemsSource = offered, Width = 240, IsEnabled = index <= _working.Sorting.Count,
+                SelectedItem = level is null ? None : offered.First(f => f.Equals(level.Field, StringComparison.OrdinalIgnoreCase)),
+                ToolTip = index == 0 ? "The field the rows are put in order of first" : "The field the rows alike in every level above are put in order of"
+            };
+            field.SelectionChanged += (_, _) =>
+            {
+                var chosen = field.SelectedItem as string;
+                if (chosen is null || chosen == None)
+                {
+                    if (index < _working.Sorting.Count) _working.Sorting.RemoveAt(index);
+                }
+                else if (index < _working.Sorting.Count) _working.Sorting[index].Field = chosen;
+                else _working.Sorting.Add(new ScheduleSortLevel(chosen));
+                Dispatcher.BeginInvoke(RefreshSorting);
+            };
 
-        var totals = new CheckBox { Content = "Totals - and subtotals under each group", IsChecked = _working.ShowTotals, Margin = new Thickness(0, 6, 0, 0) };
-        totals.Click += (_, _) => _working.ShowTotals = totals.IsChecked == true;
+            var order = new ComboBox
+            {
+                ItemsSource = new[] { "Ascending", "Descending" }, SelectedIndex = level?.Descending == true ? 1 : 0, Width = 110,
+                Margin = new Thickness(10, 0, 0, 0), IsEnabled = level is not null
+            };
+            order.SelectionChanged += (_, _) => { if (level is not null) level.Descending = order.SelectedIndex == 1; };
+
+            CheckBox Tick(string text, bool on, string tip, Action<bool> set)
+            {
+                var box = new CheckBox { Content = text, IsChecked = on, IsEnabled = level is not null, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0), ToolTip = tip };
+                box.Click += (_, _) => set(box.IsChecked == true);
+                return box;
+            }
+
+            var shows = new ComboBox
+            {
+                ItemsSource = FooterChoices, SelectedIndex = (int)(level?.FooterShows ?? ScheduleFooter.TitleCountAndTotals), Width = 190,
+                Margin = new Thickness(0, 0, 14, 0), IsEnabled = level?.Footer == true
+            };
+            shows.SelectionChanged += (_, _) => { if (level is not null && shows.SelectedIndex >= 0) level.FooterShows = (ScheduleFooter)shows.SelectedIndex; };
+            var header = Tick("Header", level?.Header == true, "A line over each group giving its value", on => level!.Header = on);
+            var footer = Tick("Footer:", level?.Footer == true, "A line under each group with its count and subtotals", on => { level!.Footer = on; shows.IsEnabled = on; });
+            var blank = Tick("Blank line", level?.BlankLine == true, "An empty line after each group", on => level!.BlankLine = on);
+
+            SortingDetails.Children.Add(Label(index == 0 ? "Sort by" : "Then by", top: index == 0 ? 0 : 4));
+            var line = Row(field, order);
+            line.Margin = new Thickness(0, 0, 0, 6);
+            SortingDetails.Children.Add(line);
+            var grouping = Row(header, footer, shows, blank);
+            grouping.Margin = new Thickness(18, 0, 0, 8);
+            SortingDetails.Children.Add(grouping);
+        }
+
+        // The whole schedule's count and totals at its foot, and what that line says.
+        var grandShows = new ComboBox { ItemsSource = FooterChoices, SelectedIndex = (int)_working.GrandTotalShows, Width = 190, Margin = new Thickness(0, 0, 10, 0), IsEnabled = _working.ShowTotals };
+        var title = new TextBox
+        {
+            Text = _working.GrandTotalTitle, Width = 150, VerticalAlignment = VerticalAlignment.Center,
+            IsEnabled = _working.ShowTotals && _working.GrandTotalShows is ScheduleFooter.TitleCountAndTotals or ScheduleFooter.TitleAndTotals,
+            ToolTip = "What the grand total line calls itself"
+        };
+        title.TextChanged += (_, _) => _working.GrandTotalTitle = string.IsNullOrWhiteSpace(title.Text) ? ScheduleDefinition.DefaultGrandTotalTitle : title.Text.Trim();
+        grandShows.SelectionChanged += (_, _) =>
+        {
+            if (grandShows.SelectedIndex < 0) return;
+            _working.GrandTotalShows = (ScheduleFooter)grandShows.SelectedIndex;
+            title.IsEnabled = _working.ShowTotals && _working.GrandTotalShows is ScheduleFooter.TitleCountAndTotals or ScheduleFooter.TitleAndTotals;
+        };
+        var totals = new CheckBox { Content = "Grand totals:", IsChecked = _working.ShowTotals, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+        totals.Click += (_, _) =>
+        {
+            _working.ShowTotals = totals.IsChecked == true;
+            grandShows.IsEnabled = _working.ShowTotals;
+            title.IsEnabled = _working.ShowTotals && _working.GrandTotalShows is ScheduleFooter.TitleCountAndTotals or ScheduleFooter.TitleAndTotals;
+        };
+        var grand = Row(totals, grandShows, new TextBlock { Text = "called", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, title);
+        grand.Margin = new Thickness(0, 8, 0, 0);
         var itemize = new CheckBox { Content = "Itemize every instance - untick to count those alike in one row", IsChecked = _working.Itemize, Margin = new Thickness(0, 6, 0, 0) };
         itemize.Click += (_, _) => _working.Itemize = itemize.IsChecked == true;
         var links = new CheckBox
@@ -392,7 +468,7 @@ public partial class ScheduleEditorWindow : System.Windows.Window
             ToolTip = "The linked models' elements of this kind as rows too, read from their own files: add the Linked Model field to see which each is from. They cannot be typed into here"
         };
         links.Click += (_, _) => _working.IncludeLinks = links.IsChecked == true;
-        SortingDetails.Children.Add(totals);
+        SortingDetails.Children.Add(grand);
         SortingDetails.Children.Add(itemize);
         SortingDetails.Children.Add(links);
 

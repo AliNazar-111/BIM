@@ -660,6 +660,7 @@ public static partial class IfcExport
             "Qto_ChimneyBaseQuantities" => product is IfcChimney,
             "Qto_ColumnBaseQuantities" => product is IfcColumn,
             "Qto_BeamBaseQuantities" => product is IfcBeam,
+            "Qto_MemberBaseQuantities" => product is IfcMember { PredefinedType: IfcMemberTypeEnum.BRACE },
             "Qto_FootingBaseQuantities" => product is Xbim.Ifc4.StructuralElementsDomain.IfcFooting,
             "Qto_PileBaseQuantities" => product is Xbim.Ifc4.StructuralElementsDomain.IfcPile,
             "Qto_PipeSegmentBaseQuantities" => product is Xbim.Ifc4.HvacDomain.IfcPipeSegment,
@@ -3117,6 +3118,11 @@ public static partial class IfcExport
         private void ExportBeam(Beam beam)
         {
             if (Beams.Mesh(_document, beam) is not { } mesh) return;
+            if (beam.Usage == BeamUsage.Brace)
+            {
+                ExportBrace(beam, mesh);
+                return;
+            }
 
             var type = Beams.TypeOf(_document, beam);
             var storey = StoreyOf(beam);
@@ -3166,6 +3172,52 @@ public static partial class IfcExport
                 ["Width"] = new IfcPositiveLengthMeasure(type.Width),
                 ["MassPerMetre"] = new IfcReal(Math.Round(type.MassPerMetre, 1)),
                 ["Clearances"] = new IfcText(Beams.Verdict(_document, beam))
+            });
+        }
+
+        /// <summary>
+        /// A brace as an IfcMember, a BRACE: load-bearing, its slope and length along it, its section, material and weight, and how slender it is (round 234).
+        /// </summary>
+        private void ExportBrace(Beam brace, Mesh3D mesh)
+        {
+            var type = Beams.TypeOf(_document, brace);
+            var storey = StoreyOf(brace);
+            var storeyElevation = _document.FindLevel(brace.LevelId)?.Elevation ?? 0;
+            var product = New<IfcMember>(m =>
+            {
+                m.GlobalId = brace.Id.ToIfc();
+                m.Name = type.Name;
+                m.Tag = brace.Mark;
+                m.PredefinedType = IfcMemberTypeEnum.BRACE;
+                m.ObjectPlacement = New<IfcLocalPlacement>(placement =>
+                {
+                    placement.PlacementRelTo = storey?.ObjectPlacement;
+                    placement.RelativePlacement = Placement(Point3D(0, 0, 0));
+                });
+                m.Representation = TessellatedBody(new[] { mesh }, storeyElevation);
+            });
+            Contain(brace, product);
+            MadeOfNamed(product, StructuralMaterial(type.Material), type.MaterialId);
+
+            var rise = Beams.Line(_document, brace, 1) - Beams.Line(_document, brace, 0);
+            WriteSet(product, "Pset_MemberCommon", new Dictionary<string, IfcValue?>
+            {
+                ["Reference"] = new IfcIdentifier(type.Name),
+                ["Span"] = new IfcPositiveLengthMeasure(Math.Max(1, Beams.TrueLength(_document, brace))),
+                ["Slope"] = new IfcPlaneAngleMeasure(Math.Atan2(rise, Math.Max(1, brace.Length))),
+                ["LoadBearing"] = new IfcBoolean(true),
+                ["IsExternal"] = new IfcBoolean(false)
+            });
+            WriteSet(product, "Brace", new Dictionary<string, IfcValue?>
+            {
+                ["Section"] = new IfcLabel(EnumText.Humanise(type.Section)),
+                ["Material"] = new IfcLabel(EnumText.Humanise(type.Material)),
+                ["Width"] = new IfcPositiveLengthMeasure(type.Width),
+                ["Depth"] = new IfcPositiveLengthMeasure(type.Depth),
+                ["WallThickness"] = type.WallThickness > 0 ? new IfcPositiveLengthMeasure(type.WallThickness) : null,
+                ["MassPerMetre"] = new IfcReal(Math.Round(type.MassPerMetre, 1)),
+                ["Slenderness"] = new IfcReal(Math.Round(Beams.Slenderness(_document, brace))),
+                ["Clearances"] = new IfcText(Beams.Verdict(_document, brace))
             });
         }
 

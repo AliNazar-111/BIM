@@ -69,7 +69,7 @@ public static partial class IfcExport
 
             // Each node a foundation holds.
             foreach (var support in model.Supports.Where(support => support.Node is not null))
-                _nodes[support.Node!].Connection.AppliedCondition = NodeCondition($"{support.Name} {support.Fixity}", true, support.Fixity == SupportFixity.Fixed);
+                _nodes[support.Node!].Connection.AppliedCondition = NodeCondition($"{support.Name} {support.Fixity}", true, support.Fixity == SupportFixity.Fixed, twisting: true);
 
             var memberOf = new Dictionary<AnalyticalMember, List<IfcStructuralCurveMember>>();
             foreach (var member in model.Members)
@@ -87,7 +87,7 @@ public static partial class IfcExport
                         each.Name = name;
                         each.Description = $"{member.Section.Name}, {member.Section.Material.Quality}";
                         each.ObjectType = member.Kind.ToString();
-                        each.PredefinedType = member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist && member.StartRelease == MemberRelease.Pinned && member.EndRelease == MemberRelease.Pinned && member.Nodes.Count == 2
+                        each.PredefinedType = member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist or AnalyticalMemberKind.Brace && member.StartRelease == MemberRelease.Pinned && member.EndRelease == MemberRelease.Pinned && member.Nodes.Count == 2
                             ? IfcStructuralCurveMemberTypeEnum.PIN_JOINED_MEMBER
                             : IfcStructuralCurveMemberTypeEnum.RIGID_JOINED_MEMBER;
                         each.Axis = Direction(z.X, z.Y, z.Z);
@@ -97,8 +97,8 @@ public static partial class IfcExport
                     segments.Add(segment);
 
                     // Joined to its nodes: a pinned end of a beam free to turn there.
-                    Join(segment, from, i == 0 && member.StartRelease == MemberRelease.Pinned && member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist);
-                    Join(segment, to, i == member.Nodes.Count - 2 && member.EndRelease == MemberRelease.Pinned && member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist);
+                    Join(segment, from, i == 0 && member.StartRelease == MemberRelease.Pinned && member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist or AnalyticalMemberKind.Brace);
+                    Join(segment, to, i == member.Nodes.Count - 2 && member.EndRelease == MemberRelease.Pinned && member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist or AnalyticalMemberKind.Brace);
                 }
 
                 memberOf[member] = segments;
@@ -413,7 +413,8 @@ public static partial class IfcExport
         // The nodes a member or a plate is joined to: a point connection IFC asks to connect one member at least (ConnectsStructuralMembers SET [1:?]).
         private readonly HashSet<IfcStructuralPointConnection> _joined = new();
 
-        private IfcBoundaryNodeCondition NodeCondition(string name, bool held, bool turning) => New<IfcBoundaryNodeCondition>(condition =>
+        /// <summary>A node's condition: held or not, and turning - its rotation about Z held as well where it is twisting, as a pinned support is (round 234).</summary>
+        private IfcBoundaryNodeCondition NodeCondition(string name, bool held, bool turning, bool twisting = false) => New<IfcBoundaryNodeCondition>(condition =>
         {
             condition.Name = name;
             condition.TranslationalStiffnessX = new IfcBoolean(held);
@@ -421,7 +422,7 @@ public static partial class IfcExport
             condition.TranslationalStiffnessZ = new IfcBoolean(held);
             condition.RotationalStiffnessX = new IfcBoolean(turning);
             condition.RotationalStiffnessY = new IfcBoolean(turning);
-            condition.RotationalStiffnessZ = new IfcBoolean(turning);
+            condition.RotationalStiffnessZ = new IfcBoolean(turning || twisting);
         });
 
         private IfcProductDefinitionShape Topology(string type, IfcRepresentationItem item) => New<IfcProductDefinitionShape>(shape =>

@@ -46,7 +46,8 @@ public class BeamTests
         Assert.InRange(Type("UB 356x171x51").MassPerMetre, 49, 51.5);
         Assert.InRange(Type("W8x10").MassPerMetre, 14, 15.2);
         Assert.Equal(300 * 600 / 1e6 * 2400, Type("Concrete 300x600").MassPerMetre, 6);
-        Assert.Equal(19, document.TypesOf<BeamType>().Count());
+        // 19, and the 7 hollow sections a brace is made of (round 234): CHS 88.9, 114.3 and 139.7, SHS 100 and 150, HSS4.500 and HSS4x4.
+        Assert.Equal(26, document.TypesOf<BeamType>().Count());
     }
 
     [Fact]

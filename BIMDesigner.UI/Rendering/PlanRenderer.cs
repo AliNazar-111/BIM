@@ -398,11 +398,11 @@ public sealed partial class PlanRenderer
             foreach (var barrier in OnActiveLevel<CavityBarrier>())
                 Styled(dc, barrier, d => d.DrawLine(IsSelected(barrier) ? _selectedPen : _cavityBarrierPen, ModelToScreen(barrier.Start), ModelToScreen(barrier.End)));
 
-        // Beams hung from this level, under its floor - and those over this storey, hung from the level above: both dashed, as hidden and overhead.
+        // Beams hung from this level, under its floor - and those over this storey, hung from the level above: both dashed, as hidden and overhead. A brace on the storey it rises from, and no other.
         if (Document is not null)
         {
             var above = Levels.Above(Document, ActiveLevelId)?.Id;
-            foreach (var beam in Document.All<Beam>().Where(beam => (beam.LevelId == ActiveLevelId || beam.LevelId == above) && Filter(beam)))
+            foreach (var beam in Document.All<Beam>().Where(beam => (beam.LevelId == ActiveLevelId || (beam.LevelId == above && beam.Usage != BeamUsage.Brace)) && Filter(beam)))
                 Styled(dc, beam, d => DrawBeam(d, beam, own: beam.LevelId == ActiveLevelId));
             foreach (var system in Document.All<BeamSystem>().Where(system => (system.LevelId == ActiveLevelId || system.LevelId == above) && Filter(system)))
                 Styled(dc, system, d => DrawBeamSystem(d, system, own: system.LevelId == ActiveLevelId));
@@ -2300,6 +2300,33 @@ public sealed partial class PlanRenderer
         var pen = own && IsSelected(beam) ? _selectedPen : _overheadPen;
         dc.DrawGeometry(null, pen, BuildOutline(Beams.Footprint(Document, beam)));
         if (own) dc.DrawLine(pen, ModelToScreen(beam.Start), ModelToScreen(beam.End));
+        if (own && beam.Usage == BeamUsage.Brace) DrawBraceRise(dc, beam, IsSelected(beam) ? _selectedPen : _componentPen);
+    }
+
+    /// <summary>
+    /// A brace's mark in plan: its line solid, and an arrowhead at its upper end - which way it rises, as a braced bay is drawn on a framing plan (round 234).
+    /// </summary>
+    private void DrawBraceRise(DrawingContext dc, Beam brace, Pen pen)
+    {
+        if (Document is null) return;
+        var risesToEnd = Beams.Line(Document, brace, 1) >= Beams.Line(Document, brace, 0);
+        var (low, high) = risesToEnd ? (ModelToScreen(brace.Start), ModelToScreen(brace.End)) : (ModelToScreen(brace.End), ModelToScreen(brace.Start));
+        dc.DrawLine(pen, low, high);
+        var way = high - low;
+        if (way.Length < 12) return;
+        way.Normalize();
+        var across = new Vector(-way.Y, way.X);
+        var (tip, size) = (high - way * 4, 9.0);
+        var head = new StreamGeometry();
+        using (var context = head.Open())
+        {
+            context.BeginFigure(tip, true, true);
+            context.LineTo(tip - way * size + across * size * 0.45, true, false);
+            context.LineTo(tip - way * size - across * size * 0.45, true, false);
+        }
+
+        head.Freeze();
+        dc.DrawGeometry(pen.Brush, pen, head);
     }
 
     /// <summary>
