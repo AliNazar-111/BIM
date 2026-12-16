@@ -63,6 +63,9 @@ public sealed partial class PlanRenderer
     private readonly Pen _roomSeparatorPen;
     private readonly Pen _cavityBarrierPen;
     private readonly Pen _slabPen;
+
+    /// <summary>A floor's span symbol, in the drawing's own ink: dark on paper, light on a dark plan (round 238).</summary>
+    private readonly Pen _spanPen;
     private readonly Pen _roofLinePen;
     private readonly Pen _glazingBarPen;
     private readonly Pen _roofSlopePen;
@@ -123,6 +126,7 @@ public sealed partial class PlanRenderer
         _ink = ink;
 
         _wallOutlinePen = RenderPens.Solid(ink.WallOutline, 1.3);
+        _spanPen = RenderPens.Solid(ink.WallOutline, 1.1);
         _layerPen = RenderPens.Solid(ink.LayerSeparator, 0.7);
         _membranePen = RenderPens.Dashed(ink.WallOutline, 1.0, 5, 3);
         _overheadPen = RenderPens.Dashed(ink.WallOutline, 0.9, 7, 4);
@@ -1647,13 +1651,11 @@ public sealed partial class PlanRenderer
         }
     }
 
-    private static readonly Pen SpanPen = RenderPens.Solid(Color.FromRgb(0x20, 0x20, 0x20), 1.1);
-
     /// <summary>A floor's span direction symbol, in the middle of the floor, the size it prints at.</summary>
     private void DrawSpan(DrawingContext dc, Slab slab)
     {
         if (slab is not Floor { SpanDirection: { } span } || slab.Boundary.Count < 3) return;
-        DrawSpanSymbol(dc, ModelToScreen(Floors.SymbolPlace(slab)), span, SpanPen, 24 * PixelsPerPaperMm);
+        DrawSpanSymbol(dc, ModelToScreen(Floors.SymbolPlace(slab)), span, _spanPen, 24 * PixelsPerPaperMm);
     }
 
     /// <summary>

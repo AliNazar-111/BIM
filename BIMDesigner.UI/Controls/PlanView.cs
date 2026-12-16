@@ -6219,6 +6219,7 @@ public partial class PlanView : FrameworkElement
         slab.SetBoundary(boundary.Polygon);
         slab.TypeId = type.Id;
         slab.LevelId = ActiveLevelId;
+        if (slab is Floor floor) floor.SpanDirection = Decks.SpanFor(Document, type.Id, boundary.Polygon, null);
 
         Apply(new AddElementCommand(Document, slab, $"Place {type.Category.ToString().TrimEnd('s')}"));
         Select(slab);

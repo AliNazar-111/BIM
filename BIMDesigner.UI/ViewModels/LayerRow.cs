@@ -17,7 +17,7 @@ public sealed class LayerRow
         var material = document.FindMaterial(layer.MaterialId);
 
         MaterialName = material?.Name ?? "<missing material>";
-        FunctionName = LayerFunctions.Label(layer.Function);
+        FunctionName = BIMDesigner.Core.Architecture.Decks.Of(document, layer) is { } deck ? $"{LayerFunctions.Label(layer)} - {deck.Name}" : LayerFunctions.Label(layer);
         Thickness = Units.FormatLength(layer.Thickness);
 
         var colour = material?.CutColour ?? new ColourRgb(0x6A, 0x6A, 0x6A);

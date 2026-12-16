@@ -418,7 +418,7 @@ public partial class PlanView
         var slabs = new List<Slab>();
         foreach (var outline in outlines)
         {
-            Slab slab = _sketchTarget == SketchTarget.Ceiling ? new Ceiling { HeightOffset = 2400 } : new Floor { SpanDirection = span };
+            Slab slab = _sketchTarget == SketchTarget.Ceiling ? new Ceiling { HeightOffset = 2400 } : new Floor { SpanDirection = Decks.SpanFor(Document, type.Id, outline.Boundary, span) };
             slab.TypeId = type.Id;
             slab.LevelId = ActiveLevelId;
             slab.SetBoundary(outline.Boundary);
@@ -461,7 +461,7 @@ public partial class PlanView
                 return false;
             }
 
-            slab = _sketchTarget == SketchTarget.Ceiling ? new Ceiling { HeightOffset = 2400 } : new Floor { SpanDirection = span };
+            slab = _sketchTarget == SketchTarget.Ceiling ? new Ceiling { HeightOffset = 2400 } : new Floor { SpanDirection = Decks.SpanFor(Document, type.Id, check.Boundary, span) };
             slab.TypeId = type.Id;
             slab.LevelId = ActiveLevelId;
             slab.SetBoundary(check.Boundary);

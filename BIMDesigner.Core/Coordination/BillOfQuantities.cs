@@ -310,12 +310,33 @@ public static class BillOfQuantities
             var level = document.FindLevel(floor.LevelId);
             var onGround = level is not null && lowest is not null && level.Id == lowest.Id;
             var below = level is null ? null : document.Levels.Where(each => each.Elevation < level.Elevation - 1).OrderByDescending(each => each.Elevation).FirstOrDefault();
+
+            // A profiled deck, its sheet the slab's permanent formwork: measured as structural metalwork, 15.8 - the area of concrete cast on it, by the
+            // height of its underside over the floor under it in 5 m bands - with edge trims round it, 15.9.1.1; its concrete net, the ribs' with it (round 238).
+            var decked = Decks.In(document, type.Structure);
+            var filled = decked is { } found ? Decks.FillOf(type.Structure, found.Index) : null;
+            if (decked is { } deck)
+            {
+                var high = below is not null && level is not null ? level.Elevation - type.Thickness - below.Elevation : 0;
+                var band = Math.Max(1, (int)Math.Ceiling(high / 5000 - 1e-9));
+                var heights = band == 1 ? "height not exceeding 5m" : $"height exceeding {(band - 1) * 5}m but not exceeding {band * 5}m";
+                take.Add($"15.8.{band}", $"Profiled metal decking; {deck.Deck.Name}, {deck.Deck.Thickness.ToString("0.0#", CultureInfo.InvariantCulture)}mm galvanised steel, {Size(deck.Deck.Depth)}mm deep ribs at {deck.Deck.Pitch.ToString("0.#", CultureInfo.InvariantCulture)}mm; {heights}",
+                    "m2", Net(gross, new[] { gross - net }, 5e6), floor.Id);
+                take.Add("15.9.1.1", $"Extra over profiled metal decking for edge trims; {Size(type.Thickness)}mm girth to the slab's edge; straight", "m", floor.Perimeter, floor.Id);
+            }
+
             foreach (var layer in type.Structure.Layers)
             {
                 var name = document.FindMaterial(layer.MaterialId)?.Name ?? "Material";
                 var t = layer.Thickness;
+                if (decked is { } own && ReferenceEquals(layer, own.Layer)) continue;
                 switch (StuffOf(name))
                 {
+                    case Stuff.Concrete when decked is { } onDeck && ReferenceEquals(layer, filled):
+                        var overall = t + onDeck.Deck.Depth;
+                        take.Add($"11.2.{(overall <= 300 ? 1 : 2)}.2", $"{Concrete(document, floor)} in-situ concrete; horizontal work, {(overall <= 300 ? "≤ 300mm" : "> 300mm")} thick; in structures (slabs); laid on profiled metal decking, {Size(overall)}mm overall",
+                            "m3", net * Decks.Held(document, type.Structure, layer), floor.Id);
+                        break;
                     case Stuff.Concrete:
                         var reinforced = Concrete(document, floor);
                         take.Add($"11.2.{(t <= 300 ? 1 : 2)}.2{(onGround ? ".1" : string.Empty)}",

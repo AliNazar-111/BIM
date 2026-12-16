@@ -133,8 +133,11 @@ public static class BaseQuantities
         var net = Math.Min(gross, Shafts.NetArea(document, slab));
         var density = type is null ? 0 : Density(document, type.Structure);
 
+        // A deck's ribs between its crests are not slab: what is solid of it, its sheet and the concrete in its ribs (round 238).
+        var solid = type is null ? 0 : Solid(document, type.Structure);
+
         // Less what the voids of what is fixed to it cut away: the holes they cut right through off its area, all they cut off its volume.
-        var netVolume = Math.Max(0, net * thickness - HostCuts.Taken(document, slab));
+        var netVolume = Math.Max(0, net * solid - HostCuts.Taken(document, slab));
         net = Math.Max(0, net - HostCuts.ThroughArea(document, slab));
 
         var quantities = new List<Quantity> { Length("Width", thickness) };
@@ -150,7 +153,7 @@ public static class BaseQuantities
         quantities.Add(Volume("NetVolume", netVolume));
         if (density > 0)
         {
-            quantities.Add(Weight("GrossWeight", gross * thickness / 1e9 * density));
+            quantities.Add(Weight("GrossWeight", gross * solid / 1e9 * density));
             quantities.Add(Weight("NetWeight", netVolume / 1e9 * density));
         }
         return new QuantitySet("Qto_SlabBaseQuantities", quantities);
@@ -244,14 +247,15 @@ public static class BaseQuantities
     public static QuantitySet RoofFace(BimDocument document, SlabType type, IReadOnlyList<Point2D> inPlane)
     {
         var thickness = type.Structure.TotalWidth;
+        var solid = Solid(document, type.Structure);
         var area = Polygon2D.Area(inPlane);
         var density = Density(document, type.Structure);
         var quantities = new List<Quantity>
         {
             Length("Width", thickness), Length("Perimeter", Polygon2D.Perimeter(inPlane)), Area("GrossArea", area), Area("NetArea", area),
-            Volume("GrossVolume", area * thickness), Volume("NetVolume", area * thickness)
+            Volume("GrossVolume", area * thickness), Volume("NetVolume", area * solid)
         };
-        if (density > 0) quantities.AddRange(new[] { Weight("GrossWeight", area * thickness / 1e9 * density), Weight("NetWeight", area * thickness / 1e9 * density) });
+        if (density > 0) quantities.AddRange(new[] { Weight("GrossWeight", area * solid / 1e9 * density), Weight("NetWeight", area * solid / 1e9 * density) });
         return new QuantitySet("Qto_SlabBaseQuantities", quantities);
     }
 
@@ -691,13 +695,20 @@ public static class BaseQuantities
 
     // ---- what they are made of -----------------------------------------------------------------
 
-    /// <summary>A build-up's density through its thickness, kg/m³: its layers' densities by their thicknesses - none where none is given.</summary>
+    /// <summary>
+    /// A build-up's density through what is solid of it, kg/m³: its layers' densities by their thicknesses - a deck layer its sheet and the concrete in
+    /// its ribs (round 238) - none where none is given.
+    /// </summary>
     public static double Density(BimDocument document, CompoundStructure structure)
     {
-        var thickness = structure.Layers.Sum(layer => layer.Thickness);
+        var amounts = Decks.Amounts(document, structure);
+        var thickness = amounts.Sum(amount => amount.Thickness);
         if (thickness <= 0) return 0;
-        return structure.Layers.Sum(layer => layer.Thickness * (document.FindMaterial(layer.MaterialId)?.Density ?? 0)) / thickness;
+        return amounts.Sum(amount => amount.Thickness * (document.FindMaterial(amount.MaterialId)?.Density ?? 0)) / thickness;
     }
+
+    /// <summary>How deep a build-up is of solid material, mm: its thickness, but a deck layer only its sheet and the concrete in its ribs.</summary>
+    public static double Solid(BimDocument document, CompoundStructure structure) => Decks.Amounts(document, structure).Sum(amount => amount.Thickness);
 
     private static Quantity Length(string name, double value) => new(name, QuantityKind.Length, value);
     private static Quantity Area(string name, double value) => new(name, QuantityKind.Area, value);

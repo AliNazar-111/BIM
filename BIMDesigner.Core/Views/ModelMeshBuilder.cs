@@ -1507,10 +1507,21 @@ public static class ModelMeshBuilder
             if (!stopMesh.IsEmpty) meshes.Add(stopMesh);
         }
 
+        // A profiled deck under a floor: its sheet folded over its ribs, the concrete of the layer over it in them where it is bound to it - that
+        // layer then left open underneath, the sheet's crests against it (round 238).
+        var decked = slab is Floor ? Decks.In(document, type.Structure) : null;
+        var filled = decked is { } found ? Decks.FillOf(type.Structure, found.Index) : null;
+
         foreach (var (layer, start, end) in type.Structure.GetLayerOffsets())
         {
             // A membrane is a line with no volume: nothing to build or cut.
             if (layer.Thickness <= 0) continue;
+
+            if (decked is { } deckLayer && ReferenceEquals(layer, deckLayer.Layer))
+            {
+                AddDeck(document, slab, deckLayer.Deck, layer, filled, surface - start, pieces, meshes);
+                continue;
+            }
 
             var material = document.FindMaterial(layer.MaterialId);
             var mesh = new Mesh3D(
@@ -1526,10 +1537,39 @@ public static class ModelMeshBuilder
                 material?.SurfaceColour ?? DefaultSurface,
                 material?.Name ?? layer.Function.ToString());
 
+            var open = filled is not null && ReferenceEquals(layer, filled);
             foreach (var piece in pieces)
-                HostCuts.Build(mesh, cuts, block => block.AddExtrusion(piece, _ => surface - end, _ => surface - start, null, cut));
+                HostCuts.Build(mesh, cuts, block => block.AddExtrusion(piece, _ => surface - end, _ => surface - start, null, cut, bottomCap: !open));
             meshes.Add(mesh);
         }
+    }
+
+    /// <summary>
+    /// A floor's profiled deck: along each rib, where the floor covers it, the sheet over a rib spacing - a thin band folded from crest to trough
+    /// and back - of the deck's steel, and the concrete of the layer over it in the rib, drawn a little in from the sheet so the two do not flicker.
+    /// </summary>
+    private static void AddDeck(BimDocument document, Slab slab, DeckType deck, MaterialLayer layer, MaterialLayer? filled, double top,
+        IReadOnlyList<IReadOnlyList<Point2D>> pieces, List<Mesh3D> meshes)
+    {
+        var steel = document.FindMaterial(deck.MaterialId == Guid.Empty ? layer.MaterialId : deck.MaterialId);
+        var sheet = new Mesh3D(slab.Id, slab.LevelId, MeshKind.Floor, steel?.SurfaceColour ?? DefaultSurface, steel?.Name ?? "Structural Deck");
+        var fill = filled is null ? null : document.FindMaterial(filled.MaterialId);
+        var ribs = filled is null ? null : new Mesh3D(slab.Id, slab.LevelId, MeshKind.Floor, fill?.SurfaceColour ?? DefaultSurface, fill?.Name ?? filled.Function.ToString());
+        var (along, across) = Decks.Ways(slab);
+        var band = Decks.SheetBand(deck);
+        var section = Decks.RibSection(deck, 3);
+        var folds = new HashSet<int> { 0, 5, 6, 7, 8, 9, 10, 11 };
+        var smooth = new HashSet<int> { 0, 1, 2, 3 };
+        foreach (var rib in Decks.Ribs(slab, deck, pieces))
+        foreach (var (from, to) in rib.Stretches)
+        {
+            var origin = new Point2D(0, 0) + along * from;
+            sheet.AddProfile(band.Select(point => (rib.Across + point.Across, top + point.Down)).ToList(), origin, across, along, to - from, folds);
+            ribs?.AddProfile(section.Select(point => (rib.Across + point.Across, top + point.Down)).ToList(), origin, across, along, to - from, smooth);
+        }
+
+        if (!sheet.IsEmpty) meshes.Add(sheet);
+        if (ribs is { IsEmpty: false }) meshes.Add(ribs);
     }
 
     /// <summary>

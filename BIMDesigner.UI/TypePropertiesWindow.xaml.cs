@@ -58,10 +58,17 @@ public partial class TypePropertiesWindow : Window
         _loading = false;
 
         // A mullion type is placed in the curtain walls framed with it.
-        var placed = type is Core.Architecture.MullionType mullion
-            ? _document.Walls.Count(wall => Core.Architecture.CurtainLayout.Of(_document, wall)?.Mullions.Any(m => m.Type == mullion) == true)
-            : _document.ElementsOfType(type).Count();
-        Hint.Text = placed switch
+        var placed = type switch
+        {
+            Core.Architecture.MullionType mullion => _document.Walls.Count(wall => Core.Architecture.CurtainLayout.Of(_document, wall)?.Mullions.Any(m => m.Type == mullion) == true),
+            Core.Architecture.DeckType deck => Core.Architecture.Decks.UsedBy(_document, deck).Count,
+            _ => _document.ElementsOfType(type).Count()
+        };
+        Hint.Text = type is Core.Architecture.DeckType used ? placed switch
+        {
+            0 => "No floor type is built on this deck yet: choose it as a floor type's Structural Deck.",
+            _ => $"Built into {string.Join(", ", Core.Architecture.Decks.UsedBy(_document, used).Select(each => each.Name))}: a change here changes every floor of {(placed == 1 ? "that type" : "those types")}."
+        } : placed switch
         {
             0 => "Nothing is placed from this type yet.",
             1 => "One piece is placed from this type: a change here changes it.",
@@ -147,7 +154,7 @@ public partial class TypePropertiesWindow : Window
 
     private void OnDelete(object sender, RoutedEventArgs e)
     {
-        if (_document.ElementsOfType(_type).Any())
+        if (_document.ElementsOfType(_type).Any() || _type is Core.Architecture.DeckType deck && Core.Architecture.Decks.UsedBy(_document, deck).Count > 0)
         {
             MessageBox.Show(this, $"{_type.Name} is in use and cannot be deleted.", "Delete", MessageBoxButton.OK, MessageBoxImage.Information);
             return;

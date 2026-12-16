@@ -150,6 +150,13 @@ public sealed record LineLoad(LoadCase Case, AnalyticalMember? Member, Analytica
 /// <summary>
 /// A load at a point, kN as a force in the building's directions (round 236): on a member where it is, At - so far along it from its start - or on a plate, At on its plane; and what it is.
 /// </summary>
+/// <summary>
+/// A floor spanning one way onto its bearings (round 238): the longest span between two of them and the longest run past one to its edge, mm; what
+/// it carries dead - its own weight and the partitions' spread - and of that the partitions', kN/m²; what is put on it, partitions' allowance with it,
+/// kN/m², and what that is.
+/// </summary>
+public sealed record FloorSpan(Floor Floor, double Span, double Overhang, double Dead, double PartitionDead, double Imposed, string Said);
+
 public sealed record PointLoad(LoadCase Case, AnalyticalMember? Member, AnalyticalPanel? Panel, Point3D At, Direction3D Force, string Said)
 {
     /// <summary>How far along its member it is from the member's start, mm.</summary>
@@ -224,6 +231,9 @@ public sealed class StructuralLoading
 
     /// <summary>What the loads rest on, and what is left out.</summary>
     public List<string> Notes { get; } = new();
+
+    /// <summary>Each floor spanning one way onto its bearings: its longest span between them, and what is on it (round 238).</summary>
+    public List<FloorSpan> Spans { get; } = new();
 
     public List<AnalyticalProblem> Problems { get; } = new();
 
@@ -789,7 +799,7 @@ public sealed class StructuralLoading
                 if (_document.All<RaftFoundation>().Any(raft => raft.LevelId == floor.LevelId && Polygon2D.Contains(raft.Outline, floor.Centroid))) continue;
                 var height = floor.GetTopElevation(_document);
                 var (imposed, said) = FloorImposed(_document, floor);
-                var spread = Spread(floor, height, out var carried);
+                var spread = Spread(floor, height, out var carried, out var longest, out var overhang);
                 JoistsLeftOut(floor, height);
                 if (spread.Count == 0)
                 {
@@ -801,6 +811,7 @@ public sealed class StructuralLoading
 
                 var (partition, partitionDead, why) = Partitions(floor);
                 var weight = Loads.Weight(_document, type.Structure) + partitionDead;
+                _loading.Spans.Add(new FloorSpan(floor, longest, overhang, weight, partitionDead, imposed + partition, partition > 0 ? $"{said}, with {why}" : said));
 
                 if (carried < 0.9 * floor.Area / 1e6)
                     _loading.Problems.Add(new AnalyticalProblem($"Only {carried / (floor.Area / 1e6):0%} of it reaches what carries it in the analytical model, spanning the way it does: the rest has no bearing wall or beam across it.", new Element[] { floor }));
@@ -864,12 +875,16 @@ public sealed class StructuralLoading
         /// floor - from so far to so far along it - and the width of floor it takes, mm; and the area that
         /// reaches them all, m².
         /// </summary>
-        private List<(Bearing Bearing, double Start, double End, double Width)> Spread(Slab floor, double height, out double carried)
+        private List<(Bearing Bearing, double Start, double End, double Width)> Spread(Slab floor, double height, out double carried) => Spread(floor, height, out carried, out _, out _);
+
+        /// <summary>As <see cref="Spread(Slab, double, out double)"/>, and the longest span between two bearings it finds and the longest run past one to the floor's edge, mm (round 238).</summary>
+        private List<(Bearing Bearing, double Start, double End, double Width)> Spread(Slab floor, double height, out double carried, out double longest, out double overhang)
         {
             var way = SpanOf(floor);
             var bearings = BearingsAt(height).Where(bearing => Math.Abs((bearing.B - bearing.A).NormalisedOrDefault(Vector2D.UnitX).Dot(way)) <= 0.7).ToList();
             var spread = new List<(Bearing, double, double, double)>();
             carried = 0;
+            (longest, overhang) = (0, 0);
             const double step = 250;
             foreach (var bearing in bearings)
             {
@@ -883,7 +898,12 @@ public sealed class StructuralLoading
                     var point = bearing.A + unit * at;
                     var width = 0.0;
                     foreach (var side in new[] { way, -way })
-                        width += Reach(floor, point, side, bearings, bearing) / 2;
+                    {
+                        var (reach, held) = Reaches(floor, point, side, bearings, bearing);
+                        width += reach / 2;
+                        if (held) longest = Math.Max(longest, reach);
+                        else overhang = Math.Max(overhang, reach);
+                    }
                     if (width <= 0) continue;
                     if (double.IsNaN(first)) first = at;
                     last = at;
@@ -922,13 +942,16 @@ public sealed class StructuralLoading
         }
 
         /// <summary>How far a floor runs from a point one way before another bearing holds it, or it ends; nothing where it does not go that way.</summary>
-        private static double Reach(Slab floor, Point2D from, Vector2D way, IReadOnlyList<Bearing> bearings, Bearing own)
+        private static double Reach(Slab floor, Point2D from, Vector2D way, IReadOnlyList<Bearing> bearings, Bearing own) => Reaches(floor, from, way, bearings, own).Distance;
+
+        /// <summary>How far a floor runs from a point one way, as <see cref="Reach"/>, and whether another bearing holds it there rather than its ending (round 238).</summary>
+        private static (double Distance, bool Held) Reaches(Slab floor, Point2D from, Vector2D way, IReadOnlyList<Bearing> bearings, Bearing own)
         {
             // A bearing just outside the floor's edge holds it still: a thick wall whose core stands outside its centre line - rubble stone
             // lined inside - the floor drawn to the line. Stepped onto the floor first, up to 300 (round 151).
             var into = 0.0;
             while (!floor.Contains(from + way * (into + 60)) && into < EdgeReach) into += 20;
-            if (!floor.Contains(from + way * (into + 60))) return 0;
+            if (!floor.Contains(from + way * (into + 60))) return (0, false);
             from += way * into;
             const double far = 30000;
             var to = from + way * far;
@@ -939,9 +962,13 @@ public sealed class StructuralLoading
             foreach (var hole in floor.Holes)
                 for (var i = 0; i < hole.Count; i++)
                     if (Crossing(from, to, hole[i], hole[(i + 1) % hole.Count]) is { } t && t * far > 50) nearest = Math.Min(nearest, t * far);
+            var edge = nearest;
+            var bearing = far;
             foreach (var other in bearings)
-                if (!ReferenceEquals(other, own) && Crossing(from, to, other.A, other.B) is { } t && t * far > 50) nearest = Math.Min(nearest, t * far);
-            return nearest >= far ? 0 : nearest + into;
+                if (!ReferenceEquals(other, own) && Crossing(from, to, other.A, other.B) is { } t && t * far > 50) bearing = Math.Min(bearing, t * far);
+            nearest = Math.Min(nearest, bearing);
+            // Held where a bearing stands before its edge, on it - an edge beam, the floor drawn to its line - or just past it, as a bearing it steps onto is.
+            return nearest >= far ? (0, false) : (nearest + into, bearing <= edge + EdgeReach);
         }
 
         /// <summary>How far outside a floor's edge a bearing may stand and still hold it, mm.</summary>

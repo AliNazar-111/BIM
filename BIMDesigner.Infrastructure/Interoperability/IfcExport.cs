@@ -1427,6 +1427,24 @@ public static partial class IfcExport
             AssignLayers(product, type.Id, type.Structure, flipped: false);
             AddSlabProperties(product, slab, type);
 
+            // A floor on a profiled deck: the deck, its ribs' sizes and the way they run (round 238).
+            if (Decks.In(_document, slab) is { } decked)
+            {
+                var (along, _) = Decks.Ways(slab);
+                WriteSet(product, "Deck", new Dictionary<string, IfcValue?>
+                {
+                    ["DeckType"] = new IfcLabel(decked.Deck.Name),
+                    ["DeckUsage"] = new IfcLabel(EnumText.Humanise(decked.Layer.DeckUsage)),
+                    ["RibShape"] = new IfcLabel(decked.Deck.ReEntrant ? "Re-entrant" : "Trapezoidal"),
+                    ["DeckDepth"] = new IfcPositiveLengthMeasure(decked.Deck.Depth),
+                    ["RibSpacing"] = new IfcPositiveLengthMeasure(decked.Deck.Pitch),
+                    ["RibWidthAtTop"] = new IfcPositiveLengthMeasure(decked.Deck.RibTop),
+                    ["RibWidthAtBottom"] = new IfcPositiveLengthMeasure(decked.Deck.RibBottom),
+                    ["SheetThickness"] = new IfcPositiveLengthMeasure(decked.Deck.Thickness),
+                    ["SpanDirection"] = new IfcPlaneAngleMeasure(Math.Atan2(along.Y, along.X))
+                });
+            }
+
             // The holes sketched in it and the shafts through it: the whole slab with a void for
             // each, as IFC keeps a hole, so a receiving application can move it or fill it in.
             foreach (var sketched in slab.Holes)
@@ -1951,7 +1969,8 @@ public static partial class IfcExport
                         {
                             l.Material = _materials.GetValueOrDefault(layer.MaterialId);
                             l.LayerThickness = layer.Thickness;
-                            l.Name = LayerFunctions.Label(layer.Function);
+                            l.Name = LayerFunctions.Label(layer);
+                            if (Decks.Of(_document, layer) is { } deck) l.Description = $"{deck.Name}, {(layer.DeckUsage == DeckUsage.BoundLayerAbove ? "its ribs filled by the layer over it" : "standing alone")}";
                             if (category is not null) l.Category = category;
                         }));
                     }

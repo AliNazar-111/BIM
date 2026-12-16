@@ -125,13 +125,20 @@ public static class SoundInsulation
     }
 
     /// <summary>A build-up's layers as Approved Document E reads them, outside in for a wall, top down for a floor - membranes left out.</summary>
-    internal static List<Piece> Pieces(BimDocument document, CompoundStructure structure) =>
-        structure.Layers.Where(layer => layer.Function != LayerFunction.Membrane && layer.Thickness > 0).Select(layer =>
+    internal static List<Piece> Pieces(BimDocument document, CompoundStructure structure)
+    {
+        // A deck layer: its sheet's mass and the concrete in its ribs, which A2.1 counts with the slab - a slab on permanent shuttering of steel (round 238).
+        var amounts = Decks.Amounts(document, structure);
+        double Held(MaterialLayer layer) => amounts.Where(amount => ReferenceEquals(amount.Layer, layer))
+            .Sum(amount => amount.Thickness / 1000 * (document.FindMaterial(amount.MaterialId)?.Density ?? 0));
+        return structure.Layers.Where(layer => layer.Function != LayerFunction.Membrane && layer.Thickness > 0).Select(layer =>
         {
             var material = document.FindMaterial(layer.MaterialId);
             var part = PartOf(layer, material);
-            return new Piece(layer, material, part, part == Part.Masonry ? UnitOf(material) : Unit.None, MassOf(layer, material));
+            var mass = layer.DeckTypeId == Guid.Empty && amounts.All(amount => !ReferenceEquals(amount.Layer, layer) || amount.Thickness == layer.Thickness) ? MassOf(layer, material) : Held(layer);
+            return new Piece(layer, material, part, part == Part.Masonry ? UnitOf(material) : Unit.None, mass);
         }).ToList();
+    }
 
     /// <summary>Whether a build-up is masonry or concrete - a layer of it dense enough - rather than lightweight board on a frame (Health Technical Memorandum 08-01 2.59, 2.60).</summary>
     internal static bool Masonry(BimDocument document, CompoundStructure structure) => Pieces(document, structure).Any(piece => piece.Part == Part.Masonry);

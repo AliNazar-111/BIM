@@ -30,6 +30,9 @@ internal sealed class AnalysisWindow : System.Windows.Window
     private readonly TabItem _slabsTab = new() { Header = "Slabs" };
     private readonly TextBlock _slabSaid = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
     private IReadOnlyList<PlateCheck> _plateChecks = Array.Empty<PlateCheck>();
+
+    /// <summary>The floors on profiled decks, checked as composite slabs (round 238), listed in the Slabs tab after the plates.</summary>
+    private IReadOnlyList<DeckCheck> _deckChecks = Array.Empty<DeckCheck>();
     private readonly DataGrid _joints = Grid(), _jointDetail = Grid();
     private readonly TabItem _jointsTab = new() { Header = "Joints" };
     private readonly TextBlock _jointSaid = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
@@ -285,6 +288,7 @@ internal sealed class AnalysisWindow : System.Windows.Window
         _fireTab.Header = "Fire (working)";
         _robustnessTab.Header = "Robustness (working)";
         _plateChecks = Array.Empty<PlateCheck>();
+        _deckChecks = Array.Empty<DeckCheck>();
         _jointChecks = Array.Empty<JointCheck>();
         _joints.ItemsSource = null;
         _jointDetail.ItemsSource = null;
@@ -309,12 +313,12 @@ internal sealed class AnalysisWindow : System.Windows.Window
             var members = MemberStrength.Of(document, analysis, worked);
             var joints = JointDesign.Of(document, worked);
             var fires = FireDesign.Of(document, worked, members, joints);
-            return (Second: worked, Checks: members, Walls: MasonryDesign.Of(document, worked), Plates: PlateDesign.Of(document, worked), Footings: FoundationDesign.Of(document, analysis), Joints: joints, Fires: fires, Robustness: Robustness.Of(document, worked));
+            return (Second: worked, Checks: members, Walls: MasonryDesign.Of(document, worked), Plates: PlateDesign.Of(document, worked), Footings: FoundationDesign.Of(document, analysis), Joints: joints, Fires: fires, Robustness: Robustness.Of(document, worked), Decks: DeckDesign.Of(document, analysis));
         }).ContinueWith(done => Dispatcher.BeginInvoke(() => StrengthWorkedOut(done, run)), TaskScheduler.Default);
     }
 
     /// <summary>Back on the window's own thread: what was worked out shown, or why it could not be.</summary>
-    private void StrengthWorkedOut(Task<(SecondOrderAnalysis Second, IReadOnlyList<MemberCheck> Checks, IReadOnlyList<WallCheck> Walls, IReadOnlyList<PlateCheck> Plates, IReadOnlyList<FoundationCheck> Footings, IReadOnlyList<JointCheck> Joints, IReadOnlyList<FireCheck> Fires, RobustnessResult Robustness)> done, int run)
+    private void StrengthWorkedOut(Task<(SecondOrderAnalysis Second, IReadOnlyList<MemberCheck> Checks, IReadOnlyList<WallCheck> Walls, IReadOnlyList<PlateCheck> Plates, IReadOnlyList<FoundationCheck> Footings, IReadOnlyList<JointCheck> Joints, IReadOnlyList<FireCheck> Fires, RobustnessResult Robustness, IReadOnlyList<DeckCheck> Decks)> done, int run)
     {
         if (run != _strengthRun || !IsLoaded) return;
         if (done.Exception is { } failed)
@@ -330,7 +334,8 @@ internal sealed class AnalysisWindow : System.Windows.Window
             return;
         }
 
-        var (second, checks, walls, plates, footings, joints, fires, robustness) = done.Result;
+        var (second, checks, walls, plates, footings, joints, fires, robustness, decks) = done.Result;
+        _deckChecks = decks.OrderByDescending(check => check.Ratio).ToList();
         _second = second;
         ShowSway(second);
         _strengthChecks = checks.OrderByDescending(check => check.Ratio).ToList();
@@ -534,7 +539,7 @@ internal sealed class AnalysisWindow : System.Windows.Window
         if (_second is null) return null;
         try
         {
-            var report = Export.CalculationReport.Build(_main.Document, _analysis, _second, _strengthChecks, _wallChecks, _plateChecks, _footingChecks, _jointChecks, _fireChecks, _robustness!, MainWindow.AppVersion, DateTime.Today, _modal, _floors);
+            var report = Export.CalculationReport.Build(_main.Document, _analysis, _second, _strengthChecks, _wallChecks, _plateChecks, _footingChecks, _jointChecks, _fireChecks, _robustness!, MainWindow.AppVersion, DateTime.Today, _modal, _floors, _deckChecks);
             Export.CalculationReport.ToPdf(report, path);
             DialogLook.Say(_said, $"Calculations saved: {System.IO.Path.GetFileName(path)}, {report.PageCount} page{(report.PageCount == 1 ? "" : "s")}.");
             return report.PageCount;
@@ -754,34 +759,45 @@ internal sealed class AnalysisWindow : System.Windows.Window
 
     private void ShowSlabs()
     {
-        Fill(_slabs, new[] { "Plate", "Kind", "Thickness", "Grade", "Bottom, mm²/m (x, y)", "Top, mm²/m (x, y)", "Of its limit", "Governed by" }, _plateChecks.Select(check => new[]
+        // The plates, then the floors on decks - each its deck and its span where a plate has its steel, the headings saying which where there are both.
+        var c = CultureInfo.CurrentCulture;
+        var (plates, decks) = (_plateChecks.Count > 0, _deckChecks.Count > 0);
+        var headings = plates && decks ? new[] { "Plate or floor", "Kind", "Thickness", "Grade", "Bottom, mm²/m (x, y), or deck", "Top, mm²/m (x, y), or span", "Of its limit", "Governed by" }
+            : decks ? new[] { "Floor", "Kind", "Thickness", "Grade", "Deck", "Span", "Of its limit", "Governed by" }
+            : new[] { "Plate", "Kind", "Thickness", "Grade", "Bottom, mm²/m (x, y)", "Top, mm²/m (x, y)", "Of its limit", "Governed by" };
+        Fill(_slabs, headings, _plateChecks.Select(check => new[]
         {
             check.Panel.Name, check.Panel.Kind.ToString(), $"{check.Panel.Thickness:0} mm", check.Grade, check.Checks.Count > 0 ? $"{Steel(check.BottomX)}, {Steel(check.BottomY)}" : "-",
             check.Checks.Count > 0 ? $"{Steel(check.TopX)}, {Steel(check.TopY)}" : "-", check.Checks.Count > 0 ? Share(check.Ratio) : "not checked", check.Worst?.Name ?? "-"
-        }));
-        var over = _plateChecks.Count(check => !check.Enough);
+        }).Concat(_deckChecks.Select(check => new[]
+        {
+            check.Name, "Composite slab", $"{check.Depth.ToString("0", c)} mm", check.Grade, check.Deck.Name,
+            Core.Units.Metres(check.Span, "0.00"), check.Checks.Count > 0 ? Share(check.Ratio) : "not checked", check.Worst?.Name ?? "-"
+        })));
+        var over = _plateChecks.Count(check => !check.Enough) + _deckChecks.Count(check => !check.Enough);
         _slabsTab.Header = over > 0 ? $"Slabs ({over} over)" : "Slabs";
-        _slabs.SelectedIndex = _plateChecks.Count > 0 ? 0 : -1;
+        _slabs.SelectedIndex = _plateChecks.Count + _deckChecks.Count > 0 ? 0 : -1;
         ShowSlab();
     }
 
-    /// <summary>The checks of the plate picked.</summary>
+    /// <summary>The checks of the plate or composite slab picked.</summary>
     private void ShowSlab()
     {
-        if (_slabs.SelectedIndex < 0 || _slabs.SelectedIndex >= _plateChecks.Count)
+        var index = _slabs.SelectedIndex;
+        if (index < 0 || index >= _plateChecks.Count + _deckChecks.Count)
         {
             _slabDetail.ItemsSource = null;
-            _slabSaid.Text = _plateChecks.Count == 0 ? "No concrete floor, roof or raft in the model." : string.Empty;
+            _slabSaid.Text = _plateChecks.Count + _deckChecks.Count == 0 ? "No concrete floor, roof or raft in the model." : string.Empty;
             return;
         }
 
-        var plate = _plateChecks[_slabs.SelectedIndex];
-        Fill(_slabDetail, new[] { "Check", "It carries", "It can carry", "Of it", "Under", "Clause", "Note" }, plate.Checks.OrderByDescending(check => check.Ratio).Select(check => new[]
+        var (checks, limits) = index < _plateChecks.Count ? (_plateChecks[index].Checks, _plateChecks[index].Limits) : (_deckChecks[index - _plateChecks.Count].Checks, _deckChecks[index - _plateChecks.Count].Limits);
+        Fill(_slabDetail, new[] { "Check", "It carries", "It can carry", "Of it", "Under", "Clause", "Note" }, checks.OrderByDescending(check => check.Ratio).Select(check => new[]
         {
             check.Name, $"{check.Demand.ToString("0.00", CultureInfo.CurrentCulture)} {check.Unit}".TrimEnd(), $"{check.Capacity.ToString("0.00", CultureInfo.CurrentCulture)} {check.Unit}".TrimEnd(),
             Share(check.Ratio), check.Under, check.Clause, check.Note
         }));
-        _slabSaid.Text = plate.Limits;
+        _slabSaid.Text = limits;
     }
 
     /// <summary>Every member's strength, worst first.</summary>
@@ -997,12 +1013,13 @@ internal sealed class AnalysisWindow : System.Windows.Window
 
         var weak = _strengthChecks.Count(check => !check.Enough);
         var thin = _wallChecks.Count(check => !check.Enough);
+        var slabsOver = _plateChecks.Count(check => !check.Enough) + _deckChecks.Count(check => !check.Enough);
         if (!_stale)
             DialogLook.Say(_said, $"{analysis.Solver.NodeCount} nodes, {analysis.Solver.Beams.Count} beams, {analysis.Solver.Shells.Count} triangles; " +
                                   $"{analysis.Loading.Cases.Count} cases, {analysis.Loading.Combinations.Count} combinations{(over > 0 ? $"; {over} deflection{(over == 1 ? "" : "s")} over its limit" : "")}" +
                                   $"{(weak > 0 ? $"; {weak} member{(weak == 1 ? "" : "s")} over {(weak == 1 ? "its" : "their")} strength" : "")}" +
                                   $"{(thin > 0 ? $"; {thin} wall{(thin == 1 ? "" : "s")} over {(thin == 1 ? "its" : "their")} strength" : "")}" +
-                                  $"{(_plateChecks.Any(check => !check.Enough) ? $"; {_plateChecks.Count(check => !check.Enough)} slab{(_plateChecks.Count(check => !check.Enough) == 1 ? "" : "s")} over" : "")}" +
+                                  $"{(slabsOver > 0 ? $"; {slabsOver} slab{(slabsOver == 1 ? "" : "s")} over" : "")}" +
                                   $"{(_jointChecks.Any(check => !check.Enough) ? $"; {_jointChecks.Count(check => !check.Enough)} joint{(_jointChecks.Count(check => !check.Enough) == 1 ? "" : "s")} over" : "")}" +
                                   $"{(_second?.Results.Any(result => result.Buckles) == true ? "; it buckles before it reaches its loads" : "")}.");
         ShowShape();

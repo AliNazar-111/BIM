@@ -78,7 +78,8 @@ public static class SeismicRules
         // A diaphragm of timber next to one of concrete: its stiffness changes far more than by half.
         for (var i = 0; i + 1 < floors.Count; i++)
         {
-            bool Rigid(double elevation) => Plates(model, elevation).Any(plate => plate.Kind is not AnalyticalPanelKind.Diaphragm && plate.Material.Kind == AnalyticalMaterialKind.Concrete);
+            // Concrete is rigid as a plate or as a composite slab's diaphragm over its deck (round 238); timber boarding is not.
+            bool Rigid(double elevation) => Plates(model, elevation).Any(plate => plate.Material.Kind == AnalyticalMaterialKind.Concrete);
             bool Any(double elevation) => Plates(model, elevation).Any();
             if (Any(floors[i].Elevation) && Any(floors[i + 1].Elevation) && Rigid(floors[i].Elevation) != Rigid(floors[i + 1].Elevation))
                 found.Add(("H3", $"{floors[i + 1].Name}: horizontal irregularity 3, its diaphragm {(Rigid(floors[i + 1].Elevation) ? "concrete" : "timber")} over {(Rigid(floors[i].Elevation) ? "concrete" : "timber")}, its stiffness changing by more than half (Table 12.3-1, as remembered)."));
@@ -215,7 +216,7 @@ public static class SeismicRules
             var heavy = wall.Material.Kind is AnalyticalMaterialKind.Concrete or AnalyticalMaterialKind.Masonry;
             foreach (var (name, elevation) in floors.Where(floor => floor.Elevation > bottom + 300 && floor.Elevation <= top + 150))
             {
-                var flexible = model.Diaphragms.FirstOrDefault(plate => Level(plate, elevation) && Reaches(plate, wall));
+                var flexible = model.Diaphragms.FirstOrDefault(plate => plate.Material.Kind != AnalyticalMaterialKind.Concrete && Level(plate, elevation) && Reaches(plate, wall));
                 double anchor = 0, ka = 0, span = 0;
                 if (heavy && flexible is not null && quake.Category is "C" or "D" or "E" or "F")
                 {

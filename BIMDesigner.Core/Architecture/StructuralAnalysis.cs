@@ -296,8 +296,11 @@ public sealed class StructuralAnalysis
             Notes.Add($"{Model.Stiffeners.Count} meeting{(Model.Stiffeners.Count == 1 ? "" : "s")} of a cross wall that bears nothing with a wall it stiffens (BS EN 1996-1-1 5.5.1.2(4)): a line of support up the wall, taken as tied to it, as stiff as the cross wall is as a cantilever from its foot. The cross wall's own strength is not checked.");
         if (_groundNodes.Count > 0)
             Notes.Add("The ground under a raft or slab as springs at each node, its stiffness times the node's share of the area; held sideways by springs a tenth as stiff, for its friction.");
-        if (Model.Diaphragms.Count > 0)
-            Notes.Add($"{Model.Diaphragms.Count} timber floor{(Model.Diaphragms.Count == 1 ? " or roof as a thin diaphragm" : "s and roofs as thin diaphragms")} across the wall tops: 18 mm at 3 GPa, taken as strapped to the walls, weighing nothing here as their weight is already on the walls. They hold the tops and carry the wind to the walls that run its way.");
+        var (timber, decked) = (Model.Diaphragms.Count(each => each.Material.Kind != AnalyticalMaterialKind.Concrete), Model.Diaphragms.Count(each => each.Material.Kind == AnalyticalMaterialKind.Concrete));
+        if (timber > 0)
+            Notes.Add($"{timber} timber floor{(timber == 1 ? " or roof as a thin diaphragm" : "s and roofs as thin diaphragms")} across the wall tops: 18 mm at 3 GPa, taken as strapped to the walls, weighing nothing here as their weight is already on the walls. They hold the tops and carry the wind to the walls that run its way.");
+        if (decked > 0)
+            Notes.Add($"{decked} composite slab{(decked == 1 ? "" : "s")} on profiled steel decking as {(decked == 1 ? "a diaphragm" : "diaphragms")} across the beams {(decked == 1 ? "it is" : "they are")} cast on: the concrete over the ribs, taken as fixed down through the sheet, weighing nothing here as {(decked == 1 ? "its" : "their")} weight is already on the beams the way {(decked == 1 ? "it spans" : "they span")}. {(decked == 1 ? "It holds" : "They hold")} the beams' tops and {(decked == 1 ? "carries" : "carry")} the wind to the braced bays and walls that run its way.");
         if (Model.Members.Any(member => member.Kind == AnalyticalMemberKind.GroundBeam) && Model.Panels.Any(panel => panel.Kind == AnalyticalPanelKind.Wall))
             Notes.Add("A wall on a ground beam is a plate joined to it along its foot, so the two act as one composite deep beam - the masonry arching over the piles, " +
                       "the beam its tie - and the beam's moments are a fraction of wL²/8. Until the masonry has hardened the beam carries it alone; " +

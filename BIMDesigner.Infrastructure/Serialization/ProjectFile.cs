@@ -530,6 +530,12 @@ public static partial class ProjectFile
                 MaterialId = type.MaterialId, FireRating = type.FireRating, EndNotch = type.EndNotch, EndNotchLength = type.EndNotchLength, Connection = type.Connection.ToString(), Cost = type.Cost, Description = type.Description
             });
 
+        dto.DeckTypes = document.TypesOf<DeckType>().Select(type => new DeckTypeDto
+        {
+            Id = type.Id, Name = type.Name, Depth = type.Depth, Pitch = type.Pitch, RibTop = type.RibTop, RibBottom = type.RibBottom, Thickness = type.Thickness,
+            YieldStrength = type.YieldStrength, MaterialId = type.MaterialId, ShearM = type.ShearM > 0 ? type.ShearM : null, ShearK = type.ShearK > 0 ? type.ShearK : null,
+            GivenMoment = type.GivenMoment > 0 ? type.GivenMoment : null, GivenInertia = type.GivenInertia > 0 ? type.GivenInertia : null
+        }).ToList();
         dto.TrussTypes = document.TypesOf<TrussType>().Select(type => new TrussTypeDto
         {
             Id = type.Id, Name = type.Name, Layout = type.Layout.ToString(), Panels = type.Panels, Height = type.Height, Pitch = type.Pitch,
@@ -868,13 +874,7 @@ public static partial class ProjectFile
                     Layer = band.Layer, Bottom = band.Bottom, Top = band.Top, MaterialId = band.MaterialId
                 }).ToList(),
                 CoarseScaleFillColour = type.CoarseScaleFillColour.ToString(),
-                Layers = type.Structure.Layers.Select(layer => new MaterialLayerDto
-                {
-                    Function = layer.Function.ToString(),
-                    MaterialId = layer.MaterialId,
-                    Thickness = layer.Thickness,
-                    Wraps = layer.Wraps
-                }).ToList()
+                Layers = type.Structure.Layers.Select(LayerDto).ToList()
             });
 
         foreach (var type in document.TypesOf<DoorType>())
@@ -1233,13 +1233,7 @@ public static partial class ProjectFile
                 GlazingBarMaterialId = type is RoofType { SlopedGlazing: true } barred ? barred.GlazingBarMaterialId : null,
                 GlazingBarMass = type is RoofType { SlopedGlazing: true } heavy ? heavy.GlazingBarMass : null,
                 SolarHeatGainCoefficient = type is RoofType { SlopedGlazing: true } sunny ? sunny.SolarHeatGainCoefficient : null,
-                Layers = type.Structure.Layers.Select(layer => new MaterialLayerDto
-                {
-                    Function = layer.Function.ToString(),
-                    MaterialId = layer.MaterialId,
-                    Thickness = layer.Thickness,
-                    Wraps = layer.Wraps
-                }).ToList()
+                Layers = type.Structure.Layers.Select(LayerDto).ToList()
             });
 
         foreach (var slab in document.All<Slab>())
@@ -2936,6 +2930,23 @@ public static partial class ProjectFile
             document.AddType(slabType);
         }
 
+        // Profiled decks (round 238): a project saved before them is given the usual ones and the composite floors on them; a deck of sizes that
+        // cannot be made is the usual 60 mm trapezoidal deck's.
+        if (dto.DeckTypes is null) Decks.AddLibrary(document);
+        foreach (var type in dto.DeckTypes ?? new List<DeckTypeDto>())
+        {
+            var usual = new DeckType(type.Name);
+            var made = DeckType.Unmade(type.Depth, type.Pitch, type.RibTop, type.RibBottom, type.Thickness) is null;
+            double Given(double? value, double most) => value is > 0 and var v && v <= most ? v : 0;
+            document.AddType(new DeckType(type.Name)
+            {
+                Id = type.Id, Depth = made ? type.Depth : usual.Depth, Pitch = made ? type.Pitch : usual.Pitch, RibTop = made ? type.RibTop : usual.RibTop,
+                RibBottom = made ? type.RibBottom : usual.RibBottom, Thickness = made ? type.Thickness : usual.Thickness,
+                YieldStrength = type.YieldStrength is >= 200 and <= 600 ? type.YieldStrength : usual.YieldStrength, MaterialId = type.MaterialId,
+                ShearM = Given(type.ShearM, 1000), ShearK = Given(type.ShearK, 10), GivenMoment = Given(type.GivenMoment, 100), GivenInertia = Given(type.GivenInertia, 10000)
+            });
+        }
+
         foreach (var slab in dto.Slabs)
         {
             Slab element = slab.Kind switch
@@ -4432,6 +4443,14 @@ public static partial class ProjectFile
     /// thickness. The names are read as the finish they were used for, and a membrane with
     /// substance is kept as the finish it really was, so no wall changes size on opening.
     /// </summary>
+    /// <summary>A layer as saved: a deck layer its deck, and its usage where its ribs stand alone (round 238).</summary>
+    private static MaterialLayerDto LayerDto(MaterialLayer layer) => new()
+    {
+        Function = layer.Function.ToString(), MaterialId = layer.MaterialId, Thickness = layer.Thickness, Wraps = layer.Wraps,
+        Deck = layer.DeckTypeId == Guid.Empty ? null : layer.DeckTypeId,
+        DeckUsage = layer.DeckTypeId == Guid.Empty || layer.DeckUsage == DeckUsage.BoundLayerAbove ? null : layer.DeckUsage.ToString()
+    };
+
     private static MaterialLayer? ReadLayer(MaterialLayerDto dto)
     {
         var function = LayerFunctions.TryParse(dto.Function, out var parsed) ? parsed : LayerFunction.Structure;
@@ -4442,9 +4461,12 @@ public static partial class ProjectFile
             else return new MaterialLayer(LayerFunction.Membrane, dto.MaterialId, 0, dto.Wraps);
         }
 
-        // A zero-thickness layer that is not a membrane is not a layer.
+        // A zero-thickness layer that is not a membrane is not a layer. A deck layer is a structure layer, its deck the type saved with it.
         return dto.Thickness > 0
-            ? new MaterialLayer(function, dto.MaterialId, dto.Thickness, dto.Wraps)
+            ? new MaterialLayer(dto.Deck is { } deck && deck != Guid.Empty ? LayerFunction.Structure : function, dto.MaterialId, dto.Thickness, dto.Wraps)
+            {
+                DeckTypeId = dto.Deck ?? Guid.Empty, DeckUsage = ParseEnum(dto.DeckUsage, DeckUsage.BoundLayerAbove)
+            }
             : null;
     }
 

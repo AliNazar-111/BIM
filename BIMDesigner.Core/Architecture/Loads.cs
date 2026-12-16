@@ -27,9 +27,12 @@ public static class Loads
     public static double RoofImposed(BimDocument document) =>
         document.ProjectInformation.ClearanceStandard.IsUs() ? Math.Max(20, document.ProjectInformation.GroundSnowLoad) * Psf : 0.75;
 
-    /// <summary>What a build-up weighs a square metre of its face, kN/m²: each layer's thickness by its material's density.</summary>
+    /// <summary>
+    /// What a build-up weighs a square metre of its face, kN/m²: each layer's thickness by its material's density - a deck layer its sheet, and the
+    /// concrete its ribs hold of the layer over it (round 238).
+    /// </summary>
     public static double Weight(BimDocument document, CompoundStructure structure) =>
-        structure.Layers.Sum(layer => layer.Thickness / 1000 * (document.FindMaterial(layer.MaterialId)?.Density ?? 0)) * 9.81 / 1000;
+        Decks.Amounts(document, structure).Sum(amount => amount.Thickness / 1000 * (document.FindMaterial(amount.MaterialId)?.Density ?? 0)) * 9.81 / 1000;
 
     /// <summary>
     /// What a floor's, ceiling's or roof's type weighs a square metre of its face, kN/m²: its layers, and sloped

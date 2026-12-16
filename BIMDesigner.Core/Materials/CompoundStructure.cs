@@ -50,6 +50,9 @@ public static class LayerFunctions
     public static string Label(LayerFunction function) =>
         Labels.FirstOrDefault(entry => entry.Function == function).Label ?? function.ToString();
 
+    /// <summary>A layer's function as named: a deck layer is Revit's Structural Deck, a structure layer of its own kind (round 238).</summary>
+    public static string Label(MaterialLayer layer) => layer.DeckTypeId != Guid.Empty ? "Structural Deck [1]" : Label(layer.Function);
+
     /// <summary>
     /// Reads a function from its label, its name, or the names earlier versions saved, which
     /// said where a finish was rather than what it was.
@@ -75,6 +78,16 @@ public static class LayerFunctions
 
         return Enum.TryParse(text, ignoreCase: true, out function) && Enum.IsDefined(function);
     }
+}
+
+/// <summary>
+/// What fills a structural deck's ribs - Revit's Deck Usage: the concrete of the layer over it, cast into them as a composite slab is, or nothing,
+/// the deck standing alone under what is laid on it, as a roof's insulation is (round 238).
+/// </summary>
+public enum DeckUsage
+{
+    BoundLayerAbove,
+    StandaloneDeck
 }
 
 /// <summary>One layer of a compound assembly.</summary>
@@ -104,7 +117,13 @@ public sealed class MaterialLayer
     /// <summary>Whether the layer returns into openings and wall ends (section 3.1).</summary>
     public bool Wraps { get; set; }
 
-    public MaterialLayer Clone() => new(Function, MaterialId, Thickness, Wraps);
+    /// <summary>The profiled deck it is - Revit's Structural Deck layer, a structure layer as thick as its deck is deep - or none (round 238).</summary>
+    public Guid DeckTypeId { get; set; }
+
+    /// <summary>A deck layer's ribs: filled by the layer over it, or standing alone.</summary>
+    public DeckUsage DeckUsage { get; set; }
+
+    public MaterialLayer Clone() => new(Function, MaterialId, Thickness, Wraps) { DeckTypeId = DeckTypeId, DeckUsage = DeckUsage };
 }
 
 /// <summary>

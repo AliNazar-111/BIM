@@ -199,4 +199,26 @@ public class CalculationReportTests
         Assert.Equal(new[] { "one two", "three" }, CalculationReport.Paragraphs("one\r\ntwo\r\n\r\n\r\nthree\n"));
         return 0;
     });
+
+    [Fact]
+    public void AFloorOnADeckHasItsCompositeSlabWorkedOut() => OnUiThread(() =>
+    {
+        // The 6 by 4 m frame with a beam across its middle, the 130 mm slab on the 60 mm deck spanning 2 m (round 238).
+        var (document, _) = DeckTests.Frame();
+        var model = AnalyticalModel.Of(document);
+        var analysis = StructuralAnalysis.Run(document, model, StructuralLoading.Of(document, model));
+        var second = SecondOrderAnalysis.Run(document, analysis);
+        var members = MemberStrength.Of(document, analysis, second);
+        var report = CalculationReport.Build(document, analysis, second, members, MasonryDesign.Of(document, second), PlateDesign.Of(document, second), FoundationDesign.Of(document, analysis),
+            JointDesign.Of(document, second), FireDesign.Of(document, second, members), Robustness.Of(document, second), "1.2.3", new DateTime(2026, 12, 16), decks: DeckDesign.Of(document, analysis));
+        var all = string.Concat(report.Drawings().Select(Words));
+        foreach (var said in new[] { "Compositeslabsonsteeldecking", "TrapezoidalDeck60x0.9", "2.00m", "Sheetbendingasitiscast", "Compositebending", "Verticalshear", "Sag,alltold", "BSEN1994-1-19.7.2(5)" })
+            Assert.Contains(said, all);
+
+        // Without decks passed, no such part.
+        var without = CalculationReport.Build(document, analysis, second, members, MasonryDesign.Of(document, second), PlateDesign.Of(document, second), FoundationDesign.Of(document, analysis),
+            JointDesign.Of(document, second), FireDesign.Of(document, second, members), Robustness.Of(document, second), "1.2.3", new DateTime(2026, 12, 16));
+        Assert.DoesNotContain("Compositeslabsonsteeldecking", string.Concat(without.Drawings().Select(Words)));
+        return 0;
+    });
 }

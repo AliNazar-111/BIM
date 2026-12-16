@@ -5277,7 +5277,16 @@ public partial class MainWindow : Window
             foreach (var type in group.OrderBy(type => type.Name))
             {
                 var instances = _document.Elements.Count(element => element.TypeId == type.Id);
-                family.Items.Add(new TreeViewItem { Header = $"{type.Name}  ({instances})" });
+                var item = new TreeViewItem { Header = $"{type.Name}  ({instances})", Tag = type };
+                // A type with a Type Properties dialog of its own - a deck, a beam, a door - opens it on a double-click, as Revit's browser does.
+                if (TypeDuplicates.CanDuplicate(type))
+                    item.MouseDoubleClick += (_, args) =>
+                    {
+                        if (!item.IsSelected) return;
+                        ShowTypeProperties(type);
+                        args.Handled = true;
+                    };
+                family.Items.Add(item);
             }
 
             families.Items.Add(family);

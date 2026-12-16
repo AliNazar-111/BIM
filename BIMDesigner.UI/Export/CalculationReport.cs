@@ -37,9 +37,10 @@ public static class CalculationReport
 
     /// <summary>The report, from an analysis and what was worked out from it.</summary>
     public static ReportDocument Build(BimDocument document, StructuralAnalysis analysis, SecondOrderAnalysis second, IReadOnlyList<MemberCheck> members, IReadOnlyList<WallCheck> walls, IReadOnlyList<PlateCheck> plates, IReadOnlyList<FoundationCheck> footings, IReadOnlyList<JointCheck> joints, IReadOnlyList<FireCheck> fires, RobustnessResult robustness, string version, DateTime on,
-        ModalResult? modes = null, IReadOnlyList<FloorVibration>? floors = null)
+        ModalResult? modes = null, IReadOnlyList<FloorVibration>? floors = null, IReadOnlyList<DeckCheck>? decks = null)
     {
         floors ??= Array.Empty<FloorVibration>();
+        decks ??= Array.Empty<DeckCheck>();
         var project = document.ProjectInformation;
         var us = project.ClearanceStandard.IsUs();
         var date = on.ToString("d MMMM yyyy", CultureInfo.CurrentCulture);
@@ -100,6 +101,7 @@ public static class CalculationReport
         Members(report, byMember, second);
         Walls(report, byWall);
         Slabs(report, byPlate);
+        CompositeSlabs(report, decks.OrderByDescending(check => check.Ratio).ToList());
         Joints(report, byJoint);
         Fire(report, document, fires);
         RobustnessOf(report, robustness);
@@ -636,6 +638,26 @@ public static class CalculationReport
             CheckTable(report, check.Checks);
             report.Paragraph(check.Limits, ReportTone.Muted);
         }
+    }
+
+    /// <summary>Concrete on profiled steel decking, as it is cast on the sheet and once it works with it.</summary>
+    private static void CompositeSlabs(ReportDocument report, IReadOnlyList<DeckCheck> decks)
+    {
+        if (decks.Count == 0) return;
+        report.Heading("Composite slabs on steel decking");
+        report.Paragraph("The sheet carries the wet concrete and the people casting it on its own, then the slab and sheet carry the floor together, BS EN 1994-1-1 9.");
+        report.Table(new[] { new ReportColumn("Floor", 1.3), new ReportColumn("Deck", 1.3), new ReportColumn("Depth", 0.5, true), new ReportColumn("Span", 0.5, true), new ReportColumn("Of its limit", 0.6, true), new ReportColumn("Governed by", 1.5) },
+            decks.Select(check => new ReportCell[] { check.Name, check.Deck.Name, $"{F(check.Depth, "0")} mm", $"{F(check.Span / 1000, "0.00")} m", check.Checks.Count > 0 ? Share(check.Ratio) : "not checked", check.Worst?.Name ?? "-" }));
+        foreach (var check in decks.Where(check => check.Checks.Count > 0).Take(MostInFull))
+        {
+            report.Heading($"{check.Name}: {F(check.Depth, "0")} mm on {check.Deck.Name}, {check.Grade}", 2);
+            NoteOn(report, check.Floor);
+            report.Paragraph($"By {check.By}.", ReportTone.Muted);
+            CheckTable(report, check.Checks);
+            report.Paragraph(check.Limits, ReportTone.Muted);
+        }
+
+        foreach (var unjudged in decks.Where(check => check.Checks.Count == 0).Select(check => check.Limits).Distinct()) report.Paragraph(unjudged, ReportTone.Unmet);
     }
 
     private static void Joints(ReportDocument report, IReadOnlyList<JointCheck> joints)

@@ -3955,6 +3955,9 @@ public sealed class BimDocument
             document.AddType(type);
         }
 
+        // Profiled steel decks and the composite floors cast on them (round 238).
+        Architecture.Decks.AddLibrary(document);
+
         // Approved Document Q: the library's windows and roof windows made to PAS 24, as new homes' are sold; the front door and the fire
         // door - a flat's entrance - secure doorsets with a viewer and a limiter.
         foreach (var window in document.TypesOf<WindowType>()) window.Security = "PAS 24:2016";

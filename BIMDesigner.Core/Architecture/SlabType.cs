@@ -76,6 +76,20 @@ public abstract class SlabType : ElementType
             EnumText.Choices<SlabFunction>());
 
         yield return ParameterValue.Bind(SlabTypeParameters.FireRating, () => FireRating, v => FireRating = v);
+
+        // A deck layer's deck, picked from the project's, the layer as thick as it is deep; and whether the layer over it fills its ribs (round 238).
+        if (document is not null && Decks.In(document, Structure) is { } decked)
+        {
+            yield return ParameterValue.BindChoice(DeckTypeParameters.Deck, () => decked.Deck.Name, v =>
+            {
+                if (document.TypesOf<DeckType>().FirstOrDefault(deck => deck.Name == v) is not { } chosen) return;
+                decked.Layer.DeckTypeId = chosen.Id;
+                decked.Layer.Thickness = chosen.Depth;
+            }, document.TypesOf<DeckType>().Select(deck => deck.Name).OrderBy(name => name).ToArray());
+            yield return ParameterValue.BindChoice(DeckTypeParameters.Usage, () => EnumText.Humanise(decked.Layer.DeckUsage),
+                v => { if (EnumText.TryParse<DeckUsage>(v, out var usage)) decked.Layer.DeckUsage = usage; }, EnumText.Choices<DeckUsage>());
+        }
+
         if (this is FloorType floorType)
         {
             yield return ParameterValue.Bind(SlabTypeParameters.Separating, () => Separating, v => Separating = v);

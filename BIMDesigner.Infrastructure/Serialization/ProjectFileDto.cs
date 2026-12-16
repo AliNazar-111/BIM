@@ -90,6 +90,8 @@ internal sealed class ProjectFileDto
     public List<PlacedLoadDto>? PlacedLoads { get; set; }
     /// <summary>The truss types and the trusses (round 237); missing in a file saved before them.</summary>
     public List<TrussTypeDto>? TrussTypes { get; set; }
+    /// <summary>The profiled deck types (round 238); missing in a file saved before them.</summary>
+    public List<DeckTypeDto>? DeckTypes { get; set; }
     public List<TrussDto>? Trusses { get; set; }
 
     /// <summary>Drafting views, and the detail lines and filled regions drawn in them and on plans; null in files from before them.</summary>
@@ -1938,6 +1940,28 @@ internal sealed class MaterialLayerDto
     public Guid MaterialId { get; set; }
     public double Thickness { get; set; }
     public bool Wraps { get; set; } = true;
+
+    /// <summary>A deck layer's deck type, and its ribs standing alone where they are not filled by the layer over it (round 238); null otherwise.</summary>
+    public Guid? Deck { get; set; }
+    public string? DeckUsage { get; set; }
+}
+
+/// <summary>A profiled deck's type (round 238): its ribs' depth, spacing and widths and its sheet, mm; its steel; the maker's figures where given.</summary>
+internal sealed class DeckTypeDto
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public double Depth { get; set; }
+    public double Pitch { get; set; }
+    public double RibTop { get; set; }
+    public double RibBottom { get; set; }
+    public double Thickness { get; set; }
+    public double YieldStrength { get; set; }
+    public Guid MaterialId { get; set; }
+    public double? ShearM { get; set; }
+    public double? ShearK { get; set; }
+    public double? GivenMoment { get; set; }
+    public double? GivenInertia { get; set; }
 }
 
 internal sealed class WallSweepDto

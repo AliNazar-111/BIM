@@ -1267,11 +1267,21 @@ public static class SectionProjection
                 ModelMeshBuilder.FireStopMaterial,
                 slab.Id));
 
+        // A profiled deck under a floor: its ribs and sheet as the cut finds them (round 238).
+        var decked = slab is Floor ? Decks.In(document, structure) : null;
+        var filled = decked is { } found ? Decks.FillOf(structure, found.Index) : null;
+
         foreach (var (from, to) in spans)
         {
             foreach (var (layer, start, end) in structure.GetLayerOffsets())
             {
                 if (layer.Thickness <= 0) continue;
+
+                if (decked is { } deckLayer && ReferenceEquals(layer, deckLayer.Layer))
+                {
+                    CutDeck(document, marker, slab, deckLayer.Deck, layer, filled, top - start, from, to, pieces);
+                    continue;
+                }
 
                 var material = document.FindMaterial(layer.MaterialId);
 
@@ -1284,6 +1294,90 @@ public static class SectionProjection
                     slab.Id));
             }
         }
+    }
+
+    /// <summary>
+    /// Where a cut goes through a floor's profiled deck, from so far to so far along it: across the ribs, each rib's concrete and the sheet over
+    /// each rib spacing in their own shapes, drawn out as the cut slants across them; along the ribs, the depth of concrete and the sheet at the
+    /// place across them the cut runs (round 238).
+    /// </summary>
+    private static void CutDeck(BimDocument document, SectionMarker marker, Slab slab, DeckType deck, MaterialLayer layer, MaterialLayer? filled, double top,
+        double from, double to, List<SectionPiece> pieces)
+    {
+        var steel = document.FindMaterial(deck.MaterialId == Guid.Empty ? layer.MaterialId : deck.MaterialId);
+        var fill = filled is null ? null : document.FindMaterial(filled.MaterialId);
+        var (steelColour, fillColour) = (steel?.CutColour ?? ColourRgb.FromHex("858B90"), fill?.CutColour ?? DefaultCut);
+        var (along, across) = Decks.Ways(slab);
+        var (dirU, dirV) = (marker.Direction.Dot(along), marker.Direction.Dot(across));
+        var (u0, v0) = (marker.Start.X * along.X + marker.Start.Y * along.Y, marker.Start.X * across.X + marker.Start.Y * across.Y);
+        var ribs = Decks.Ribs(slab, deck);
+
+        void Add(IReadOnlyList<(double X, double Y)> shape, ColourRgb colour, string name)
+        {
+            var clipped = ClipBetween(shape, from, to);
+            if (clipped.Count < 3) return;
+            pieces.Add(new SectionPiece(new SectionRect(clipped.Min(p => p.X), clipped.Min(p => p.Y), clipped.Max(p => p.X), clipped.Max(p => p.Y)),
+                SectionPart.SlabLayer, SectionDepth.Cut, colour, name, slab.Id) { Shape = clipped });
+        }
+
+        if (Math.Abs(dirV) >= 0.05)
+        {
+            // Across the ribs: where the cut crosses each rib's middle, if the rib is there, its concrete and the sheet over its spacing.
+            foreach (var rib in ribs)
+            {
+                var at = (rib.Across - v0) / dirV;
+                if (at < from - deck.Pitch / Math.Abs(dirV) || at > to + deck.Pitch / Math.Abs(dirV)) continue;
+                var u = u0 + dirU * at;
+                if (!rib.Stretches.Any(stretch => u >= stretch.From - 1 && u <= stretch.To + 1)) continue;
+                (double X, double Y) Placed((double Across, double Down) point) => ((rib.Across + point.Across - v0) / dirV, top + point.Down);
+                if (filled is not null) Add(Decks.RibSection(deck).Select(Placed).ToList(), fillColour, fill?.Name ?? "Concrete");
+                Add(Decks.SheetBand(deck, 1).Select(Placed).ToList(), steelColour, steel?.Name ?? "Structural Deck");
+            }
+
+            return;
+        }
+
+        // Along the ribs: the nearest rib's middle, how deep the concrete goes where the cut runs and the sheet under it there, over the stretches of it the cut runs along.
+        if (ribs.Count == 0 || Math.Abs(dirU) < 1e-9) return;
+        var nearest = ribs.MinBy(rib => Math.Abs(rib.Across - v0))!;
+        var off = Math.Abs(v0 - nearest.Across);
+        var down = off <= Math.Min(deck.RibBottom, deck.RibTop) / 2 ? -deck.Depth
+            : off < deck.RibTop / 2 && !deck.ReEntrant ? -deck.Depth * (deck.RibTop / 2 - off) / ((deck.RibTop - deck.RibBottom) / 2)
+            : 0;
+        foreach (var (start, end) in nearest.Stretches)
+        {
+            var (a, b) = ((start - u0) / dirU, (end - u0) / dirU);
+            var (left, right) = (Math.Max(from, Math.Min(a, b)), Math.Min(to, Math.Max(a, b)));
+            if (right - left < 1) continue;
+            if (filled is not null && down < 0)
+                Add(new[] { (left, top + down), (right, top + down), (right, top), (left, top) }, fillColour, fill?.Name ?? "Concrete");
+            var t = Math.Max(1, deck.Thickness);
+            Add(new[] { (left, top + down - t), (right, top + down - t), (right, top + down), (left, top + down) }, steelColour, steel?.Name ?? "Structural Deck");
+        }
+    }
+
+    /// <summary>A shape cut to what lies between two places along the section, from so far to so far: its parts outside left off.</summary>
+    private static List<(double X, double Y)> ClipBetween(IReadOnlyList<(double X, double Y)> shape, double from, double to)
+    {
+        List<(double X, double Y)> Clip(IReadOnlyList<(double X, double Y)> points, double at, bool keepAbove)
+        {
+            var kept = new List<(double X, double Y)>();
+            for (var i = 0; i < points.Count; i++)
+            {
+                var (p, q) = (points[i], points[(i + 1) % points.Count]);
+                bool In((double X, double Y) point) => keepAbove ? point.X >= at : point.X <= at;
+                if (In(p)) kept.Add(p);
+                if (In(p) != In(q))
+                {
+                    var t = (at - p.X) / (q.X - p.X);
+                    kept.Add((at, p.Y + (q.Y - p.Y) * t));
+                }
+            }
+
+            return kept;
+        }
+
+        return Clip(Clip(shape, from, true), to, false);
     }
 
     /// <summary>

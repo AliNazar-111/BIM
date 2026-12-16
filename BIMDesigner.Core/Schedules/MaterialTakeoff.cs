@@ -137,10 +137,13 @@ public static class MaterialTakeoff
         BimDocument document, List<TakeoffLine> lines,
         string category, string typeName, CompoundStructure structure, double area)
     {
+        // A deck layer's line is its sheet, unfolded, of the deck's steel; the concrete its ribs hold is in the line of the layer over it (round 238).
+        var amounts = Architecture.Decks.Amounts(document, structure);
         foreach (var layer in structure.Layers)
         {
-            var material = document.FindMaterial(layer.MaterialId);
-            var volume = area * layer.Thickness;
+            var deck = Architecture.Decks.Of(document, layer);
+            var material = document.FindMaterial(deck is { MaterialId: var steel } && steel != Guid.Empty ? steel : layer.MaterialId);
+            var volume = area * amounts.Where(amount => ReferenceEquals(amount.Layer, layer)).Sum(amount => amount.Thickness);
 
             lines.Add(new TakeoffLine
             {

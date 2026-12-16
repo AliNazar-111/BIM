@@ -383,13 +383,17 @@ public sealed class AnalyticalModel
         return string.Join(" ", said.Concat(problems));
     }
 
-    /// <summary>Whether a floor or roof is a plate: one set to be, or - left to its build-up - a floor or flat roof whose structure is concrete.</summary>
+    /// <summary>
+    /// Whether a floor or roof is a plate: one set to be, or - left to its build-up - a floor or flat roof whose structure is concrete, but not one on a
+    /// profiled deck, which spans the way its ribs run onto what carries it (round 238).
+    /// </summary>
     public static bool IsPlate(BimDocument document, Slab slab)
     {
         if (slab is Floor { AnalyseAs: FloorAnalysis.Plate }) return true;
         if (slab is Floor { AnalyseAs: FloorAnalysis.OneWay } or Ceiling) return false;
         if (slab is Roof roof && (roof.IsExtrusion || !roof.Surface(document).IsFlat)) return false;
         if (document.FindType<SlabType>(slab.TypeId) is not { } type) return false;
+        if (Decks.In(document, type.Structure) is not null) return false;
         var core = type.Structure.Layers.Where(layer => layer.Function == LayerFunction.Structure).OrderByDescending(layer => layer.Thickness).FirstOrDefault();
         return core is not null && MaterialOf(document, document.FindMaterial(core.MaterialId)).Kind == AnalyticalMaterialKind.Concrete;
     }
@@ -1097,7 +1101,9 @@ public sealed class AnalyticalModel
                 // A floor over a raft is the raft's top: the raft is the plate.
                 if (onGround && rafts.Any(raft => Polygon2D.Contains(raft.Outline, slab.Centroid))) continue;
                 var type = _document.FindType<SlabType>(slab.TypeId)!;
-                var core = type.Structure.Layers.Where(layer => layer.Function == LayerFunction.Structure).ToList();
+
+                // A floor on a deck set to be a plate: the concrete over its ribs, the ribs and sheet left out (round 238).
+                var core = type.Structure.Layers.Where(layer => layer.Function == LayerFunction.Structure && layer.DeckTypeId == Guid.Empty).ToList();
                 var thickness = core.Count > 0 ? core.Sum(layer => layer.Thickness) : type.Thickness;
                 var material = MaterialOf(_document, _document.FindMaterial(core.OrderByDescending(layer => layer.Thickness).FirstOrDefault()?.MaterialId ?? Guid.Empty), AnalyticalMaterialKind.Concrete);
                 var regions = Shafts.Regions(_document, slab);
@@ -1224,6 +1230,7 @@ public sealed class AnalyticalModel
             foreach (var slab in _document.All<Slab>().Where(slab => slab is Floor or Roof && slab.Boundary.Count >= 3 && !IsPlate(_document, slab)))
             {
                 if (slab is Floor && Math.Abs((_document.FindLevel(slab.LevelId)?.Elevation ?? 0) - Lowest) < 1) continue;
+                if (DeckDiaphragm(slab, made)) continue;
 
                 // The walls it rests on: under a floor those whose tops are at it, under a roof the highest within it.
                 var outline = slab.Boundary.ToList();
@@ -1258,7 +1265,8 @@ public sealed class AnalyticalModel
                 if (_model.Panels.Any(panel => panel.Kind is AnalyticalPanelKind.Floor or AnalyticalPanelKind.Roof && Math.Abs(panel.Origin.Z - height) < 50 && Polygon2D.Contains(panel.FlatOutline, Polygon2D.Centroid(corners, corners[0])))) continue;
                 made.Add((height, new Polygon(corners)));
 
-                var panel = new AnalyticalPanel(slab, AnalyticalPanelKind.Diaphragm, Boarding, 18, "Top", new Point3D(0, 0, height), new Direction3D(1, 0, 0), new Direction3D(0, 1, 0));
+                var (material, thickness) = Topping(slab) ?? (Boarding, 18);
+                var panel = new AnalyticalPanel(slab, AnalyticalPanelKind.Diaphragm, material, thickness, "Top", new Point3D(0, 0, height), new Direction3D(1, 0, 0), new Direction3D(0, 1, 0));
                 foreach (var corner in corners) panel.Outline.Add(Node(Point3D.On(corner, height)));
                 _model.Diaphragms.Add(panel);
 
@@ -1270,6 +1278,59 @@ public sealed class AnalyticalModel
                         Node(new Point3D(wall.Origin.X + wall.U.X * along, wall.Origin.Y + wall.U.Y * along, height));
                 }
             }
+        }
+
+        /// <summary>
+        /// A composite slab on a deck over steel or timber beams: the concrete over its ribs a diaphragm across the beams it is cast on, at their lines, tying
+        /// their tops in its plane as the sheet's fixings and the concrete over it do (BS EN 1993-1-1 5.3.1(1); BS EN 1994-1-1 9.1.1). As the others, it carries
+        /// no weight and next to no bending: what it holds up goes onto the beams the way it spans. Its corners on the beams' lines where they come within
+        /// 600 of them; none made where no beam is under it, the walls it may rest on taken instead (round 238).
+        /// </summary>
+        private bool DeckDiaphragm(Slab slab, List<(double Height, Polygon Area)> made)
+        {
+            if (Topping(slab) is not { } topping) return false;
+            var outline = slab.Boundary.ToList();
+            if (Polygon2D.SignedArea(outline) < 0) outline.Reverse();
+            var level = slab.GetTopElevation(_document);
+            var beams = _model.Members.Where(member => member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist && Math.Abs(member.Start.At.Z - member.End.At.Z) < 1
+                && Math.Abs(member.Start.At.Z - level) <= 600 && Near(outline, new Point2D((member.Start.At.X + member.End.At.X) / 2, (member.Start.At.Y + member.End.At.Y) / 2), 300)).ToList();
+            if (beams.Count == 0) return false;
+            var height = beams.Max(member => member.Start.At.Z);
+            var lines = beams.Where(member => member.Start.At.Z >= height - 50).Select(member => (A: new Point2D(member.Start.At.X, member.Start.At.Y), B: new Point2D(member.End.At.X, member.End.At.Y))).ToList();
+
+            Point2D OnBeams(Point2D corner)
+            {
+                var near = lines.Where(line => line.A.DistanceTo(line.B) >= 1 && Line2D.DistanceFromSegment(corner, line.A, line.B) <= 600).OrderBy(line => Line2D.DistanceFromSegment(corner, line.A, line.B)).ToList();
+                if (near.Count == 0) return corner;
+                var (a, way) = (near[0].A, (near[0].B - near[0].A).NormalisedOrDefault(Vector2D.UnitX));
+                if (near.Skip(1).FirstOrDefault(line => Math.Abs((line.B - line.A).NormalisedOrDefault(Vector2D.UnitX).Cross(way)) > 0.3) is { } second)
+                {
+                    var other = (second.B - second.A).NormalisedOrDefault(Vector2D.UnitX);
+                    return a + way * ((second.A - a).Cross(other) / way.Cross(other));
+                }
+
+                return a + way * (corner - a).Dot(way);
+            }
+
+            var corners = Simplified(outline.Select(OnBeams).ToList());
+            if (corners.Count < 3 || Math.Abs(Polygon2D.SignedArea(corners)) < 1e5) return true;
+            if (made.Any(other => Math.Abs(other.Height - height) < 50 && Polygon2D.Contains(other.Area.Corners, Polygon2D.Centroid(corners, corners[0])))) return true;
+            if (_model.Panels.Any(panel => panel.Kind is AnalyticalPanelKind.Floor or AnalyticalPanelKind.Roof && Math.Abs(panel.Origin.Z - height) < 50 && Polygon2D.Contains(panel.FlatOutline, Polygon2D.Centroid(corners, corners[0])))) return true;
+            made.Add((height, new Polygon(corners)));
+
+            var panel = new AnalyticalPanel(slab, AnalyticalPanelKind.Diaphragm, topping.Material, topping.Thickness, "Top", new Point3D(0, 0, height), new Direction3D(1, 0, 0), new Direction3D(0, 1, 0));
+            foreach (var corner in corners) panel.Outline.Add(Node(Point3D.On(corner, height)));
+            _model.Diaphragms.Add(panel);
+            return true;
+        }
+
+        /// <summary>A composite slab's concrete over its deck's ribs as a diaphragm, weighing nothing as its weight is on what it bears on, and how thick it is; null for any other floor.</summary>
+        private (AnalyticalMaterial Material, double Thickness)? Topping(Slab slab)
+        {
+            if (slab is not Floor || _document.FindType<SlabType>(slab.TypeId) is not { } type || Decks.In(_document, type.Structure) is not { } found
+                || Decks.FillOf(type.Structure, found.Index) is not { } fill || fill.Thickness <= 0) return null;
+            var concrete = MaterialOf(_document, _document.FindMaterial(fill.MaterialId));
+            return concrete.Kind == AnalyticalMaterialKind.Concrete ? (concrete with { Density = 0, Said = "the concrete over a deck's ribs, taken as a diaphragm" }, fill.Thickness) : null;
         }
 
         /// <summary>How high a wall's plate stands at the lower of its two ends.</summary>
