@@ -268,7 +268,9 @@ public static partial class IfcExport
                         each.Name = $"{loadCase.Name} on {load.Panel.Name}";
                         each.Description = load.Said;
                         each.ObjectPlacement = _origin;
-                        each.Representation = shape;
+
+                        // A placed load over part of the plate, on the face of its region (round 236).
+                        each.Representation = load.Region is { } region ? RegionFace(load.Panel, region) : shape;
                         each.GlobalOrLocal = IfcGlobalOrLocalEnum.GLOBAL_COORDS;
                         each.ProjectedOrTrue = IfcProjectedOrTrueLengthEnum.TRUE_LENGTH;
                         each.PredefinedType = IfcStructuralSurfaceActivityTypeEnum.CONST;
@@ -293,7 +295,7 @@ public static partial class IfcExport
                 foreach (var load in loading.LineLoads.Where(load => load.Case == loadCase))
                 {
                     // Along a member's line, or a plate's edge, over the stretch it is on.
-                    var (a, b) = load.Member is { } on ? (on.Start.At, on.End.At) : (load.From!.At, load.To!.At);
+                    var (a, b) = load.Member is { } on ? (on.Start.At, on.End.At) : load.Across ?? (load.From!.At, load.To!.At);
                     var length = AnalyticalModel.Distance(a, b);
                     if (length < 1) continue;
                     CorePoint3D At(double distance) => new(a.X + (b.X - a.X) * distance / length, a.Y + (b.Y - a.Y) * distance / length, a.Z + (b.Z - a.Z) * distance / length);
@@ -335,6 +337,49 @@ public static partial class IfcExport
                             force.LinearForceX = load.Force.X;
                             force.LinearForceY = load.Force.Y;
                             force.LinearForceZ = load.Force.Z;
+                        });
+                    });
+                    actions.Add(action);
+                    New<IfcRelConnectsStructuralActivity>(relation =>
+                    {
+                        relation.RelatingElement = target;
+                        relation.RelatedStructuralActivity = action;
+                    });
+                }
+
+                // Loads at a point (round 236): on the piece of a member it is on, or on a plate.
+                foreach (var load in loading.PointLoads.Where(load => load.Case == loadCase))
+                {
+                    IfcStructuralItem target;
+                    if (load.Member is { } loaded)
+                    {
+                        var pieces = memberOf[loaded];
+                        var (passed, piece) = (0.0, 0);
+                        for (; piece < loaded.Nodes.Count - 2; piece++)
+                        {
+                            passed += AnalyticalModel.Distance(loaded.Nodes[piece].At, loaded.Nodes[piece + 1].At);
+                            if (load.Along <= passed + 1e-6) break;
+                        }
+
+                        target = pieces[Math.Min(piece, pieces.Count - 1)];
+                    }
+                    else target = panelOf[load.Panel!].Member;
+
+                    var at = load.At;
+                    var action = New<IfcStructuralPointAction>(each =>
+                    {
+                        each.GlobalId = Seeded($"action {loadCase.Name} {++index} point").ToIfc();
+                        each.Name = $"{loadCase.Name} on {(load.Member?.Name ?? load.Panel!.Name)}";
+                        each.Description = load.Said;
+                        each.ObjectPlacement = _origin;
+                        each.Representation = Topology("Vertex", New<IfcVertexPoint>(vertex => vertex.VertexGeometry = Point3D(at.X, at.Y, at.Z)));
+                        each.GlobalOrLocal = IfcGlobalOrLocalEnum.GLOBAL_COORDS;
+                        each.AppliedLoad = New<IfcStructuralLoadSingleForce>(force =>
+                        {
+                            force.Name = load.Said.Length > 60 ? load.Said[..60] : load.Said;
+                            force.ForceX = load.Force.X;
+                            force.ForceY = load.Force.Y;
+                            force.ForceZ = load.Force.Z;
                         });
                     });
                     actions.Add(action);
@@ -461,6 +506,30 @@ public static partial class IfcExport
                             foreach (var point in opening) loop.Polygon.Add(Point3D(point.X, point.Y, point.Z));
                         });
                     }));
+                each.FaceSurface = New<IfcPlane>(plane => plane.Position = New<IfcAxis2Placement3D>(axis =>
+                {
+                    axis.Location = Point3D(panel.Origin.X, panel.Origin.Y, panel.Origin.Z);
+                    axis.Axis = Direction(panel.Normal.X, panel.Normal.Y, panel.Normal.Z);
+                    axis.RefDirection = Direction(panel.U.X, panel.U.Y, panel.U.Z);
+                }));
+                each.SameSense = true;
+            });
+            return Topology("Face", face);
+        }
+
+        /// <summary>The face of a placed load's region on a plate (round 236): its corners on the plate's plane.</summary>
+        private IfcProductDefinitionShape RegionFace(AnalyticalPanel panel, IReadOnlyList<BIMDesigner.Core.Geometry.Point2D> region)
+        {
+            var face = New<IfcFaceSurface>(each =>
+            {
+                each.Bounds.Add(New<IfcFaceOuterBound>(bound =>
+                {
+                    bound.Orientation = true;
+                    bound.Bound = New<IfcPolyLoop>(loop =>
+                    {
+                        foreach (var point in region) loop.Polygon.Add(Point3D(point.X, point.Y, panel.Origin.Z));
+                    });
+                }));
                 each.FaceSurface = New<IfcPlane>(plane => plane.Position = New<IfcAxis2Placement3D>(axis =>
                 {
                     axis.Location = Point3D(panel.Origin.X, panel.Origin.Y, panel.Origin.Z);

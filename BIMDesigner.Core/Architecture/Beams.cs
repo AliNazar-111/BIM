@@ -802,7 +802,7 @@ public static class Beams
     /// A member's section carried straight from one point to another, square to its length: a round one as a tube, a rectangle or a hollow square as a box, an I as
     /// its flanges and web - its width across it level, its depth up square to it.
     /// </summary>
-    private static void Swept(Mesh3D mesh, BeamType type, Point3D from, Point3D to, Vector2D across)
+    internal static void Swept(Mesh3D mesh, BeamType type, Point3D from, Point3D to, Vector2D across)
     {
         var (dx, dy, dz) = (to.X - from.X, to.Y - from.Y, to.Z - from.Z);
         var length = Math.Sqrt(dx * dx + dy * dy + dz * dz);

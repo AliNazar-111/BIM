@@ -86,6 +86,12 @@ internal sealed class ProjectFileDto
     /// <summary>Cavity barriers in the voids over ceilings and in roof spaces (round 127); null in files from before them.</summary>
     public List<CavityBarrierDto>? CavityBarriers { get; set; }
 
+    /// <summary>Loads placed on the structure (round 236); null in files from before them, and where there are none.</summary>
+    public List<PlacedLoadDto>? PlacedLoads { get; set; }
+    /// <summary>The truss types and the trusses (round 237); missing in a file saved before them.</summary>
+    public List<TrussTypeDto>? TrussTypes { get; set; }
+    public List<TrussDto>? Trusses { get; set; }
+
     /// <summary>Drafting views, and the detail lines and filled regions drawn in them and on plans; null in files from before them.</summary>
     /// <summary>What each view's rooms are coloured by, where they are; null for none.</summary>
     public List<ColourSchemeDto>? ColourSchemes { get; set; }
@@ -3215,6 +3221,58 @@ internal sealed class CavityBarrierDto
 
     /// <summary>False where it is not tested to E 30 and I 15; null where it is.</summary>
     public bool? Tested { get; set; }
+    public string PhaseCreated { get; set; } = "New";
+    public string Mark { get; set; } = string.Empty;
+    public string Comments { get; set; } = string.Empty;
+}
+
+/// <summary>A load placed on the structure: its kind, its points as x, y pairs, mm, its offset, nature, value - kN, kN/m or kN/m² - and the way it pushes.</summary>
+internal sealed class PlacedLoadDto
+{
+    public Guid Id { get; set; }
+    public Guid LevelId { get; set; }
+    public string Kind { get; set; } = "Point";
+    public List<double>? Points { get; set; }
+    public double Offset { get; set; }
+    public string Nature { get; set; } = "Imposed";
+    public double Value { get; set; }
+    public double WayX { get; set; }
+    public double WayY { get; set; }
+    public double WayZ { get; set; } = -1;
+    public string? Description { get; set; }
+    public string PhaseCreated { get; set; } = "New";
+    public string Mark { get; set; } = string.Empty;
+    public string Comments { get; set; } = string.Empty;
+}
+
+/// <summary>A truss type: its layout, panels, depth between its chords' lines, mm, or pitch, degrees, and the beam types of its members.</summary>
+internal sealed class TrussTypeDto
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Layout { get; set; } = "Pratt";
+    public int Panels { get; set; } = 6;
+    public double Height { get; set; } = 1500;
+    public double Pitch { get; set; } = 22.5;
+    public Guid TopChordTypeId { get; set; }
+    public Guid BottomChordTypeId { get; set; }
+    public Guid WebTypeId { get; set; }
+}
+
+/// <summary>A truss: its ends on plan, mm, its offset, the chord it bears on and where its chords are held sideways.</summary>
+internal sealed class TrussDto
+{
+    public Guid Id { get; set; }
+    public Guid TypeId { get; set; }
+    public Guid LevelId { get; set; }
+    public double StartX { get; set; }
+    public double StartY { get; set; }
+    public double EndX { get; set; }
+    public double EndY { get; set; }
+    public double Offset { get; set; }
+    public string? Bearing { get; set; }
+    public string? TopChordHeld { get; set; }
+    public string? BottomChordHeld { get; set; }
     public string PhaseCreated { get; set; } = "New";
     public string Mark { get; set; } = string.Empty;
     public string Comments { get; set; } = string.Empty;

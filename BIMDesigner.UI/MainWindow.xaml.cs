@@ -755,7 +755,7 @@ public partial class MainWindow : Window
             or PlanTool.Paint or PlanTool.SplitFace
             or PlanTool.WallJoins or PlanTool.JoinGeometry or PlanTool.WallOpening
             or PlanTool.JoinRoof or PlanTool.DormerOpening or PlanTool.RoofShape or PlanTool.Dormer or PlanTool.Shaft or PlanTool.FaceOpening or PlanTool.Downpipe or PlanTool.RoofDrain or PlanTool.Chimney
-            or PlanTool.Stair or PlanTool.Ramp or PlanTool.Railing or PlanTool.Beam or PlanTool.Brace or PlanTool.RoomSeparator or PlanTool.CavityBarrier or PlanTool.DetailLine or PlanTool.FilledRegion or PlanTool.RepeatingDetail or PlanTool.AreaBoundary or PlanTool.Area or PlanTool.Pipe or PlanTool.Valve or PlanTool.Duct or PlanTool.CableTray or PlanTool.Terrain or PlanTool.Region or PlanTool.Joists
+            or PlanTool.Stair or PlanTool.Ramp or PlanTool.Railing or PlanTool.Beam or PlanTool.Brace or PlanTool.Truss or PlanTool.PointLoad or PlanTool.LineLoad or PlanTool.AreaLoad or PlanTool.RoomSeparator or PlanTool.CavityBarrier or PlanTool.DetailLine or PlanTool.FilledRegion or PlanTool.RepeatingDetail or PlanTool.AreaBoundary or PlanTool.Area or PlanTool.Pipe or PlanTool.Valve or PlanTool.Duct or PlanTool.CableTray or PlanTool.Terrain or PlanTool.Region or PlanTool.Joists
             or PlanTool.Pad or PlanTool.PropertyLine or PlanTool.SpotElevation or PlanTool.Mass or PlanTool.Camera or PlanTool.Walkthrough
             or PlanTool.InteriorElevation or PlanTool.Callout or PlanTool.ScopeBox or PlanTool.AngularDimension or PlanTool.RadialDimension
             or PlanTool.RevisionCloud or PlanTool.Keynote;
@@ -781,6 +781,10 @@ public partial class MainWindow : Window
         if (tool == PlanTool.Beam) ShowBeamOptions();
         BraceOptions.Visibility = tool == PlanTool.Brace ? Visibility.Visible : Visibility.Collapsed;
         if (tool == PlanTool.Brace) ShowBraceOptions();
+        TrussOptions.Visibility = tool == PlanTool.Truss ? Visibility.Visible : Visibility.Collapsed;
+        if (tool == PlanTool.Truss) ShowTrussOptions();
+        LoadOptions.Visibility = tool is PlanTool.PointLoad or PlanTool.LineLoad or PlanTool.AreaLoad ? Visibility.Visible : Visibility.Collapsed;
+        if (tool is PlanTool.PointLoad or PlanTool.LineLoad or PlanTool.AreaLoad) ShowLoadOptions();
         PipeOptions.Visibility = tool == PlanTool.Pipe ? Visibility.Visible : Visibility.Collapsed;
         if (tool == PlanTool.Pipe) ShowPipeOptions();
         DuctOptions.Visibility = tool == PlanTool.Duct ? Visibility.Visible : Visibility.Collapsed;
@@ -1563,6 +1567,32 @@ public partial class MainWindow : Window
         if (TryLength(BraceTopOffsetBox.Text, out var head) && Math.Abs(head) <= 20000) Plan.ActiveBraceTopOffset = head;
         Plan.ActiveBraceCrossed = BraceCrossedBox.IsChecked == true;
         ShowBraceOptions();
+    }
+
+    /// <summary>The Truss tool's option bar: its type, how far over this level it bears, and which chord it bears on (round 237).</summary>
+    private void ShowTrussOptions()
+    {
+        _loadingOptions = true;
+        var types = _document.TypesOf<TrussType>().OrderBy(type => type.Name).ToList();
+        TrussTypePicker.ItemsSource = types;
+        TrussTypePicker.SelectedItem = types.FirstOrDefault(type => type.Id == Plan.ActiveTrussTypeId) ?? StartingType(types, new[] { "Pratt Truss", "Pratt" });
+        var chosen = TrussTypePicker.SelectedItem as TrussType;
+        Plan.ActiveTrussTypeId = chosen?.Id ?? Guid.Empty;
+        TrussOffsetBox.Text = LengthText(Plan.ActiveTrussOffset);
+        TrussBearingPicker.ItemsSource ??= EnumText.Choices<TrussBearing>();
+        TrussBearingPicker.SelectedItem = EnumText.Humanise(chosen?.IsPitched == true ? TrussBearing.Bottom : Plan.ActiveTrussBearing);
+        TrussBearingPicker.IsEnabled = chosen?.IsPitched != true;
+        _loadingOptions = false;
+    }
+
+    private void OnTrussOptionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingOptions || Plan is null) return;
+
+        if (TrussTypePicker.SelectedItem is TrussType type) Plan.ActiveTrussTypeId = type.Id;
+        if (TryLength(TrussOffsetBox.Text, out var offset) && Math.Abs(offset) <= 20000) Plan.ActiveTrussOffset = offset;
+        if (TrussBearingPicker.IsEnabled && TrussBearingPicker.SelectedItem is string said && EnumText.TryParse<TrussBearing>(said, out var bearing)) Plan.ActiveTrussBearing = bearing;
+        ShowTrussOptions();
     }
 
     private void ShowGroundOptions()
@@ -2597,7 +2627,7 @@ public partial class MainWindow : Window
     private RadioButton[] ToolButtons() =>
     [
         SelectTool, WallTool, DoorTool, WindowTool, RoomTool, RoomSeparatorTool, CavityBarrierTool, DetailLineTool, FilledRegionTool, RepeatingDetailTool, AreaBoundaryTool, AreaTool, ComponentTool, ColumnTool, FloorTool, CeilingTool, RoofTool, RoofExtrusionTool, DormerTool,
-        FasciaTool, GutterTool, SoffitTool, EaveTool, RoofWindowTool, ShaftTool, FaceOpeningTool, DownpipeTool, RoofDrainTool, ChimneyTool, StairTool, RampTool, RailingTool, BeamTool, BraceTool, PipeTool, ValveTool, DuctTool, TerrainTool,
+        FasciaTool, GutterTool, SoffitTool, EaveTool, RoofWindowTool, ShaftTool, FaceOpeningTool, DownpipeTool, RoofDrainTool, ChimneyTool, StairTool, RampTool, RailingTool, BeamTool, BraceTool, TrussTool, PointLoadTool, LineLoadTool, AreaLoadTool, PipeTool, ValveTool, DuctTool, TerrainTool,
         StructuralColumnTool, WallFootingTool, PadFootingTool, RaftTool, PilesTool,
         RegionTool, JoistsTool, PadTool, PropertyLineTool, SpotElevationTool, GridTool,
         SectionTool, DimensionTool, TagTool, TextTool, SplitTool, SplitGapTool, TrimTool, AlignTool, OffsetTool, MirrorTool, ArrayTool,
@@ -2710,6 +2740,10 @@ public partial class MainWindow : Window
             : RailingTool.IsChecked == true ? PlanTool.Railing
             : BeamTool.IsChecked == true ? PlanTool.Beam
             : BraceTool.IsChecked == true ? PlanTool.Brace
+            : TrussTool.IsChecked == true ? PlanTool.Truss
+            : PointLoadTool.IsChecked == true ? PlanTool.PointLoad
+            : LineLoadTool.IsChecked == true ? PlanTool.LineLoad
+            : AreaLoadTool.IsChecked == true ? PlanTool.AreaLoad
             : PipeTool.IsChecked == true ? PlanTool.Pipe
             : ValveTool.IsChecked == true ? PlanTool.Valve
             : DuctTool.IsChecked == true ? PlanTool.Duct
@@ -4958,6 +4992,7 @@ public partial class MainWindow : Window
         Toposurface => "Icon.Terrain",
         GroundRegion => "Icon.Region",
         BeamSystem => "Icon.Joists",
+        Truss => "Icon.Truss",
         Downpipe => "Icon.Downpipe",
         RoofDrain => "Icon.RoofDrain",
         Chimney => "Icon.Chimney",

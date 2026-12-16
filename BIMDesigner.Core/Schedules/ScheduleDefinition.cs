@@ -469,6 +469,13 @@ public sealed class ScheduleDefinition
                 SortBy = "Type Name"
             },
 
+        // Every truss: its type, its span and how tall it stands, its panels, how many members and what it all weighs.
+        new ScheduleDefinition("Structural Truss Schedule", BuiltInCategory.StructuralTrusses,
+                "Mark", "Type Name", "Reference Level", "Span", "Overall Height", "Panel Width", "Members", "Mass")
+            {
+                SortBy = "Type Name"
+            },
+
         // What is in each room, room by room - how many of each, what each costs and what they
         // come to: the furniture, the kitchen units and appliances, and the sanitary fittings;
         // the lights, sockets, switches, heating and fans, the alarms and the consumer unit.

@@ -794,6 +794,13 @@ public static class Ifc2x3Export
                 // A brace as a member: IFC2x3's IfcMember takes what it is by its object type (round 234).
                 Beam { Usage: BeamUsage.Brace } => New<IfcMember>(member => { Set(member); member.ObjectType = "BRACE"; }),
                 Beam => New<IfcBeam>(Set),
+                // A truss as an assembly, a TRUSS, its members one body (round 237).
+                Truss => New<Xbim.Ifc2x3.ProductExtension.IfcElementAssembly>(assembly =>
+                {
+                    Set(assembly);
+                    assembly.PredefinedType = Xbim.Ifc2x3.ProductExtension.IfcElementAssemblyTypeEnum.TRUSS;
+                    assembly.AssemblyPlace = Xbim.Ifc2x3.ProductExtension.IfcAssemblyPlaceEnum.NOTDEFINED;
+                }),
                 Column => New<IfcColumn>(Set),
                 Roof => New<IfcRoof>(Set),
                 CoreWall or PolygonWall => New<IfcWall>(Set),

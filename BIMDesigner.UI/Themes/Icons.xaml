@@ -186,6 +186,31 @@
         <GeometryDrawing Pen="{StaticResource Stroke}" Geometry="M7,26 L25,9 M7,9 L25,26"/>
     </DrawingGroup></DrawingImage.Drawing></DrawingImage>
 
+    <DrawingImage x:Key="Icon.Truss"><DrawingImage.Drawing><DrawingGroup>
+        <GeometryDrawing Brush="Transparent" Geometry="{StaticResource Frame}"/>
+        <GeometryDrawing Brush="{StaticResource Ink.Blue}" Pen="{StaticResource Stroke}" Geometry="M2,10 L30,10 L30,13 L2,13 Z M2,23 L30,23 L30,26 L2,26 Z"/>
+        <GeometryDrawing Pen="{StaticResource Stroke}" Geometry="M3,13 L3,23 M9.5,13 L9.5,23 M16,13 L16,23 M22.5,13 L22.5,23 M29,13 L29,23 M3,13 L9.5,23 M9.5,13 L16,23 M22.5,23 L29,13 M16,23 L22.5,13"/>
+    </DrawingGroup></DrawingImage.Drawing></DrawingImage>
+
+    <DrawingImage x:Key="Icon.PointLoad"><DrawingImage.Drawing><DrawingGroup>
+        <GeometryDrawing Brush="Transparent" Geometry="{StaticResource Frame}"/>
+        <GeometryDrawing Brush="{StaticResource Ink.Blue}" Pen="{StaticResource Stroke}" Geometry="M3,22 L29,22 L29,27 L3,27 Z"/>
+        <GeometryDrawing Pen="{StaticResource Stroke.Red}" Geometry="M16,3 L16,19 M11,14 L16,19 L21,14"/>
+    </DrawingGroup></DrawingImage.Drawing></DrawingImage>
+
+    <DrawingImage x:Key="Icon.LineLoad"><DrawingImage.Drawing><DrawingGroup>
+        <GeometryDrawing Brush="Transparent" Geometry="{StaticResource Frame}"/>
+        <GeometryDrawing Brush="{StaticResource Ink.Blue}" Pen="{StaticResource Stroke}" Geometry="M3,22 L29,22 L29,27 L3,27 Z"/>
+        <GeometryDrawing Pen="{StaticResource Stroke.Red}" Geometry="M6,6 L26,6 M6,6 L6,19 M3,16 L6,19 L9,16 M16,6 L16,19 M13,16 L16,19 L19,16 M26,6 L26,19 M23,16 L26,19 L29,16"/>
+    </DrawingGroup></DrawingImage.Drawing></DrawingImage>
+
+    <DrawingImage x:Key="Icon.AreaLoad"><DrawingImage.Drawing><DrawingGroup>
+        <GeometryDrawing Brush="Transparent" Geometry="{StaticResource Frame}"/>
+        <GeometryDrawing Brush="{StaticResource Ink.WallTop}" Pen="{StaticResource Stroke}" Geometry="M2,26 L10,19 L30,19 L22,26 Z"/>
+        <GeometryDrawing Brush="{StaticResource Ink.Room}" Pen="{StaticResource Stroke}" Geometry="M9,23 L13,20 L23,20 L19,23 Z"/>
+        <GeometryDrawing Pen="{StaticResource Stroke.Red}" Geometry="M11,4 L11,15 M8,12 L11,15 L14,12 M21,4 L21,15 M18,12 L21,15 L24,12"/>
+    </DrawingGroup></DrawingImage.Drawing></DrawingImage>
+
     <DrawingImage x:Key="Icon.StructuralColumn"><DrawingImage.Drawing><DrawingGroup>
         <GeometryDrawing Brush="Transparent" Geometry="{StaticResource Frame}"/>
         <GeometryDrawing Brush="{StaticResource Ink.Blue}" Pen="{StaticResource Stroke}" Geometry="M8,3 L24,3 L24,7 L18,7 L18,25 L24,25 L24,29 L8,29 L8,25 L14,25 L14,7 L8,7 Z"/>

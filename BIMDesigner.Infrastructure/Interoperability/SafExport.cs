@@ -89,7 +89,7 @@ public static class SafExport
         {
             var column = member.Kind == AnalyticalMemberKind.Column;
             var (lcs, x, y, z) = column ? ("y by vector", member.LocalY.X, member.LocalY.Y, member.LocalY.Z) : ("z by vector", 0.0, 0.0, 1.0);
-            members.Add(member.Name, member.Kind switch
+            members.Add(member.Name, member.TrussRole is { } role ? (role == TrussRole.Web ? "Truss diagonal" : "Truss chord") : member.Kind switch
                 {
                     AnalyticalMemberKind.Column => "Column",
                     AnalyticalMemberKind.Joist => "Beam",
@@ -243,7 +243,7 @@ public static class SafExport
         var surfaceActions = Sheet("StructuralSurfaceAction", "Name", "Direction", "Type", "Force action", "Value [kN/m2]", "2D Member", "Load case", "Coordinate system", "Location");
         var actionCount = 0;
         // A drift, falling away over its plate, is written as its average over the plate: what it comes to in all, not where.
-        foreach (var load in loading.SurfaceLoads)
+        foreach (var load in loading.SurfaceLoads.Where(load => load.Region is null))
         foreach (var (direction, value) in new[] { ("X", load.Force.X), ("Y", load.Force.Y), ("Z", load.Force.Z) })
             if (Math.Abs(value) >= 1e-6)
                 surfaceActions.Add($"SA{++actionCount}", direction, load.Case.Nature switch { LoadNature.Wind => "Wind", LoadNature.Snow => "Snow", _ => "Standard" },
@@ -253,7 +253,7 @@ public static class SafExport
         var curveActions = Sheet("StructuralCurveAction", "Name", "Type", "Force action", "Distribution", "Direction", "Value 1 [kN/m]", "Member", "2D Member", "Edge", "Load case",
             "Coordinate system", "Location", "Coordinate definition", "Origin", "Extent", "Start point [m]", "End point [m]", "Eccentricity ey [mm]", "Eccentricity ez [mm]");
         actionCount = 0;
-        foreach (var load in loading.LineLoads)
+        foreach (var load in loading.LineLoads.Where(load => load.Across is null))
         {
             // Along the member, as its load is measured - up a column too, where the wind on cladding is put (round 235).
             var length = load.Member is { } member ? member.Length : AnalyticalModel.Distance(load.From!.At, load.To!.At);
@@ -269,6 +269,56 @@ public static class SafExport
         }
 
         sheets.Add(curveActions);
+
+        // Loads placed on the structure (round 236): at a point on a member, and at a point, along a line and over part of a plate - free of the plate, by where they are.
+        static string List(IEnumerable<double> values) => string.Join("; ", values.Select(value => Math.Round(value, 6).ToString("0.######", CultureInfo.InvariantCulture)));
+        static string Type(LoadCase loadCase) => loadCase.Nature == LoadNature.Snow ? "Snow" : "Standard";
+        static IEnumerable<(string Direction, double Value)> Components(Direction3D force) =>
+            new[] { ("X", force.X), ("Y", force.Y), ("Z", force.Z) }.Where(each => Math.Abs(each.Item2) >= 1e-6);
+
+        var pointActions = Sheet("StructuralPointAction", "Name", "Type", "Direction", "Force action", "Reference node", "Reference member", "Value [kN]", "Load case",
+            "Coordinate system", "Origin", "Coordinate definition", "Position x [m]", "Repeat (n)");
+        actionCount = 0;
+        foreach (var load in loading.PointLoads.Where(load => load.Member is not null))
+        foreach (var (direction, value) in Components(load.Force))
+            pointActions.Add($"F{++actionCount}", Type(load.Case), direction, "On beam", null, load.Member!.Name, Math.Round(value, 4), load.Case.Name, "Global", "From start", "Absolute",
+                Metres(load.Along), 1);
+        if (actionCount > 0) sheets.Add(pointActions);
+
+        var freePoints = Sheet("StructuralPointActionFree", "Name", "Type", "Direction", "Value [kN]", "Load case", "Coordinate X [m]", "Coordinate Y [m]", "Coordinate Z [m]", "Coordinate system");
+        actionCount = 0;
+        foreach (var load in loading.PointLoads.Where(load => load.Member is null))
+        foreach (var (direction, value) in Components(load.Force))
+            freePoints.Add($"FF{++actionCount}", Type(load.Case), direction, Math.Round(value, 4), load.Case.Name, Metres(load.At.X), Metres(load.At.Y), Metres(load.At.Z), "Global");
+        if (actionCount > 0) sheets.Add(freePoints);
+
+        var freeLines = Sheet("StructuralCurveActionFree", "Name", "Type", "Distribution", "Direction", "Value 1 [kN/m]", "Load case", "Coordinate X [m]", "Coordinate Y [m]", "Coordinate Z [m]",
+            "Segments", "Coordinate system", "Location");
+        actionCount = 0;
+        foreach (var load in loading.LineLoads.Where(load => load.Across is not null))
+        foreach (var (direction, value) in Components(load.Force))
+        {
+            var (from, to) = load.Across!.Value;
+            freeLines.Add($"LF{++actionCount}", Type(load.Case), "Uniform", direction, Math.Round(value, 4), load.Case.Name,
+                List(new[] { from.X / 1000, to.X / 1000 }), List(new[] { from.Y / 1000, to.Y / 1000 }), List(new[] { from.Z / 1000, to.Z / 1000 }), "Line", "Global", "Length");
+        }
+
+        if (actionCount > 0) sheets.Add(freeLines);
+
+        var freeSurfaces = Sheet("StructuralSurfaceActionFree", "Name", "Direction", "Type", "Distribution", "q [kN/m2]", "Load case", "Coordinate X [m]", "Coordinate Y [m]", "Coordinate Z [m]",
+            "Edges", "Coordinate system", "Location");
+        actionCount = 0;
+        foreach (var load in loading.SurfaceLoads.Where(load => load.Region is not null))
+        foreach (var (direction, value) in Components(load.Force))
+        {
+            var region = load.Region!;
+            var z = load.Panel.Outline.Average(node => node.At.Z) / 1000;
+            freeSurfaces.Add($"SF{++actionCount}", direction, Type(load.Case), "Uniform", Math.Round(value, 4).ToString("0.####", CultureInfo.InvariantCulture), load.Case.Name,
+                List(region.Select(point => point.X / 1000)), List(region.Select(point => point.Y / 1000)), List(region.Select(_ => z)),
+                string.Join("; ", region.Select(_ => "Line")), "Global", "Length");
+        }
+
+        if (actionCount > 0) sheets.Add(freeSurfaces);
         return sheets;
     }
 }

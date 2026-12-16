@@ -449,7 +449,7 @@ public static class MomentJoints
 
     /// <summary>Whether a beam's end is fixed into a column's flange here, its moment this class's to carry.</summary>
     public static bool Carries(AnalyticalModel model, AnalyticalMember beam, AnalyticalNode node) =>
-        beam.Kind == AnalyticalMemberKind.Beam && beam.Section.Material.Kind == AnalyticalMaterialKind.Steel && SteelSection.Of(beam.Section) is { IsI: true }
+        beam.Kind == AnalyticalMemberKind.Beam && beam.TrussRole is null && beam.Section.Material.Kind == AnalyticalMaterialKind.Steel && SteelSection.Of(beam.Section) is { IsI: true }
         && (ReferenceEquals(node, beam.Start) ? beam.StartRelease : beam.EndRelease) == MemberRelease.Fixed
         && (ColumnPast(model, node) ?? KneeColumn(model, node)) is { } column && Side(beam, column, node) != 0;
 

@@ -398,6 +398,11 @@ public sealed partial class PlanRenderer
             foreach (var barrier in OnActiveLevel<CavityBarrier>())
                 Styled(dc, barrier, d => d.DrawLine(IsSelected(barrier) ? _selectedPen : _cavityBarrierPen, ModelToScreen(barrier.Start), ModelToScreen(barrier.End)));
 
+        // Loads placed on the structure, each in the colour of its nature (round 236).
+        if (!underlay)
+            foreach (var load in OnActiveLevel<PlacedLoad>().Where(load => load.IsWhole))
+                Styled(dc, load, d => DrawPlacedLoad(d, load));
+
         // Beams hung from this level, under its floor - and those over this storey, hung from the level above: both dashed, as hidden and overhead. A brace on the storey it rises from, and no other.
         if (Document is not null)
         {
@@ -406,6 +411,10 @@ public sealed partial class PlanRenderer
                 Styled(dc, beam, d => DrawBeam(d, beam, own: beam.LevelId == ActiveLevelId));
             foreach (var system in Document.All<BeamSystem>().Where(system => (system.LevelId == ActiveLevelId || system.LevelId == above) && Filter(system)))
                 Styled(dc, system, d => DrawBeamSystem(d, system, own: system.LevelId == ActiveLevelId));
+
+            // Trusses on this level, and those standing on the level over this storey, overhead: the band of their chords, dashed (round 237).
+            foreach (var truss in Document.All<Truss>().Where(truss => (truss.LevelId == ActiveLevelId || truss.LevelId == above) && Filter(truss)))
+                Styled(dc, truss, d => DrawTruss(d, truss, own: truss.LevelId == ActiveLevelId));
         }
 
         // The services' pipes, each in its system's colour.
@@ -2301,6 +2310,30 @@ public sealed partial class PlanRenderer
         dc.DrawGeometry(null, pen, BuildOutline(Beams.Footprint(Document, beam)));
         if (own) dc.DrawLine(pen, ModelToScreen(beam.Start), ModelToScreen(beam.End));
         if (own && beam.Usage == BeamUsage.Brace) DrawBraceRise(dc, beam, IsSelected(beam) ? _selectedPen : _componentPen);
+    }
+
+    /// <summary>
+    /// A truss in plan (round 237): the band its chords take up, dashed, as framing above the cut; on its own level its line solid and a tick
+    /// across it at each panel point, where its webs meet its chords - so a framing plan shows its panels.
+    /// </summary>
+    private void DrawTruss(DrawingContext dc, Truss truss, bool own)
+    {
+        if (Document is null) return;
+
+        var pen = own && IsSelected(truss) ? _selectedPen : _overheadPen;
+        dc.DrawGeometry(null, pen, BuildOutline(Trusses.Footprint(Document, truss)));
+        if (!own) return;
+        var line = IsSelected(truss) ? _selectedPen : _componentPen;
+        dc.DrawLine(line, ModelToScreen(truss.Start), ModelToScreen(truss.End));
+        var footprint = Trusses.Footprint(Document, truss);
+        var half = footprint.Count == 4 ? footprint[0].DistanceTo(footprint[3]) / 2 : 75;
+        var way = (truss.End - truss.Start).NormalisedOrDefault(Vector2D.UnitX);
+        var across = way.PerpendicularLeft() * half;
+        foreach (var s in Trusses.PanelPoints(Document, truss))
+        {
+            var at = truss.Start + way * s;
+            dc.DrawLine(line, ModelToScreen(at - across), ModelToScreen(at + across));
+        }
     }
 
     /// <summary>

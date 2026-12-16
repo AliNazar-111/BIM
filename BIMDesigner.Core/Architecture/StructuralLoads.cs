@@ -51,10 +51,21 @@ public sealed record LoadCombination(string Name, string Description, LimitState
 /// </summary>
 public sealed record SurfaceLoad(LoadCase Case, AnalyticalPanel Panel, Direction3D Force, string Said, LoadRamp? Ramp = null)
 {
-    /// <summary>The area its force acts over at its full value, mm²: the plate's, or what of it a ramp covers, each part at its share.</summary>
-    public double LoadedArea => Ramp is not { } ramp
-        ? Panel.Area
-        : ramp.Over(Panel.Outline.Select(node => new Point2D(node.At.X, node.At.Y)).ToList()) - Panel.Openings.Sum(opening => ramp.Over(opening.Select(point => new Point2D(point.X, point.Y)).ToList()));
+    /// <summary>
+    /// Where on plan it is, for a placed area load over part of a plate (round 236): a polygon wholly within the plate's outline, the load on it alone, less any opening in it.
+    /// None for one over the whole plate.
+    /// </summary>
+    public IReadOnlyList<Point2D>? Region { get; init; }
+
+    /// <summary>The load placed on the structure it is, or part of; none for one worked out.</summary>
+    public PlacedLoad? Source { get; init; }
+
+    /// <summary>The area its force acts over at its full value, mm²: the plate's, or what of it a ramp covers, each part at its share, or a region's, less the openings in it.</summary>
+    public double LoadedArea => Region is { } region
+        ? Polygon2D.Area(region) - Panel.Openings.Sum(opening => PlacedLoads.Overlap(region, opening.Select(point => new Point2D(point.X, point.Y)).ToList()))
+        : Ramp is not { } ramp
+            ? Panel.Area
+            : ramp.Over(Panel.Outline.Select(node => new Point2D(node.At.X, node.At.Y)).ToList()) - Panel.Openings.Sum(opening => ramp.Over(opening.Select(point => new Point2D(point.X, point.Y)).ToList()));
 }
 
 /// <summary>
@@ -109,10 +120,43 @@ public sealed record LoadRamp(Point2D At, Vector2D Away, Vector2D Along, double 
 /// <summary>
 /// A load along a line, kN/m as a force in the building's directions: on a member, or along a
 /// panel's edge from one of its nodes to the next, from so far to so far along it, mm - and what it is.
+/// A placed line load across a plate rather than along its edge (round 236) is on the plate between
+/// two points of its plane, <see cref="Across"/>, from 0 to its length.
 /// </summary>
 public sealed record LineLoad(LoadCase Case, AnalyticalMember? Member, AnalyticalPanel? Panel, AnalyticalNode? From, AnalyticalNode? To, double Start, double End, Direction3D Force, string Said)
 {
     public double Length => End - Start;
+
+    /// <summary>The two ends of a line across a plate, in its plane; none for one on a member or an edge.</summary>
+    public (Point3D From, Point3D To)? Across { get; init; }
+
+    /// <summary>The load placed on the structure it is, or part of; none for one worked out.</summary>
+    public PlacedLoad? Source { get; init; }
+
+    /// <summary>Where it runs, from where it starts to where it ends: along its member, its edge or its line across a plate.</summary>
+    public (Point3D From, Point3D To) Line
+    {
+        get
+        {
+            var (a, b) = Member is { } member ? (member.Start.At, member.End.At) : Across ?? (From!.At, To!.At);
+            var length = AnalyticalModel.Distance(a, b);
+            if (Across is not null || length < 1) return (a, b);
+            Point3D At(double distance) => new(a.X + (b.X - a.X) * distance / length, a.Y + (b.Y - a.Y) * distance / length, a.Z + (b.Z - a.Z) * distance / length);
+            return (At(Start), At(End));
+        }
+    }
+}
+
+/// <summary>
+/// A load at a point, kN as a force in the building's directions (round 236): on a member where it is, At - so far along it from its start - or on a plate, At on its plane; and what it is.
+/// </summary>
+public sealed record PointLoad(LoadCase Case, AnalyticalMember? Member, AnalyticalPanel? Panel, Point3D At, Direction3D Force, string Said)
+{
+    /// <summary>How far along its member it is from the member's start, mm.</summary>
+    public double Along => Member is { } member ? AnalyticalModel.Distance(member.Start.At, At) : 0;
+
+    /// <summary>The load placed on the structure it is, or part of.</summary>
+    public PlacedLoad? Source { get; init; }
 }
 
 /// <summary>
@@ -175,6 +219,9 @@ public sealed class StructuralLoading
 
     public List<LineLoad> LineLoads { get; } = new();
 
+    /// <summary>Loads at a point: those placed at one, on a member or a plate, and placed loads on a floor that spans, at the bearings either side (round 236).</summary>
+    public List<PointLoad> PointLoads { get; } = new();
+
     /// <summary>What the loads rest on, and what is left out.</summary>
     public List<string> Notes { get; } = new();
 
@@ -218,7 +265,8 @@ public sealed class StructuralLoading
     /// <summary>A case's loads added up, kN down: the weight of it.</summary>
     public double Total(LoadCase loadCase) =>
         -SurfaceLoads.Where(load => load.Case == loadCase).Sum(load => load.Force.Z * load.LoadedArea / 1e6)
-        - LineLoads.Where(load => load.Case == loadCase).Sum(load => load.Force.Z * load.Length / 1000);
+        - LineLoads.Where(load => load.Case == loadCase).Sum(load => load.Force.Z * load.Length / 1000)
+        - PointLoads.Where(load => load.Case == loadCase).Sum(load => load.Force.Z);
 
     /// <summary>
     /// A case's loads across, kN: the push of the wind, the way it blows - a side wall drawn off square to it adding nothing - on the plates and along the lines it is put on:
@@ -228,13 +276,21 @@ public sealed class StructuralLoading
     {
         var spread = SurfaceLoads.Where(load => load.Case == loadCase).Select(load => (load.Force, Amount: load.LoadedArea / 1e6));
         var lines = LineLoads.Where(load => load.Case == loadCase).Select(load => (load.Force, Amount: load.Length / 1000));
-        var all = spread.Concat(lines).ToList();
+        var points = PointLoads.Where(load => load.Case == loadCase).Select(load => (load.Force, Amount: 1.0));
+        var all = spread.Concat(lines).Concat(points).ToList();
         return loadCase.Wind is { } way
             ? Math.Abs(all.Sum(each => (each.Force.X * way.X + each.Force.Y * way.Y) * each.Amount))
             : all.Sum(each => Math.Sqrt(each.Force.X * each.Force.X + each.Force.Y * each.Force.Y) * each.Amount);
     }
 
     public static StructuralLoading Of(BimDocument document, AnalyticalModel model) => new Builder(document, model).Build();
+
+    /// <summary>What a load placed on the structure is put on, by name: the members and plates its loads are on (round 236).</summary>
+    public IReadOnlyList<string> On(PlacedLoad placed) =>
+        PointLoads.Where(load => load.Source == placed).Select(load => load.Member?.Name ?? load.Panel?.Name)
+            .Concat(LineLoads.Where(load => load.Source == placed).Select(load => load.Member?.Name ?? load.Panel?.Name))
+            .Concat(SurfaceLoads.Where(load => load.Source == placed).Select(load => load.Panel.Name))
+            .OfType<string>().Distinct().ToList();
 
     // ---- the standards' figures ------------------------------------------------------
 
@@ -397,8 +453,10 @@ public sealed class StructuralLoading
             Panels();
             SpanningFloors();
             PitchedRoofs();
+            Placed();
             Wind();
             SnowAtSteps();
+            OntoTrusses();
             _loading.Seismic = Architecture.Seismic.Of(_document, _model);
             if (_loading.Seismic is { Applies: true } shaken)
             {
@@ -418,9 +476,10 @@ public sealed class StructuralLoading
             {
                 _loading.LineLoads.RemoveAll(load => _drifted.Contains(load.Case));
                 _loading.SurfaceLoads.RemoveAll(load => _drifted.Contains(load.Case));
+                _loading.PointLoads.RemoveAll(load => _drifted.Contains(load.Case));
             }
 
-            var used = _loading.SurfaceLoads.Select(load => load.Case).Concat(_loading.LineLoads.Select(load => load.Case)).ToHashSet();
+            var used = _loading.SurfaceLoads.Select(load => load.Case).Concat(_loading.LineLoads.Select(load => load.Case)).Concat(_loading.PointLoads.Select(load => load.Case)).ToHashSet();
             _loading.Cases.Add(_self);
             foreach (var each in new[] { _dead, _imposed, _roof, _snow }.Concat(_drifted).Concat(_stepped is null ? Array.Empty<LoadCase>() : new[] { _stepped }).Concat(_wind).Concat(_drawn))
                 if (used.Contains(each)) _loading.Cases.Add(each);
@@ -652,8 +711,41 @@ public sealed class StructuralLoading
 
         // ---- what spans onto the frame ------------------------------------------------
 
-        /// <summary>A line something spanning bears on: a wall's top edge, or a beam - its ends in plan, and its height.</summary>
-        private sealed record Bearing(AnalyticalPanel? Panel, AnalyticalNode? From, AnalyticalNode? To, AnalyticalMember? Member, Point2D A, Point2D B);
+        /// <summary>
+        /// A line something spanning bears on: a wall's top edge, or a beam - its ends in plan, and its height. Or a roof's eave whose slope the trusses under it carry
+        /// (round 237): what is put along it is kept, to go onto them when all is worked out.
+        /// </summary>
+        private sealed record Bearing(AnalyticalPanel? Panel, AnalyticalNode? From, AnalyticalNode? To, AnalyticalMember? Member, Point2D A, Point2D B)
+        {
+            public TrussedSlope? Slope { get; init; }
+        }
+
+        /// <summary>
+        /// A roof's slope the trusses under it carry (round 237): its eave from A, the way along it and in up the slope, how deep it is on plan, mm, and the top chords
+        /// under it - each with the stretch of the eave it takes, from half way to the truss on one side to half way to the next, the outer ones to the roof's edge.
+        /// </summary>
+        private sealed record TrussedSlope(Roof Roof, Point2D A, Vector2D Along, Vector2D Inward, double Deep, IReadOnlyList<(AnalyticalMember Chord, double From, double To)> Chords);
+
+        /// <summary>What was put along the eaves of slopes on trusses, kN a metre of eave, to go onto the trusses: whether it is all at the eave, as an overhang's lift is.</summary>
+        private readonly List<(LoadCase Case, TrussedSlope Slope, double Start, double End, Direction3D Force, string Said, bool AtEave)> _onSlopes = new();
+
+        /// <summary>
+        /// A load along a bearing from so far to so far along it on plan, kN a metre on plan: on a sloping member, along its own length (round 237); along the eave of a slope on
+        /// trusses, kept for them.
+        /// </summary>
+        private void OnBearing(LoadCase loadCase, Bearing bearing, double start, double end, Direction3D force, string said, bool atEave = false)
+        {
+            if (end - start < 1) return;
+            if (bearing.Slope is { } slope)
+            {
+                _onSlopes.Add((loadCase, slope, start, end, force, said, atEave));
+                return;
+            }
+
+            var plan = bearing.A.DistanceTo(bearing.B);
+            var scale = bearing.Member is { } member && plan >= 1 ? member.Length / plan : 1;
+            _loading.LineLoads.Add(new LineLoad(loadCase, bearing.Member, bearing.Panel, bearing.From, bearing.To, start * scale, end * scale, Scaled(force, 1 / scale), said));
+        }
 
         /// <summary>The lines at a height things span onto: the bearing walls' tops, the beams and joists.</summary>
         private List<Bearing> BearingsAt(double height)
@@ -668,7 +760,9 @@ public sealed class StructuralLoading
                 found.Add(new Bearing(panel, from, to, null, new Point2D(from.At.X, from.At.Y), new Point2D(to.At.X, to.At.Y)));
             }
 
-            foreach (var member in _model.Members.Where(member => member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist))
+            // A truss's chords that run level among them; its pitched top chord is not a line a floor bears on (round 237).
+            foreach (var member in _model.Members.Where(member => member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist
+                         && !(member.TrussRole is not null && Math.Abs(member.Start.At.Z - member.End.At.Z) > 1)))
                 if (Math.Abs((member.Start.At.Z + member.End.At.Z) / 2 - height) <= 600)
                     found.Add(new Bearing(null, null, null, member, new Point2D(member.Start.At.X, member.Start.At.Y), new Point2D(member.End.At.X, member.End.At.Y)));
             return found;
@@ -762,7 +856,7 @@ public sealed class StructuralLoading
         private void Line(LoadCase loadCase, Bearing bearing, double start, double end, double down, string said)
         {
             if (Math.Abs(down) < 1e-6 || end - start < 1) return;
-            _loading.LineLoads.Add(new LineLoad(loadCase, bearing.Member, bearing.Panel, bearing.From, bearing.To, start, end, Times(Down, down), said));
+            OnBearing(loadCase, bearing, start, end, Times(Down, down), said);
         }
 
         /// <summary>
@@ -931,13 +1025,15 @@ public sealed class StructuralLoading
                     var area = face is null ? 0 : face.Area / 1e6;
                     if (area <= 0) continue;
 
-                    // The walls under this eave: along it, within its overhang of it - or, with none, the beams.
+                    // The walls under this eave: along it, within its overhang of it - or, with none, the beams. A slope with trusses under it is theirs: what is put
+                    // along its eave goes onto their top chords (round 237).
                     List<Bearing> Along(List<Bearing> from) => from.Where(bearing =>
                     {
                         var way = (bearing.B - bearing.A).NormalisedOrDefault(Vector2D.UnitX);
                         return Math.Abs(way.Cross(along)) < 0.05 && Line2D.DistanceFromSegment(bearing.A.MidpointTo(bearing.B), a - along * 1e5, b + along * 1e5) <= edge.Overhang + 600;
                     }).ToList();
-                    var under = Along(bearings);
+                    var trussed = TrussesUnder(roof, face!, a, along, inward, surface);
+                    var under = trussed is not null ? new List<Bearing> { new(null, null, null, null, a, b) { Slope = trussed } } : Along(bearings);
                     if (under.Count == 0) under = Along(beams);
                     if (under.Count == 0)
                     {
@@ -961,7 +1057,7 @@ public sealed class StructuralLoading
 
                     // A slope whose top is the roof's own edge - a lean-to's, a porch's, a shed roof's against the wall it leans on - not a ridge
                     // another slope leans against: its rafters span from the eave to what carries that edge, half the slope on each (round 156).
-                    var top = TopOf(roof, i, along, inward, a, deepest, surface);
+                    var top = trussed is not null ? new List<(Bearing Bearing, double Start, double End)>() : TopOf(roof, i, along, inward, a, deepest, surface);
                     var topCovered = top.Sum(each => each.End - each.Start);
                     var share = topCovered >= 1 ? 0.5 : 1.0;
                     var perMetre = share * area / (covered / 1000);
@@ -1005,6 +1101,82 @@ public sealed class StructuralLoading
                 }
             }
         }
+
+        /// <summary>
+        /// The trusses under a slope of a roof (round 237): the top chords of trusses running up it, their middles under it on plan and within 2 m below its surface, each
+        /// taking the stretch of its eave from half way to the next truss on one side to half way to the next on the other, the outer ones out to the slope's own edges.
+        /// None where no truss is under it.
+        /// </summary>
+        private TrussedSlope? TrussesUnder(Roof roof, RoofFacet face, Point2D a, Vector2D along, Vector2D inward, RoofSurface surface)
+        {
+            var chords = new List<(AnalyticalMember Chord, double At)>();
+            foreach (var member in _model.Members.Where(member => member.TrussRole == TrussRole.TopChord))
+            {
+                var (p, q) = (Plan(member.Start.At), Plan(member.End.At));
+                var run = q - p;
+                if (run.Length < 100 || Math.Abs(run.NormalisedOrDefault(Vector2D.UnitX).Dot(inward)) < 0.95) continue;
+                var (low, high) = member.Start.At.Z <= member.End.At.Z ? (member.Start.At, member.End.At) : (member.End.At, member.Start.At);
+                if (high.Z - low.Z < 50 || (Plan(high) - Plan(low)).Dot(inward) <= 0) continue;
+                // Its middle under the slope - or on its edge, a truss at a gable end, within 50 mm of it.
+                var middle = p.MidpointTo(q);
+                var outline = face.Outline;
+                if (!Polygon2D.Contains(outline, middle) && !Enumerable.Range(0, outline.Count).Any(i => Line2D.DistanceFromSegment(middle, outline[i], outline[(i + 1) % outline.Count]) <= 50)) continue;
+                var below = surface.HeightAt(middle) - (low.Z + high.Z) / 2;
+                if (below < -300 || below > 2000) continue;
+                chords.Add((member, (middle - a).Dot(along)));
+            }
+
+            if (chords.Count == 0) return null;
+            chords.Sort((x, y) => x.At.CompareTo(y.At));
+            var (first, last) = (face.Outline.Min(point => (point - a).Dot(along)), face.Outline.Max(point => (point - a).Dot(along)));
+            var shares = chords.Select((chord, i) => (chord.Chord,
+                i == 0 ? first : (chords[i - 1].At + chord.At) / 2,
+                i == chords.Count - 1 ? last : (chord.At + chords[i + 1].At) / 2)).ToList();
+            return new TrussedSlope(roof, a, along, inward, face.Outline.Max(point => (point - a).Dot(inward)), shares);
+        }
+
+        /// <summary>
+        /// What was put along the eaves of slopes on trusses, put onto the trusses (round 237): each the stretch of the eave it takes, spread evenly up the slope's depth on
+        /// plan - along its top chord where the chord is under the slope, at its heel what of the slope is past it, its overhang, and at its top what is above it; an overhang's
+        /// lift all at its heel.
+        /// </summary>
+        private void OntoTrusses()
+        {
+            foreach (var (loadCase, slope, start, end, force, said, atEave) in _onSlopes)
+            foreach (var (chord, from, to) in slope.Chords)
+            {
+                var width = Math.Min(to, end) - Math.Max(from, start);
+                if (width < 1) continue;
+                _trussed.Add(slope.Roof);
+                var (low, high) = chord.Start.At.Z <= chord.End.At.Z ? (chord.Start, chord.End) : (chord.End, chord.Start);
+                double Depth(Point3D point) => (Plan(point) - slope.A).Dot(slope.Inward);
+                var deep = Math.Max(slope.Deep, 1);
+                var (d0, d1) = (Math.Clamp(Depth(low.At), 0, deep), Math.Clamp(Depth(high.At), 0, deep));
+                var share = width / 1000;
+                var whose = $"{said}, {share:0.00} m of the roof's eave to the truss";
+                void At(AnalyticalNode node, double part)
+                {
+                    if (part > 1e-9) _loading.PointLoads.Add(new PointLoad(loadCase, chord, null, node.At, Scaled(force, share * part), whose));
+                }
+
+                if (atEave || d1 - d0 < 1)
+                {
+                    At(low, 1);
+                    continue;
+                }
+
+                At(low, d0 / deep);
+                At(high, (deep - d1) / deep);
+                var plan = Plan(chord.Start.At).DistanceTo(Plan(chord.End.At));
+                var (dStart, dEnd) = (Depth(chord.Start.At), Depth(chord.End.At));
+                var perDepth = plan / Math.Max(Math.Abs(dEnd - dStart), 1) * chord.Length / Math.Max(plan, 1);
+                var (s0, s1) = (Math.Abs(d0 - dStart) * perDepth, Math.Abs(d1 - dStart) * perDepth);
+                _loading.LineLoads.Add(new LineLoad(loadCase, chord, null, null, null, Math.Min(s0, s1), Math.Max(s0, s1), Scaled(force, share * 1000 / deep / perDepth), whose));
+            }
+        }
+
+        /// <summary>The roofs whose slopes went onto trusses.</summary>
+        private readonly HashSet<Roof> _trussed = new();
 
         /// <summary>
         /// What carries the top of a slope whose top is one of the roof's own edges - a boundary edge that sets no slope, along the eave and
@@ -1069,6 +1241,389 @@ public sealed class StructuralLoading
                 Line(_dead, bearing, start, end, weight * width / 1000, $"{width:0} mm of the roof at {weight:0.00} kN/m²");
                 Line(_roof, bearing, start, end, RoofImposed(_document, 0) * width / 1000, $"{width:0} mm of the roof, {(_us ? "Lr" : "category H")}");
                 Line(_snow, bearing, start, end, RoofSnow(_document, 0) * width / 1000, $"{width:0} mm of the roof, {SnowSaid(0)}");
+            }
+        }
+
+        // ---- loads placed on the structure (round 236) --------------------------------------
+
+        // How far off a column's node, a beam's line or a wall's head on plan a placed load may be and still be on it, mm; and how far over or under its height what carries it may be.
+        private const double PlacedReach = 200, PlacedRise = 600;
+
+        // The step a placed line or area on a floor that spans is taken in, mm: each piece onto the bearings either side.
+        private const double PlacedStep = 250;
+
+        private readonly List<string> _placedSaid = new();
+        private int _placedCount;
+
+        /// <summary>
+        /// Each load placed on the structure, put in the case of its nature on what is under it at its height: at a point, on a column's node there, else a beam's,
+        /// a joist's or a bearing wall's head within 200 mm of it on plan, else a floor or roof plate it is over, else a floor that spans - shared between the
+        /// bearings either side of it the way the floor spans, by the lever rule; along a line, along the beams and wall heads it runs on, then across the plates
+        /// it is over, then over the floors that span, in steps; over an area, on the plates it covers - the whole plate, or the part of it - then the floors
+        /// that span, in squares. What lands on nothing above the lowest level is said; on the lowest, the ground carries it.
+        /// </summary>
+        private void Placed()
+        {
+            foreach (var placed in _document.All<PlacedLoad>())
+            {
+                if (!placed.IsWhole || !(placed.Value > 0) || _document.FindLevel(placed.LevelId) is not { } level) continue;
+                var loadCase = placed.Nature switch { LoadNature.Dead => _dead, LoadNature.RoofImposed => _roof, LoadNature.Snow => _snow, _ => _imposed };
+                var height = level.Elevation + placed.Offset;
+                var said = PlacedLoads.Said(placed);
+                var on = new List<string>();
+                var carried = placed.Kind switch
+                {
+                    PlacedLoadKind.Point => PlacePoint(placed, loadCase, placed.Points[0], height, placed.Force, said, on) ? 1 : 0,
+                    PlacedLoadKind.Line => PlaceLine(placed, loadCase, placed.Points[0], placed.Points[1], height, said, on),
+                    _ => PlaceArea(placed, loadCase, placed.Points, height, said, on)
+                };
+
+                _placedCount++;
+                var names = string.Join(", ", on.Distinct());
+                if (carried >= 0.99)
+                    _placedSaid.Add($"{said} on {names}");
+                else if (Math.Abs(height - Lowest) <= PlacedRise)
+                    _placedSaid.Add(carried <= 0 ? $"{said} on the ground" : $"{said} {carried:0%} on {names}, the rest on the ground");
+                else
+                    _loading.Problems.Add(new AnalyticalProblem(carried <= 0
+                        ? "It lands on nothing in the analytical model at its height: no column, beam, bearing wall's head, floor or roof plate, or floor spanning onto them, is under it."
+                        : $"Only {carried:0%} of it lands on what is under it in the analytical model at its height - {names}; the rest is left out.", new Element[] { placed }));
+            }
+        }
+
+        private static Point2D Plan(Point3D point) => new(point.X, point.Y);
+
+        private static Direction3D Scaled(Direction3D force, double by) => new(force.X * by, force.Y * by, force.Z * by);
+
+        /// <summary>The plates at a height: floors, flat roofs, rafts and ground slabs, level, nearest first.</summary>
+        private List<AnalyticalPanel> PlatesAt(double height) => _model.Panels
+            .Where(panel => panel.Kind is AnalyticalPanelKind.Floor or AnalyticalPanelKind.Roof or AnalyticalPanelKind.Raft or AnalyticalPanelKind.GroundSlab
+                            && Math.Abs(panel.Normal.Z) > 0.999 && Math.Abs(panel.Origin.Z - height) <= PlacedRise)
+            .OrderBy(panel => Math.Abs(panel.Origin.Z - height)).ToList();
+
+        private static List<Point2D> PlanOutline(AnalyticalPanel panel) => panel.Outline.Select(node => Plan(node.At)).ToList();
+
+        private static bool OnPlate(AnalyticalPanel panel, Point2D point) => Polygon2D.Contains(PlanOutline(panel), point)
+            && !panel.Openings.Any(opening => Polygon2D.Contains(opening.Select(Plan).ToList(), point));
+
+        /// <summary>The floors at a height that are not plates: those that span onto their beams and walls.</summary>
+        private List<Floor> SpanningAt(double height) => _document.All<Floor>()
+            .Where(floor => floor.Boundary.Count >= 3 && !AnalyticalModel.IsPlate(_document, floor) && Math.Abs(floor.GetTopElevation(_document) - height) <= PlacedRise).ToList();
+
+        /// <summary>Where on a bearing a point is, square to it: how far along it from A, as a share of its length, and the point on its line.</summary>
+        private static (double Share, Point3D At) OnBearing(Bearing bearing, Point2D point)
+        {
+            var along = bearing.B - bearing.A;
+            var squared = along.Dot(along);
+            var share = squared < 1e-9 ? 0 : Math.Clamp((point - bearing.A).Dot(along) / squared, 0, 1);
+            var (a, b) = bearing.Member is { } member ? (member.Start.At, member.End.At) : (bearing.From!.At, bearing.To!.At);
+            return (share, new Point3D(a.X + (b.X - a.X) * share, a.Y + (b.Y - a.Y) * share, a.Z + (b.Z - a.Z) * share));
+        }
+
+        private static string BearingName(Bearing bearing) => bearing.Member?.Name ?? bearing.Panel!.Name;
+
+        private void PointOn(Bearing bearing, Point3D at, LoadCase loadCase, Direction3D force, string said, PlacedLoad placed) =>
+            _loading.PointLoads.Add(new PointLoad(loadCase, bearing.Member, bearing.Member is null ? bearing.Panel : null, at, force, said) { Source = placed });
+
+        /// <summary>A placed point load on what is under it; whether anything is.</summary>
+        private bool PlacePoint(PlacedLoad placed, LoadCase loadCase, Point2D at, double height, Direction3D force, string said, List<string> on)
+        {
+            // A column's node: its top, or where the floor frames into it.
+            var column = _model.Members.Where(member => member.Kind == AnalyticalMemberKind.Column)
+                .SelectMany(member => member.Nodes.Select(node => (Member: member, Node: node)))
+                .Where(each => Math.Abs(each.Node.At.Z - height) <= PlacedRise && Plan(each.Node.At).DistanceTo(at) <= PlacedReach)
+                .OrderBy(each => Plan(each.Node.At).DistanceTo(at)).ThenBy(each => Math.Abs(each.Node.At.Z - height)).FirstOrDefault();
+            if (column.Member is { } post)
+            {
+                _loading.PointLoads.Add(new PointLoad(loadCase, post, null, column.Node.At, force, said) { Source = placed });
+                on.Add(post.Name);
+                return true;
+            }
+
+            // A beam, a joist, a bearing wall's head - of two over each other, a shallow truss's chords, the one nearer its height.
+            var bearing = BearingsAt(height).Select(each => (Bearing: each, Off: Line2D.DistanceFromSegment(at, each.A, each.B)))
+                .Where(each => each.Off <= PlacedReach).OrderBy(each => Math.Round(each.Off)).ThenBy(each => Math.Abs(OnBearing(each.Bearing, at).At.Z - height)).FirstOrDefault();
+            if (bearing.Bearing is { } nearest)
+            {
+                PointOn(nearest, OnBearing(nearest, at).At, loadCase, force, said, placed);
+                on.Add(BearingName(nearest));
+                return true;
+            }
+
+            // A plate.
+            if (PlatesAt(height).FirstOrDefault(panel => OnPlate(panel, at)) is { } plate)
+            {
+                _loading.PointLoads.Add(new PointLoad(loadCase, null, plate, new Point3D(at.X, at.Y, plate.Origin.Z), force, said) { Source = placed });
+                on.Add(plate.Name);
+                return true;
+            }
+
+            // A floor that spans: the lever rule.
+            foreach (var floor in SpanningAt(height).Where(floor => floor.Contains(at)))
+            {
+                var shares = Lever(floor, at);
+                if (shares.Count == 0) continue;
+                foreach (var (under, point, share) in shares)
+                {
+                    PointOn(under, point, loadCase, Scaled(force, share), $"{said}, {share:0%} of it", placed);
+                    on.Add(BearingName(under));
+                }
+
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// How a load at a point of a floor that spans reaches what it bears on: the nearest bearing each way it spans, each taking the share of it the far one's distance is of
+        /// the two - all of it to the one, where there is one only.
+        /// </summary>
+        private List<(Bearing Bearing, Point3D At, double Share)> Lever(Slab floor, Point2D at)
+        {
+            var way = SpanOf(floor);
+            var bearings = BearingsAt(floor.GetTopElevation(_document)).Where(bearing => Math.Abs((bearing.B - bearing.A).NormalisedOrDefault(Vector2D.UnitX).Dot(way)) <= 0.7).ToList();
+            var hits = new[] { way, -way }.Select(side => Hit(at, side, bearings)).Where(hit => hit is not null).Select(hit => hit!.Value).ToList();
+            if (hits.Count == 0) return new();
+            if (hits.Count == 1 || hits[0].Distance + hits[1].Distance < 1)
+            {
+                var nearest = hits.OrderBy(hit => hit.Distance).First();
+                return new() { (nearest.Bearing, nearest.At, 1) };
+            }
+
+            var span = hits[0].Distance + hits[1].Distance;
+            return new() { (hits[0].Bearing, hits[0].At, hits[1].Distance / span), (hits[1].Bearing, hits[1].At, hits[0].Distance / span) };
+        }
+
+        /// <summary>The nearest bearing a line from a point one way meets, how far off it is, and where on it.</summary>
+        private static (Bearing Bearing, double Distance, Point3D At)? Hit(Point2D from, Vector2D way, List<Bearing> bearings)
+        {
+            (Bearing, double, Point3D)? best = null;
+            foreach (var bearing in bearings)
+            {
+                var along = bearing.B - bearing.A;
+                var denominator = way.Cross(along);
+                if (Math.Abs(denominator) < 1e-9) continue;
+                var offset = bearing.A - from;
+                var distance = offset.Cross(along) / denominator;
+                var share = offset.Cross(way) / denominator;
+                if (distance < -1 || share < -1e-6 || share > 1 + 1e-6) continue;
+                if (best is { } was && was.Item2 <= distance) continue;
+                best = (bearing, Math.Max(0, distance), OnBearing(bearing, from + way * distance).At);
+            }
+
+            return best;
+        }
+
+        /// <summary>A placed line load on what is under it; the share of it that lands on something.</summary>
+        private double PlaceLine(PlacedLoad placed, LoadCase loadCase, Point2D a, Point2D b, double height, string said, List<string> on)
+        {
+            var length = a.DistanceTo(b);
+            var unit = (b - a) / length;
+            var left = new List<(double From, double To)> { (0, length) };
+            var force = placed.Force;
+
+            // Along the beams, joists and wall heads it runs on, those nearest its height first.
+            foreach (var bearing in BearingsAt(height).OrderBy(bearing => Math.Abs(OnBearing(bearing, a).At.Z - height)))
+            {
+                var along = bearing.B - bearing.A;
+                var planLength = along.Length;
+                if (planLength < 1 || Math.Abs(along.Cross(unit)) / planLength > 0.02) continue;
+                var bearingUnit = along / planLength;
+                double Off(Point2D point) => Math.Abs((point - bearing.A).Cross(bearingUnit));
+                if (Off(a) > PlacedReach || Off(b) > PlacedReach) continue;
+
+                // The stretch of the bearing the line is along, in the line's own terms.
+                var (sa, sb) = ((a - bearing.A).Dot(bearingUnit), (b - bearing.A).Dot(bearingUnit));
+                var (low, high) = (Math.Max(0, Math.Min(sa, sb)), Math.Min(planLength, Math.Max(sa, sb)));
+                if (high - low < 1) continue;
+                var (t1, t2) = ((bearing.A + bearingUnit * low - a).Dot(unit), (bearing.A + bearingUnit * high - a).Dot(unit));
+                var (from, to) = (Math.Min(t1, t2), Math.Max(t1, t2));
+                if (Covered(left, from, to) < to - from - 1) continue;
+
+                var scale = (bearing.Member?.Length ?? planLength) / planLength;
+                _loading.LineLoads.Add(new LineLoad(loadCase, bearing.Member, bearing.Member is null ? bearing.Panel : null, bearing.From, bearing.To, low * scale, high * scale, force, said) { Source = placed });
+                Take(left, from, to);
+                on.Add(BearingName(bearing));
+            }
+
+            // Across the plates it is over: what of what is left is inside each, less its openings.
+            foreach (var plate in PlatesAt(height))
+            foreach (var (from, to) in left.ToList())
+            {
+                var (p, q) = (a + unit * from, a + unit * to);
+                var inside = Polygon2D.Clip(p, q, PlanOutline(plate), true).ToList();
+                foreach (var opening in plate.Openings)
+                    inside = inside.SelectMany(piece => Polygon2D.Clip(piece.From, piece.To, opening.Select(Plan).ToList(), false)).ToList();
+                foreach (var (start, end) in inside)
+                {
+                    if (start.DistanceTo(end) < 1) continue;
+                    var z = plate.Origin.Z;
+                    _loading.LineLoads.Add(new LineLoad(loadCase, null, plate, null, null, 0, start.DistanceTo(end), force, said)
+                        { Across = (new Point3D(start.X, start.Y, z), new Point3D(end.X, end.Y, z)), Source = placed });
+                    var (t1, t2) = ((start - a).Dot(unit), (end - a).Dot(unit));
+                    Take(left, Math.Min(t1, t2), Math.Max(t1, t2));
+                    on.Add(plate.Name);
+                }
+            }
+
+            // Over the floors that span, in steps, each onto the bearings either side.
+            var spread = new Dictionary<Bearing, List<(Point3D At, double Kilonewtons)>>();
+            foreach (var floor in SpanningAt(height))
+            foreach (var (from, to) in left.ToList())
+            {
+                var pieces = Math.Max(1, (int)Math.Ceiling((to - from) / PlacedStep - 1e-9));
+                var step = (to - from) / pieces;
+                for (var i = 0; i < pieces; i++)
+                {
+                    var middle = a + unit * (from + (i + 0.5) * step);
+                    if (!floor.Contains(middle)) continue;
+                    var shares = Lever(floor, middle);
+                    if (shares.Count == 0) continue;
+                    foreach (var (under, point, share) in shares) Gather(spread, under, point, placed.Value * step / 1000 * share);
+                    Take(left, from + i * step, from + (i + 1) * step);
+                }
+            }
+
+            Spill(spread, loadCase, placed, said, on);
+            return 1 - left.Sum(each => each.To - each.From) / length;
+        }
+
+        /// <summary>A placed area load on what is under it; the share of it that lands on something.</summary>
+        private double PlaceArea(PlacedLoad placed, LoadCase loadCase, IReadOnlyList<Point2D> region, double height, string said, List<string> on)
+        {
+            var whole = Polygon2D.Area(region);
+            var landed = 0.0;
+            var force = placed.Force;
+            var plates = PlatesAt(height);
+
+            // The plates it covers: the whole of one, or the parts of it.
+            var taken = new List<AnalyticalPanel>();
+            foreach (var plate in plates)
+            {
+                var outline = PlanOutline(plate);
+                var over = PlacedLoads.Overlap(region, outline);
+                if (over < 1) continue;
+
+                // A plate one nearer its height is already under this part of it.
+                if (taken.Any(nearer => PlacedLoads.Overlap(outline, PlanOutline(nearer)) > 1)) continue;
+                taken.Add(plate);
+                var holes = plate.Openings.Sum(opening => PlacedLoads.Overlap(region, opening.Select(Plan).ToList()));
+                if (over >= Polygon2D.Area(outline) - 1)
+                    _loading.SurfaceLoads.Add(new SurfaceLoad(loadCase, plate, force, said) { Source = placed });
+                else
+                    foreach (var piece in PlacedLoads.Within(region, outline))
+                        _loading.SurfaceLoads.Add(new SurfaceLoad(loadCase, plate, force, said) { Region = piece, Source = placed });
+                landed += over - holes;
+                on.Add(plate.Name);
+            }
+
+            // The floors that span, in squares the way each spans, each onto the bearings either side.
+            var spread = new Dictionary<Bearing, List<(Point3D At, double Kilonewtons)>>();
+            foreach (var floor in SpanningAt(height))
+            {
+                if (PlacedLoads.Overlap(region, floor.Boundary) < 1) continue;
+                var (u, v) = (SpanOf(floor), SpanOf(floor).PerpendicularLeft());
+                var (uLow, uHigh) = (region.Min(point => (point - region[0]).Dot(u)), region.Max(point => (point - region[0]).Dot(u)));
+                var (vLow, vHigh) = (region.Min(point => (point - region[0]).Dot(v)), region.Max(point => (point - region[0]).Dot(v)));
+                for (var i = uLow; i < uHigh - 1e-6; i += PlacedStep)
+                for (var j = vLow; j < vHigh - 1e-6; j += PlacedStep)
+                {
+                    var corner = region[0] + u * i + v * j;
+                    var square = new[] { corner, corner + u * PlacedStep, corner + u * PlacedStep + v * PlacedStep, corner + v * PlacedStep };
+                    foreach (var piece in PlacedLoads.Within(PlacedLoads.ClipToConvex(region, square), floor.Boundary))
+                    {
+                        var middle = Polygon2D.Centroid(piece, piece[0]);
+                        if (plates.Any(plate => OnPlate(plate, middle))) continue;
+                        var shares = Lever(floor, middle);
+                        if (shares.Count == 0) continue;
+                        var area = Polygon2D.Area(piece);
+                        foreach (var (under, point, share) in shares) Gather(spread, under, point, placed.Value * area / 1e6 * share);
+                        landed += area;
+                    }
+                }
+            }
+
+            Spill(spread, loadCase, placed, said, on);
+            return whole < 1 ? 0 : Math.Min(1, landed / whole);
+        }
+
+        /// <summary>How much of a stretch of a line is still left to put somewhere, mm.</summary>
+        private static double Covered(List<(double From, double To)> left, double from, double to) =>
+            left.Sum(each => Math.Max(0, Math.Min(each.To, to) - Math.Max(each.From, from)));
+
+        /// <summary>Takes a stretch out of what of a line is left.</summary>
+        private static void Take(List<(double From, double To)> left, double from, double to)
+        {
+            var kept = new List<(double, double)>();
+            foreach (var (start, end) in left)
+            {
+                if (from - start > 1e-6) kept.Add((start, Math.Min(end, from)));
+                if (end - to > 1e-6) kept.Add((Math.Max(start, to), end));
+            }
+
+            left.Clear();
+            left.AddRange(kept.Where(each => each.Item2 - each.Item1 > 1e-6));
+        }
+
+        private static void Gather(Dictionary<Bearing, List<(Point3D, double)>> spread, Bearing bearing, Point3D at, double kilonewtons)
+        {
+            if (!spread.TryGetValue(bearing, out var list)) spread[bearing] = list = new();
+            list.Add((at, kilonewtons));
+        }
+
+        /// <summary>
+        /// What a floor that spans passes to each bearing of a placed line or area load on it: at a point, where it all comes within a step of one place; else as uniform loads
+        /// a step long, side by side, those alike joined.
+        /// </summary>
+        private void Spill(Dictionary<Bearing, List<(Point3D At, double Kilonewtons)>> spread, LoadCase loadCase, PlacedLoad placed, string said, List<string> on)
+        {
+            var way = placed.Way;
+            foreach (var (bearing, gathered) in spread)
+            {
+                var total = gathered.Sum(each => each.Kilonewtons);
+                if (Math.Abs(total) < 1e-9) continue;
+                on.Add(BearingName(bearing));
+                var (a, b) = bearing.Member is { } member ? (member.Start.At, member.End.At) : (bearing.From!.At, bearing.To!.At);
+                var length = AnalyticalModel.Distance(a, b);
+                var along = gathered.Select(each => (At: AnalyticalModel.Distance(a, each.At), each.Kilonewtons)).ToList();
+                var (least, most) = (along.Min(each => each.At), along.Max(each => each.At));
+                if (most - least < PlacedStep - 1)
+                {
+                    var middle = along.Sum(each => each.At * each.Kilonewtons) / total;
+                    var point = new Point3D(a.X + (b.X - a.X) * middle / Math.Max(length, 1), a.Y + (b.Y - a.Y) * middle / Math.Max(length, 1), a.Z + (b.Z - a.Z) * middle / Math.Max(length, 1));
+                    PointOn(bearing, point, loadCase, Scaled(way, total), $"{said}, {total:0.##} kN of it", placed);
+                    continue;
+                }
+
+                // Steps a step long, centred on where the pieces land.
+                var steps = along.GroupBy(each => (int)Math.Round((each.At - least) / PlacedStep)).OrderBy(group => group.Key)
+                    .Select(group =>
+                    {
+                        var middle = least + group.Key * PlacedStep;
+                        var (start, end) = (Math.Max(0, middle - PlacedStep / 2), Math.Min(length, middle + PlacedStep / 2));
+                        return (Start: start, End: end, Kilonewtons: group.Sum(each => each.Kilonewtons));
+                    }).ToList();
+                var runs = new List<(double Start, double End, double Kilonewtons)>();
+                foreach (var each in steps)
+                {
+                    if (runs.Count > 0 && Math.Abs(runs[^1].End - each.Start) < 1e-6)
+                    {
+                        var last = runs[^1];
+                        var (was, now) = (last.Kilonewtons / (last.End - last.Start), each.Kilonewtons / Math.Max(each.End - each.Start, 1e-9));
+                        if (Math.Abs(was - now) <= 0.01 * Math.Max(Math.Abs(was), Math.Abs(now)))
+                        {
+                            runs[^1] = (last.Start, each.End, last.Kilonewtons + each.Kilonewtons);
+                            continue;
+                        }
+                    }
+
+                    runs.Add(each);
+                }
+
+                foreach (var (start, end, kilonewtons) in runs.Where(run => run.End - run.Start >= 1))
+                    _loading.LineLoads.Add(new LineLoad(loadCase, bearing.Member, bearing.Member is null ? bearing.Panel : null, bearing.From, bearing.To, start, end,
+                        Scaled(way, kilonewtons / ((end - start) / 1000)), $"{said}, spread by the floor") { Source = placed });
             }
         }
 
@@ -1456,8 +2011,8 @@ public sealed class StructuralLoading
                                 if (cuts[i + 1] - cuts[i] < 1) continue;
                                 var c = AlongIt(Math.Max(0, at0 + rate * (cuts[i] + cuts[i + 1]) / 2) / 1000);
                                 var (pressing, sideways) = (c * velocity * perMetre, c * velocity * perMetre * Math.Tan(pitch * Math.PI / 180));
-                                _loading.LineLoads.Add(new LineLoad(wind, bearing.Member, bearing.Panel, bearing.From, bearing.To, cuts[i], cuts[i + 1], new Direction3D(-outward.X * sideways, -outward.Y * sideways, -pressing),
-                                    $"slope along the wind at {pitch:0}°, c {c:0.00} {(_us ? "(ASCE 7-16 Figure 27.3-1)" : "(BS EN 1991-1-4 Table 7.4b)")}"));
+                                OnBearing(wind, bearing, cuts[i], cuts[i + 1], new Direction3D(-outward.X * sideways, -outward.Y * sideways, -pressing),
+                                    $"slope along the wind at {pitch:0}°, c {c:0.00} {(_us ? "(ASCE 7-16 Figure 27.3-1)" : "(BS EN 1991-1-4 Table 7.4b)")}");
                             }
                         }
 
@@ -1496,13 +2051,13 @@ public sealed class StructuralLoading
                         var lift = underside * velocity * overhang / 1000;
                         foreach (var (bearing, start, end) in stretches)
                             if (end - start >= 1)
-                                _loading.LineLoads.Add(new LineLoad(wind, bearing.Member, bearing.Panel, bearing.From, bearing.To, start, end, new Direction3D(0, 0, lift), $"its overhang of {overhang:0} lifted from under, c +{underside:0.00}"));
+                                OnBearing(wind, bearing, start, end, new Direction3D(0, 0, lift), $"its overhang of {overhang:0} lifted from under, c +{underside:0.00}", atEave: true);
                     }
                     var (down, across) = (coefficient * velocity * perMetre, coefficient * velocity * perMetre * Math.Tan(pitch * Math.PI / 180));
                     var force = new Direction3D(-outward.X * across, -outward.Y * across, -down);
                     foreach (var (bearing, start, end) in stretches)
                         if (end - start >= 1)
-                            _loading.LineLoads.Add(new LineLoad(wind, bearing.Member, bearing.Panel, bearing.From, bearing.To, start, end, force, $"{zone} at {pitch:0}°{edgeSaid}{(hipped ? ", a hipped roof's (Table 7.5)" : "")}, c {coefficient:0.00}"));
+                            OnBearing(wind, bearing, start, end, force, $"{zone} at {pitch:0}°{edgeSaid}{(hipped ? ", a hipped roof's (Table 7.5)" : "")}, c {coefficient:0.00}");
                 }
 
                 // A flat roof drawn off: BS EN 1991-1-4 Table 7.2's sharp eaves, F -1.8 over e/4 at each end of the strip e/10 deep at its windward edge and G -1.2 between, H -0.7 to e/2, I -0.2 past it;
@@ -1546,7 +2101,7 @@ public sealed class StructuralLoading
                     if (lifted >= 0) continue;
                     foreach (var (bearing, start, end, width) in spread)
                         if (end - start >= 1)
-                            _loading.LineLoads.Add(new LineLoad(wind, bearing.Member, bearing.Panel, bearing.From, bearing.To, start, end, new Direction3D(0, 0, -lifted * velocity * width / 1000), $"flat roof drawn off, c {lifted:0.00} over its depth"));
+                            OnBearing(wind, bearing, start, end, new Direction3D(0, 0, -lifted * velocity * width / 1000), $"flat roof drawn off, c {lifted:0.00} over its depth");
                 }
 
                 foreach (var panel in _model.Panels.Where(panel => panel.Kind == AnalyticalPanelKind.Roof && panel.Element is Roof))
@@ -1728,6 +2283,13 @@ public sealed class StructuralLoading
         private void Notes()
         {
             var project = _document.ProjectInformation;
+            if (_trussed.Count > 0)
+                _loading.Notes.Add($"Trusses: {(_trussed.Count == 1 ? "a roof's slopes" : $"the slopes of {_trussed.Count} roofs")} carried by the trusses under them, each truss taking the stretch of the eave from half way to the next truss on one side to half way to the next on the other - "
+                                   + "the outer ones to the roof's edge - as purlins or battens spanning between them would; spread evenly along its top chord up the slope, what overhangs its heel put at its heel and an overhang's lift there too. "
+                                   + "A drift against a wall is spread up the slope with the rest. The roof's own layers are as its type says: rafters in it as well as the trusses are counted twice.");
+            if (_placedCount > 0)
+                _loading.Notes.Add($"Placed loads: {_placedCount}, each in the case of its nature on what is under it at its height - a column's node, a beam's or a bearing wall's head within {PlacedReach:0} mm of it, a plate, or a floor that spans, onto the bearings either side by the lever rule"
+                                   + (_placedSaid.Count > 0 ? $": {string.Join("; ", _placedSaid)}." : "."));
             if (_clad.Count > 0 || _standing.Count > 0)
                 _loading.Notes.Add($"Cladding: {_clad.Count} outside wall{(_clad.Count == 1 ? "" : "s")} not bearing or curtain wall{(_clad.Count == 1 ? "" : "s")} passing the wind on {(_clad.Count == 1 ? "it" : "them")} to the frame - spanning up between the beams and floor edges along {(_clad.Count == 1 ? "it" : "them")}, each taking half the height to the next and the ground the half below the first where {(_clad.Count == 1 ? "it stands" : "they stand")} on it, or across to the columns along {(_clad.Count == 1 ? "it" : "them")} where nothing holds {(_clad.Count == 1 ? "its" : "their")} heads; {_standing.Count} standing on a beam or a floor's edge, {(_standing.Count == 1 ? "its" : "their")} weight put there as a line load, openings not taken off. A curtain wall's weight is not given.");
             if (_unheld.Count > 0)

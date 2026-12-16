@@ -423,6 +423,17 @@ public static class CalculationReport
                 .OrderBy(group => group.Key.Name, StringComparer.Ordinal)
                 .Select(group => new ReportCell[] { group.Key.Name, group.Key.Said, F(group.Key.Value, "0.00"), F(group.Sum(load => load.LoadedArea) / 1e6) }));
 
+        // Loads placed on the structure (round 236): each, what it comes to, and what it is put on.
+        var placed = loading.SurfaceLoads.Select(load => (load.Source, load.Case)).Concat(loading.LineLoads.Select(load => (load.Source, load.Case)))
+            .Concat(loading.PointLoads.Select(load => (load.Source, load.Case))).Where(each => each.Source is not null).Distinct().ToList();
+        if (placed.Count > 0)
+        {
+            report.Heading("Placed on the structure", 2);
+            report.Table(new[] { new ReportColumn("Case", 0.6), new ReportColumn("What", 2.6), new ReportColumn("In all, kN", 0.8, true), new ReportColumn("On", 1.6) },
+                placed.OrderBy(each => each.Case.Name, StringComparer.Ordinal)
+                    .Select(each => new ReportCell[] { each.Case.Name, PlacedLoads.Said(each.Source!), F(each.Source!.Total, "0.00"), string.Join(", ", loading.On(each.Source!)) }));
+        }
+
         report.Heading("Combinations", 2);
         report.Table(new[] { new ReportColumn("Name", 0.7), new ReportColumn("Expression", 2.2), new ReportColumn("Factors", 3) },
             loading.Combinations.Select(combination => new ReportCell[] { combination.Name, combination.Description, combination.Said }));

@@ -83,14 +83,16 @@ internal sealed class AnalyticalModelWindow : System.Windows.Window
         var model = AnalyticalModel.Of(document);
         var loading = StructuralLoading.Of(document, model);
 
-        string Kind(AnalyticalMemberKind kind) => kind switch
+        string Kind(AnalyticalMember member) => member.TrussRole switch
         {
-            AnalyticalMemberKind.GroundBeam => "Ground beam",
-            _ => kind.ToString()
+            TrussRole.TopChord => "Truss top chord",
+            TrussRole.BottomChord => "Truss bottom chord",
+            TrussRole.Web => "Truss web",
+            _ => member.Kind == AnalyticalMemberKind.GroundBeam ? "Ground beam" : member.Kind.ToString()
         };
         var rows = model.Members.Select(member => new[]
         {
-            member.Name, Kind(member.Kind), string.Join(" - ", member.Nodes.Select(node => node.Name)), Units.Metres(member.Length, "0.00"),
+            member.Name, Kind(member), string.Join(" - ", member.Nodes.Select(node => node.Name)), Units.Metres(member.Length, "0.00"),
             member.Section.Name, $"{member.Section.Material.Quality} ({member.Section.Material.Kind})",
             member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist or AnalyticalMemberKind.Brace ? $"{member.StartRelease} / {member.EndRelease}, line at its {member.SystemLine.ToLowerInvariant()}" : $"line at its {member.SystemLine.ToLowerInvariant()}"
         }).Concat(model.Panels.Select(panel => new[]
@@ -114,9 +116,16 @@ internal sealed class AnalyticalModelWindow : System.Windows.Window
 
         Fill(_cases, new[] { "Case", "What it is", "Loads", "Down", "Across", "From" }, loading.Cases.Select(loadCase =>
         {
-            var count = loading.SurfaceLoads.Count(load => load.Case == loadCase) + loading.LineLoads.Count(load => load.Case == loadCase);
-            var from = loading.SurfaceLoads.Where(load => load.Case == loadCase).Select(load => load.Said)
-                .Concat(loading.LineLoads.Where(load => load.Case == loadCase).Select(load => load.Said)).FirstOrDefault() ?? string.Empty;
+            var count = loading.SurfaceLoads.Count(load => load.Case == loadCase) + loading.LineLoads.Count(load => load.Case == loadCase) + loading.PointLoads.Count(load => load.Case == loadCase);
+            var from = loading.SurfaceLoads.Where(load => load.Case == loadCase && load.Source is null).Select(load => load.Said)
+                .Concat(loading.LineLoads.Where(load => load.Case == loadCase && load.Source is null).Select(load => load.Said)).FirstOrDefault() ?? string.Empty;
+            var placed = loading.SurfaceLoads.Where(load => load.Case == loadCase).Select(load => load.Source)
+                .Concat(loading.LineLoads.Where(load => load.Case == loadCase).Select(load => load.Source))
+                .Concat(loading.PointLoads.Where(load => load.Case == loadCase).Select(load => load.Source))
+                .OfType<PlacedLoad>().Distinct().ToList();
+            if (placed.Count > 0)
+                from = (from.Length > 0 ? from + "; " : string.Empty) + "placed: " +string.Join(", ", placed.Select(load =>
+                    string.IsNullOrWhiteSpace(load.Description) ? PlacedLoads.KindSaid(load.Kind).ToLowerInvariant() : load.Description.Trim()));
             return new[]
             {
                 loadCase.Name, loadCase.Description, loadCase.Nature is LoadNature.SelfWeight or LoadNature.Seismic ? "by the analysis program" : count.ToString(),

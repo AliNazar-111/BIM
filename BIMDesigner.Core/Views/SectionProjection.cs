@@ -251,6 +251,16 @@ public static class SectionProjection
                     if (seen) AddSeen(marker, new[] { beamMesh }, pieces, whole: false);
                 }
             }
+            // A truss's members, each cut or seen as a member on its own (round 237).
+            foreach (var truss in document.All<Truss>().Where(truss => shows(truss)))
+            {
+                var (cut, seen) = (Near(marker, truss.Start, truss.Length + 500), Ahead(marker, truss.Start, truss.End, 1000));
+                if (!cut && !seen) continue;
+                var members = Trusses.MemberMeshes(document, truss).Select(each => each.Mesh).ToList();
+                if (cut) AddCut(marker, members, pieces);
+                if (seen) AddSeen(marker, members, pieces, whole: false);
+            }
+
             foreach (var system in document.All<BeamSystem>().Where(system => shows(system) && system.Boundary.Any(point => Near(marker, point, 20000))))
                 AddCut(marker, BeamSystems.Meshes(document, system), pieces);
             // The pipes and ducts stopping at their fittings, and the fittings (round 187).

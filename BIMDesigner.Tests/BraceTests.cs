@@ -262,9 +262,9 @@ public class BraceTests
         using (var model = Ifc2x3Export.Build(document))
             Assert.Single(model.Instances.OfType<Xbim.Ifc2x3.SharedBldgElements.IfcMember>(), each => each.ObjectType?.ToString() == "BRACE");
 
-        // Billed by NRM2 as framed members, bracings: 1-9 m long, up to 25 kg/m - 15.1.2.1.3, 69.4 kg, 0.07 t to two places as a bill gives tonnes.
+        // Billed by NRM2 as framed members, bracings: 1-9 m long, up to 25 kg/m - 15.1.2.1.4 (Table 15.1's use 4; 3 is rafters), 69.4 kg, 0.07 t to two places as a bill gives tonnes.
         var item = BillOfQuantities.Of(document).Sections.SelectMany(section => section.Items).Single(each => each.From.Contains(brace.Id) && each.Rule.StartsWith("15.1."));
-        Assert.Equal("15.1.2.1.3", item.Rule);
+        Assert.Equal("15.1.2.1.4", item.Rule);
         Assert.Contains("bracings", item.Description);
         Assert.Equal(0.07, item.Quantity, 4);
     }

@@ -530,6 +530,21 @@ public static partial class ProjectFile
                 MaterialId = type.MaterialId, FireRating = type.FireRating, EndNotch = type.EndNotch, EndNotchLength = type.EndNotchLength, Connection = type.Connection.ToString(), Cost = type.Cost, Description = type.Description
             });
 
+        dto.TrussTypes = document.TypesOf<TrussType>().Select(type => new TrussTypeDto
+        {
+            Id = type.Id, Name = type.Name, Layout = type.Layout.ToString(), Panels = type.Panels, Height = type.Height, Pitch = type.Pitch,
+            TopChordTypeId = type.TopChordTypeId, BottomChordTypeId = type.BottomChordTypeId, WebTypeId = type.WebTypeId
+        }).ToList();
+        if (document.All<Truss>().Any())
+            dto.Trusses = document.All<Truss>().Select(truss => new TrussDto
+            {
+                Id = truss.Id, TypeId = truss.TypeId, LevelId = truss.LevelId, StartX = truss.Start.X, StartY = truss.Start.Y, EndX = truss.End.X, EndY = truss.End.Y,
+                Offset = truss.Offset, Bearing = truss.Bearing == TrussBearing.Bottom ? null : truss.Bearing.ToString(),
+                TopChordHeld = truss.TopChordHeld == TrussRestraint.PanelPoints ? null : truss.TopChordHeld.ToString(),
+                BottomChordHeld = truss.BottomChordHeld == TrussRestraint.Ends ? null : truss.BottomChordHeld.ToString(),
+                PhaseCreated = truss.PhaseCreated.ToString(), Mark = truss.Mark, Comments = truss.Comments
+            }).ToList();
+
         foreach (var beam in document.All<Beam>())
             dto.Beams.Add(new BeamDto
             {
@@ -567,6 +582,14 @@ public static partial class ProjectFile
                 Id = barrier.Id, LevelId = barrier.LevelId, StartX = barrier.Start.X, StartY = barrier.Start.Y, EndX = barrier.End.X, EndY = barrier.End.Y,
                 Construction = barrier.Construction, Tested = barrier.Tested ? null : false,
                 PhaseCreated = barrier.PhaseCreated.ToString(), Mark = barrier.Mark, Comments = barrier.Comments
+            }).ToList();
+
+        if (document.All<PlacedLoad>().Any())
+            dto.PlacedLoads = document.All<PlacedLoad>().Select(load => new PlacedLoadDto
+            {
+                Id = load.Id, LevelId = load.LevelId, Kind = load.Kind.ToString(), Points = load.Points.SelectMany(point => new[] { point.X, point.Y }).ToList(), Offset = load.Offset,
+                Nature = load.Nature.ToString(), Value = load.Value, WayX = load.Way.X, WayY = load.Way.Y, WayZ = load.Way.Z,
+                Description = string.IsNullOrEmpty(load.Description) ? null : load.Description, PhaseCreated = load.PhaseCreated.ToString(), Mark = load.Mark, Comments = load.Comments
             }).ToList();
 
         foreach (var separator in document.All<RoomSeparator>())
@@ -2456,6 +2479,22 @@ public static partial class ProjectFile
             });
         }
 
+        // A project saved before it had trusses is given the usual ones, of its beam types by name (round 237). A layout not known is a Pratt;
+        // panels, depth and pitch out of range their type's usual; a member type that is not a beam type is the usual section for it.
+        if (dto.TrussTypes is null)
+            foreach (var type in TrussType.Library(document.TypesOf<BeamType>())) document.AddType(type);
+        foreach (var type in dto.TrussTypes ?? new List<TrussTypeDto>())
+        {
+            double Size(double value, double least, double most, double usual) => double.IsFinite(value) && value >= least && value <= most ? value : usual;
+            Guid Beam(Guid id) => document.FindType<BeamType>(id) is not null ? id : Guid.Empty;
+            document.AddType(new TrussType(type.Name)
+            {
+                Id = type.Id, Layout = ParseEnum(type.Layout, TrussLayout.Pratt), Panels = Math.Clamp(type.Panels, 2, 40),
+                Height = Size(type.Height, 200, 10000, 1500), Pitch = Size(type.Pitch, 5, 60, 22.5),
+                TopChordTypeId = Beam(type.TopChordTypeId), BottomChordTypeId = Beam(type.BottomChordTypeId), WebTypeId = Beam(type.WebTypeId)
+            });
+        }
+
         // A project saved before it had railings is given the usual ones.
         if (dto.RailingTypes.Count == 0)
             foreach (var type in RailingType.Library()) document.AddType(type);
@@ -3389,6 +3428,35 @@ public static partial class ProjectFile
                 Construction = Cavities.Constructions.FirstOrDefault(each => string.Equals(each, saved.Construction, StringComparison.OrdinalIgnoreCase)) ?? Cavities.Constructions[0],
                 Tested = saved.Tested ?? true, Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty
             });
+        }
+
+        // A load placed on the structure: one without the points its kind wants, a value that is no load, or a nature it may not be is nothing; a way that is no way is down.
+        foreach (var saved in (dto.PlacedLoads ?? new List<PlacedLoadDto>()).Where(saved => document.FindLevel(saved.LevelId) is not null))
+        {
+            var load = new PlacedLoad
+            {
+                Id = saved.Id, LevelId = saved.LevelId, Kind = ParseEnum(saved.Kind, PlacedLoadKind.Point), Points = Outline(saved.Points),
+                Offset = double.IsFinite(saved.Offset) ? saved.Offset : 0, Nature = ParseEnum(saved.Nature, LoadNature.Imposed), Value = saved.Value,
+                Description = saved.Description ?? string.Empty, PhaseCreated = ParseEnum(saved.PhaseCreated, DesignPhase.New), Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty
+            };
+            var length = Math.Sqrt(saved.WayX * saved.WayX + saved.WayY * saved.WayY + saved.WayZ * saved.WayZ);
+            load.Way = double.IsFinite(length) && length > 1e-9 ? new Direction3D(saved.WayX / length, saved.WayY / length, saved.WayZ / length) : new Direction3D(0, 0, -1);
+            if (!load.IsWhole || !double.IsFinite(saved.Value) || saved.Value <= 0 || !PlacedLoads.Natures.Contains(load.Nature)) continue;
+            document.Add(load);
+        }
+
+        // A truss on a level there is, of a truss type there is, with a span: one shorter than 500 mm is nothing (round 237).
+        foreach (var saved in (dto.Trusses ?? new List<TrussDto>()).Where(saved => document.FindLevel(saved.LevelId) is not null && document.FindType<TrussType>(saved.TypeId) is not null))
+        {
+            var truss = new Truss
+            {
+                Id = saved.Id, TypeId = saved.TypeId, LevelId = saved.LevelId, Start = new Point2D(saved.StartX, saved.StartY), End = new Point2D(saved.EndX, saved.EndY),
+                Offset = double.IsFinite(saved.Offset) ? Math.Clamp(saved.Offset, -20000, 20000) : 0, Bearing = ParseEnum(saved.Bearing, TrussBearing.Bottom),
+                TopChordHeld = ParseEnum(saved.TopChordHeld, TrussRestraint.PanelPoints), BottomChordHeld = ParseEnum(saved.BottomChordHeld, TrussRestraint.Ends),
+                PhaseCreated = ParseEnum(saved.PhaseCreated, DesignPhase.New), Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty
+            };
+            if (!double.IsFinite(truss.Length) || truss.Length < 500) continue;
+            document.Add(truss);
         }
 
         // Drafting views, then what is drawn in them and on the plans: a line with no length, or a region of fewer than three corners, is nothing.

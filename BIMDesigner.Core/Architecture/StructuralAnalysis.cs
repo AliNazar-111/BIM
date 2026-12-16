@@ -86,6 +86,11 @@ public sealed class StructuralAnalysis
     private readonly List<(AnalyticalSupport Support, IReadOnlyList<int> Nodes)> _supportNodes = new();
     private readonly List<(AnalyticalPanel Panel, IReadOnlyList<(int Node, double Area)> Nodes)> _groundNodes = new();
     private readonly HashSet<int> _crossNodes = new();
+    private readonly List<(int Node, V3 Across)> _holds = new();
+
+    // A link that holds a truss's chord sideways: from the node, square across the truss, to a point held still - this long, mm, and as stiff along it as a
+    // steel bar of this area, mm², a hundred times what the chords are (round 237).
+    private const double HoldLength = 1000, HoldArea = 1e4, HoldModulus = 210000;
     private readonly Dictionary<LoadCase, double[]> _internal = new();
 
     private StructuralAnalysis(AnalyticalModel model, StructuralLoading loading, double meshSize)
@@ -146,6 +151,27 @@ public sealed class StructuralAnalysis
         return Enumerable.Range(0, pieces + 1).Select(i => new Point3D(a.X + (b.X - a.X) * i / pieces, a.Y + (b.Y - a.Y) * i / pieces, a.Z + (b.Z - a.Z) * i / pieces)).ToList();
     }
 
+    /// <summary>
+    /// A member's stretch from one of its nodes to the next, cut as <see cref="Divide"/> cuts it and at each load at a point on it besides - so that the load is on a node of
+    /// the mesh, and what it does is read where it is (round 236).
+    /// </summary>
+    private IReadOnlyList<Point3D> MemberPoints(AnalyticalMember member, int span)
+    {
+        var (a, b) = (member.Nodes[span].At, member.Nodes[span + 1].At);
+        var points = Divide(a, b);
+        var length = AnalyticalModel.Distance(a, b);
+        var extra = new List<Point3D>();
+        foreach (var load in Loading.PointLoads.Where(load => ReferenceEquals(load.Member, member)))
+        {
+            var (fromA, toB) = (AnalyticalModel.Distance(a, load.At), AnalyticalModel.Distance(load.At, b));
+            if (fromA <= 2 || toB <= 2 || Math.Abs(fromA + toB - length) > 1) continue;
+            if (points.Concat(extra).Any(point => AnalyticalModel.Distance(point, load.At) <= 2)) continue;
+            extra.Add(load.At);
+        }
+
+        return extra.Count == 0 ? points : points.Concat(extra).OrderBy(point => AnalyticalModel.Distance(a, point)).ToList();
+    }
+
     private void Build(BimDocument document)
     {
         foreach (var node in Model.Nodes) _nodeOf[node] = Node(node.At);
@@ -160,7 +186,7 @@ public sealed class StructuralAnalysis
             var along = 0.0;
             for (var span = 0; span + 1 < member.Nodes.Count; span++)
             {
-                var points = Divide(member.Nodes[span].At, member.Nodes[span + 1].At);
+                var points = MemberPoints(member, span);
                 for (var i = 0; i + 1 < points.Count; i++)
                 {
                     var (a, b) = (Node(points[i]), Node(points[i + 1]));
@@ -232,6 +258,39 @@ public sealed class StructuralAnalysis
                 _crossNodes.Add(n);
             }
         }
+
+        // A truss's chords held sideways, out of its plane, where its Properties say: its top chord at each panel point - by the purlins or joists fixed there - or
+        // at its ends, and its bottom chord at its ends - by what it bears on - or at each panel point, by ties. Each such node is tied square across the truss
+        // on plan to a point held still, by a link pinned at its ends; its bearings hold its bearing chord's ends already. With no link anywhere a truss's top
+        // chord, on webs pinned at their ends, would be free to swing over sideways (round 237).
+        foreach (var group in Model.Members.Where(member => member.TrussRole is TrussRole.TopChord or TrussRole.BottomChord && member.Element is Truss).GroupBy(member => (Truss)member.Element))
+        {
+            var truss = group.Key;
+            var hung = Trusses.Hung(Trusses.TypeOf(document, truss), truss);
+            var bearingRole = hung ? TrussRole.TopChord : TrussRole.BottomChord;
+            var bearings = group.Where(chord => chord.TrussRole == bearingRole).SelectMany(chord => new[] { chord.Start, chord.End }).Select(node => _nodeOf[node]).ToHashSet();
+            var way = (truss.End - truss.Start).NormalisedOrDefault(Vector2D.UnitX).PerpendicularLeft();
+            var across = new V3(way.X, way.Y, 0);
+            var held = new SortedSet<int>();
+            foreach (var chord in group)
+            {
+                var atPanels = (chord.TrussRole == TrussRole.TopChord ? truss.TopChordHeld : truss.BottomChordHeld) == TrussRestraint.PanelPoints;
+                foreach (var node in atPanels ? chord.Nodes : new List<AnalyticalNode> { chord.Start, chord.End })
+                    if (!bearings.Contains(_nodeOf[node])) held.Add(_nodeOf[node]);
+            }
+
+            foreach (var n in held.Where(n => _holds.All(hold => hold.Node != n)))
+            {
+                var at = Solver.NodeAt(n);
+                var still = Solver.AddNode(new Point3D(at.X + across.X * HoldLength, at.Y + across.Y * HoldLength, at.Z));
+                Solver.Restrain(still, true, true, true, true, true, true);
+                Solver.AddBeam(new StructuralSolver.Beam(n, still, HoldModulus, HoldModulus / 2.6, HoldArea, 1, 1, 1, new V3(0, 0, 1), true, true));
+                _holds.Add((n, across));
+            }
+        }
+
+        if (_holds.Count > 0)
+            Notes.Add($"Trusses' chords held sideways at {_holds.Count} node{(_holds.Count == 1 ? "" : "s")} - at the panel points or the ends, as each truss says - by links square across the truss to points held still, as the purlins, ties and bracing they stand for would hold them; what the links take is counted with the reactions.");
 
         if (Model.Stiffeners.Count > 0)
             Notes.Add($"{Model.Stiffeners.Count} meeting{(Model.Stiffeners.Count == 1 ? "" : "s")} of a cross wall that bears nothing with a wall it stiffens (BS EN 1996-1-1 5.5.1.2(4)): a line of support up the wall, taken as tied to it, as stiff as the cross wall is as a cantilever from its foot. The cross wall's own strength is not checked.");
@@ -438,17 +497,18 @@ public sealed class StructuralAnalysis
         }
 
         // A load that falls away over the plate, a drift, at its share of each triangle: what of the triangle it covers, at its share, over the triangle.
-        void OnPanel(AnalyticalPanel panel, V3 perMm2, LoadRamp? ramp = null)
+        // A placed area load over part of the plate (round 236) likewise: what of each triangle its region covers.
+        void OnPanel(AnalyticalPanel panel, V3 perMm2, LoadRamp? ramp = null, IReadOnlyList<Point2D>? region = null)
         {
             foreach (var (_, shell) in _panelShells.Where(entry => ReferenceEquals(entry.Panel, panel)))
             {
                 var s = Solver.Shells[shell];
                 var share = 1.0;
-                if (ramp is not null)
+                if (ramp is not null || region is not null)
                 {
                     var (a, b, c) = (V3.Of(Solver.NodeAt(s.I)), V3.Of(Solver.NodeAt(s.J)), V3.Of(Solver.NodeAt(s.K)));
                     var plan = new[] { new Point2D(a.X, a.Y), new Point2D(b.X, b.Y), new Point2D(c.X, c.Y) };
-                    share = ramp.Over(plan) / Math.Max(Polygon2D.Area(plan), 1e-9);
+                    share = (region is not null ? PlacedLoads.Overlap(region, plan) : ramp!.Over(plan)) / Math.Max(Polygon2D.Area(plan), 1e-9);
                     if (share <= 0) continue;
                 }
 
@@ -471,8 +531,55 @@ public sealed class StructuralAnalysis
                 OnPanel(panel, new V3(0, 0, -panel.SelfWeight * 1e-3));
         }
 
+        // A force at a point of a plate, N: to the corners of the triangle of its mesh it is in, each by how near it is - or, in an opening, the triangle nearest.
+        void AtPoint(AnalyticalPanel panel, Point3D at, V3 force)
+        {
+            var flat = panel.Flat(at);
+            var best = (Shell: -1, P: 0.0, Q: 0.0, R: 0.0, Least: double.NegativeInfinity);
+            foreach (var (_, shell) in _panelShells.Where(entry => ReferenceEquals(entry.Panel, panel)))
+            {
+                var s = Solver.Shells[shell];
+                var (p, q, r) = (panel.Flat(Solver.NodeAt(s.I)), panel.Flat(Solver.NodeAt(s.J)), panel.Flat(Solver.NodeAt(s.K)));
+                var twice = (q - p).Cross(r - p);
+                if (Math.Abs(twice) < 1e-9) continue;
+                var (wp, wq) = ((q - flat).Cross(r - flat) / twice, (r - flat).Cross(p - flat) / twice);
+                var wr = 1 - wp - wq;
+                var least = Math.Min(wp, Math.Min(wq, wr));
+                if (least > best.Least) best = (shell, wp, wq, wr, least);
+                if (least >= -1e-9) break;
+            }
+
+            if (best.Shell < 0) return;
+            var (cp, cq, cr) = (Math.Max(0, best.P), Math.Max(0, best.Q), Math.Max(0, best.R));
+            var sum = cp + cq + cr;
+            if (sum <= 0) return;
+            var triangle = Solver.Shells[best.Shell];
+            foreach (var (n, weight) in new[] { (triangle.I, cp / sum), (triangle.J, cq / sum), (triangle.K, cr / sum) })
+            {
+                load[n * 6] += force.X * weight;
+                load[n * 6 + 1] += force.Y * weight;
+                load[n * 6 + 2] += force.Z * weight;
+            }
+        }
+
         foreach (var surface in Loading.SurfaceLoads.Where(entry => entry.Case == loadCase))
-            OnPanel(surface.Panel, new V3(surface.Force.X, surface.Force.Y, surface.Force.Z) * 1e-3, surface.Ramp);
+            OnPanel(surface.Panel, new V3(surface.Force.X, surface.Force.Y, surface.Force.Z) * 1e-3, surface.Ramp, surface.Region);
+
+        // Loads at a point (round 236): on a member, on the node of its mesh there; on a plate, to the triangle it is in.
+        foreach (var point in Loading.PointLoads.Where(entry => entry.Case == loadCase))
+        {
+            var force = new V3(point.Force.X, point.Force.Y, point.Force.Z) * 1000;
+            if (point.Member is { } member)
+            {
+                var nodes = _memberBeams.Where(entry => ReferenceEquals(entry.Member, member)).SelectMany(entry => new[] { Solver.Beams[entry.Beam].I, Solver.Beams[entry.Beam].J });
+                var n = nodes.OrderBy(node => AnalyticalModel.Distance(Solver.NodeAt(node), point.At)).DefaultIfEmpty(-1).First();
+                if (n < 0) continue;
+                load[n * 6] += force.X;
+                load[n * 6 + 1] += force.Y;
+                load[n * 6 + 2] += force.Z;
+            }
+            else if (point.Panel is { } plate) AtPoint(plate, point.At, force);
+        }
 
         foreach (var line in Loading.LineLoads.Where(entry => entry.Case == loadCase))
         {
@@ -483,6 +590,18 @@ public sealed class StructuralAnalysis
                 {
                     var overlap = Math.Min(to, line.End) - Math.Max(from, line.Start);
                     OnBeam(beam, perMm, overlap / Math.Max(1e-9, to - from));
+                }
+            }
+            else if (line.Across is { } across && line.Panel is { } plate)
+            {
+                // Across a plate (round 236): in short pieces, each at its middle.
+                var length = AnalyticalModel.Distance(across.From, across.To);
+                var pieces = Math.Max(1, (int)Math.Ceiling(length / (MeshSize / 4)));
+                for (var i = 0; i < pieces; i++)
+                {
+                    var t = (i + 0.5) / pieces;
+                    var middle = new Point3D(across.From.X + (across.To.X - across.From.X) * t, across.From.Y + (across.To.Y - across.From.Y) * t, across.From.Z + (across.To.Z - across.From.Z) * t);
+                    AtPoint(plate, middle, perMm * (length / pieces));
                 }
             }
             else if (line.From is { } start && line.To is { } end)
@@ -602,7 +721,7 @@ public sealed class StructuralAnalysis
             var (ua, ub) = (Moved(_nodeOf[a]), Moved(_nodeOf[b]));
             var axis = (V3.Of(b.At) - V3.Of(a.At)).Unit;
             for (var stretch = ends[span]; stretch < ends[span + 1]; stretch++)
-                foreach (var point in Divide(member.Nodes[stretch].At, member.Nodes[stretch + 1].At))
+                foreach (var point in MemberPoints(member, stretch))
                 {
                     var t = AnalyticalModel.Distance(a.At, point) / length;
                     var relative = Moved(Node(point)) - (ua * (1 - t) + ub * t);
@@ -702,7 +821,19 @@ public sealed class StructuralAnalysis
             total += new V3(r.Fx, r.Fy, r.Fz);
         }
 
-        return total + CrossWallsOf(loading);
+        return total + CrossWallsOf(loading) + HoldsOf(loading);
+    }
+
+    /// <summary>What the links holding trusses' chords sideways push back with under a combination or a case, kN in each direction (round 237).</summary>
+    public V3 HoldsOf(object loading)
+    {
+        if (_holds.Count == 0) return new V3(0, 0, 0);
+        var u = DisplacementsOf(loading);
+        var stiffness = HoldModulus * HoldArea / HoldLength;
+        var total = new V3(0, 0, 0);
+        foreach (var (n, across) in _holds)
+            total += across * (-stiffness * (u[n * 6] * across.X + u[n * 6 + 1] * across.Y + u[n * 6 + 2] * across.Z) / 1000);
+        return total;
     }
 
     /// <summary>What the cross walls push back with under a combination or a case, kN in each direction.</summary>

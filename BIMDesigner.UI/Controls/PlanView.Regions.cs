@@ -1,4 +1,4 @@
-using System.Windows.Media;
+﻿using System.Windows.Media;
 using BIMDesigner.Core.Architecture;
 using BIMDesigner.Core.Documents.Commands;
 using BIMDesigner.Core.Geometry;
@@ -84,6 +84,8 @@ public partial class PlanView
             return false;
         }
 
+        if (ActiveTool == PlanTool.AreaLoad) return MakeAreaLoad(outline);
+
         if (ActiveTool == PlanTool.Mass)
         {
             if (MakeMass(outline) is null) HintChanged?.Invoke(this, "Too small for a mass: draw it bigger.");
@@ -143,7 +145,7 @@ public partial class PlanView
     /// <summary>The outline or path being drawn, on to the cursor.</summary>
     private void DrawOutlinePreview(DrawingContext dc)
     {
-        if (ActiveTool is not (PlanTool.Region or PlanTool.Joists or PlanTool.Pad or PlanTool.PropertyLine or PlanTool.Mass or PlanTool.FilledRegion)) return;
+        if (ActiveTool is not (PlanTool.Region or PlanTool.Joists or PlanTool.Pad or PlanTool.PropertyLine or PlanTool.Mass or PlanTool.FilledRegion or PlanTool.AreaLoad)) return;
         if (ActiveTool == PlanTool.Mass && ActiveMassFootprint != MassFootprint.Outline) return;
 
         var points = _outlineHover is { } next ? _outlinePoints.Append(next).ToList() : _outlinePoints.ToList();

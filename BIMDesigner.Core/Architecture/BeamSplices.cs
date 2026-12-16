@@ -209,7 +209,7 @@ public static class BeamSplices
     internal static IEnumerable<JointCheck> Of(BimDocument document, SecondOrderAnalysis second, bool us)
     {
         var model = second.Analysis.Model;
-        var beams = model.Members.Where(member => member.Kind == AnalyticalMemberKind.Beam && member.Section.Material.Kind == AnalyticalMaterialKind.Steel && SteelSection.Of(member.Section) is { IsI: true }).ToList();
+        var beams = model.Members.Where(member => member.Kind == AnalyticalMemberKind.Beam && member.TrussRole is null && member.Section.Material.Kind == AnalyticalMaterialKind.Steel && SteelSection.Of(member.Section) is { IsI: true }).ToList();
         var done = new HashSet<AnalyticalNode>();
         foreach (var one in beams)
             foreach (var node in new[] { one.Start, one.End })

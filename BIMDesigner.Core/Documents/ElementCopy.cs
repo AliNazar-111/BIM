@@ -375,6 +375,10 @@ public static class ElementCopy
         SpotElevation spot => CarryCommon(new SpotElevation { Location = spot.Location }, spot),
         BeamSystem system => CarryCommon(Outline(new BeamSystem { Direction = system.Direction, Spacing = system.Spacing, Offset = system.Offset }, system.Boundary), system),
         RoomSeparator separator => CarryCommon(new RoomSeparator { Start = separator.Start, End = separator.End }, separator),
+        PlacedLoad placed => CarryCommon(new PlacedLoad
+        {
+            Kind = placed.Kind, Points = placed.Points.ToList(), Offset = placed.Offset, Nature = placed.Nature, Value = placed.Value, Way = placed.Way, Description = placed.Description
+        }, placed),
         CavityBarrier barrier => CarryCommon(new CavityBarrier { Start = barrier.Start, End = barrier.End, Construction = barrier.Construction, Tested = barrier.Tested }, barrier),
         Annotation.DetailLine detail => CarryCommon(new Annotation.DetailLine { Start = detail.Start, End = detail.End, Style = detail.Style }, detail),
         Annotation.RepeatingDetail repeating => CarryCommon(new Annotation.RepeatingDetail
@@ -423,6 +427,10 @@ public static class ElementCopy
             Justification = beam.Justification, Usage = beam.Usage, StartRelease = beam.StartRelease, EndRelease = beam.EndRelease,
             TopBars = beam.TopBars, BottomBars = beam.BottomBars, Links = beam.Links, StartJoint = beam.StartJoint, EndJoint = beam.EndJoint
         }, beam),
+        Truss truss => CarryCommon(new Truss
+        {
+            Start = truss.Start, End = truss.End, Offset = truss.Offset, Bearing = truss.Bearing, TopChordHeld = truss.TopChordHeld, BottomChordHeld = truss.BottomChordHeld
+        }, truss),
         Railing railing => CarryCommon(Path(new Railing
         {
             Closed = railing.Closed, BaseOffset = railing.BaseOffset, Building = railing.Building, Outside = railing.Outside,

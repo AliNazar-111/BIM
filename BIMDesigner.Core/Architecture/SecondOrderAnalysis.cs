@@ -875,7 +875,8 @@ public sealed class SecondOrderAnalysis
         var share = 1.0;
         var loading = Analysis.Loading;
         var imposed = loading.Cases.FirstOrDefault(loadCase => loadCase.Nature == LoadNature.Imposed && !loadCase.Drifted);
-        var intensity = imposed is null ? 0 : loading.SurfaceLoads.Where(load => load.Case == imposed).Select(load => Math.Abs(load.Force.Z)).DefaultIfEmpty(0).Max();
+        // The floors' own imposed load a square metre - not a load placed on them, which may be any (round 236).
+        var intensity = imposed is null ? 0 : loading.SurfaceLoads.Where(load => load.Case == imposed && load.Source is null).Select(load => Math.Abs(load.Force.Z)).DefaultIfEmpty(0).Max();
         if (imposed is not null && intensity > 0 && ReducesImposed && _moved.TryGetValue(imposed, out var moved))
         {
             var solver = Analysis.Solver;

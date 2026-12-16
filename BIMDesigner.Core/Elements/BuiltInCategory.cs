@@ -178,7 +178,13 @@ public enum BuiltInCategory
     DuctFittings,
 
     /// <summary>Scope boxes: boxes over part of the building that plans are cropped to (round 228).</summary>
-    ScopeBoxes
+    ScopeBoxes,
+
+    /// <summary>Loads placed on the structure - at a point, along a line, over an area (round 236).</summary>
+    StructuralLoads,
+
+    /// <summary>Trusses: chords and webs laid out over a span (round 237).</summary>
+    StructuralTrusses
 }
 
 /// <summary>Design phase of an element (specification section 7, "Phasing").</summary>

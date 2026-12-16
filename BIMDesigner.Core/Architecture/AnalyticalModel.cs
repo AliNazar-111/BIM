@@ -137,6 +137,9 @@ public sealed class AnalyticalMember
 
     /// <summary>Its length, mm.</summary>
     public double Length => AnalyticalModel.Distance(Start.At, End.At);
+
+    /// <summary>For a member of a truss, what it is in it: a chord or a web (round 237); none for any other.</summary>
+    public TrussRole? TrussRole { get; internal set; }
 }
 
 /// <summary>
@@ -354,8 +357,11 @@ public sealed class AnalyticalModel
 
         if (members.Count == 1 && members[0] is var member)
             said.Add($"{member.Name}: {Kind(member.Kind)} {member.Start.Name} to {member.End.Name}, {member.Section.Name} of {member.Section.Material.Quality}{(member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist or AnalyticalMemberKind.Brace ? $", {Release(member.StartRelease)} at its start and {Release(member.EndRelease)} at its end" : "")}.");
+        else if (element is Truss && members.Count > 1)
+            said.Add($"{members.Count} members, {members.Count(each => each.TrussRole != TrussRole.Web)} chords and {members.Count(each => each.TrussRole == TrussRole.Web)} webs pinned at their ends, {members[0].Name} to {members[^1].Name}: "
+                     + string.Join(", ", members.Select(each => each.Section.Name).Distinct()) + $" of {members[0].Section.Material.Quality}.");
         else if (members.Count > 1)
-            said.Add($"{members.Count} {Kind(members[0].Kind)}s, {members[0].Name} to {members[^1].Name}, {members[0].Section.Name} of {members[0].Section.Material.Quality}.");
+            said.Add($"{members.Count} {Kind(members[0].Kind)[2..]}s, {members[0].Name} to {members[^1].Name}, {members[0].Section.Name} of {members[0].Section.Material.Quality}.");
 
         foreach (var panel in panels)
             said.Add($"{panel.Name}: a plate {Units.Bare(panel.Thickness)} thick of {panel.Material.Quality} at its {panel.SystemPlane.ToLowerInvariant()}, on {panel.Outline.Count} nodes{(panel.Openings.Count > 0 ? $", {panel.Openings.Count} opening{(panel.Openings.Count == 1 ? "" : "s")} cut out" : "")}{(panel.Subgrade is { } k ? $", on ground of {k:0} MN/m³" : "")}.");
@@ -615,6 +621,7 @@ public sealed class AnalyticalModel
             WallFrames();
             Columns();
             Beams();
+            Trusses();
             Plates();
             Stiffeners();
             WallPanels();
@@ -867,6 +874,15 @@ public sealed class AnalyticalModel
                     else if (Math.Abs(line - bottom) <= 600 && line < top - 600) bottom = line;
                 }
 
+                // Its top up to a truss's end over it, bearing on it (round 237).
+                foreach (var truss in _document.All<Truss>())
+                foreach (var end in new[] { truss.Start, truss.End })
+                {
+                    if (end.DistanceTo(column.Location) > 150 && !(outline.Count >= 3 && Polygon2D.Contains(outline, end))) continue;
+                    var bears = Architecture.Trusses.Elevation(_document, truss);
+                    if (Math.Abs(bears - top) <= 600) top = bears;
+                }
+
                 foreach (var slab in PlateSlabs())
                 {
                     if (!slab.Slab.Contains(column.Location)) continue;
@@ -981,6 +997,84 @@ public sealed class AnalyticalModel
                 _model.Members.Add(member);
                 _named.Add((member, isBrace ? "X" : isJoist ? "J" : "B"));
             }
+        }
+
+        // ---- trusses ------------------------------------------------------------------
+
+        /// <summary>Each truss and the nodes its ends bear at.</summary>
+        private readonly List<(Truss Truss, AnalyticalNode Start, AnalyticalNode End)> _trusses = new();
+
+        /// <summary>
+        /// The trusses (round 237): each chord a member running on through its panel points, each web one pinned at its ends, the truss's
+        /// ends on what is under them - a column's top, a beam's line, a bearing wall's head - its bearing chord's line from one to the other,
+        /// the rest laid out from it. The chords are pinned at their ends too, as a truss bears and is joined at its heels and apex.
+        /// </summary>
+        private void Trusses()
+        {
+            var carriers = AllBeams().Where(beam => beam.Beam.Length >= 1 && beam.Beam.Usage != BeamUsage.Brace).ToList();
+            foreach (var truss in _document.All<Truss>())
+            {
+                if (truss.Length < 100) continue;
+                var height = Architecture.Trusses.Elevation(_document, truss);
+                var (from, to) = (TrussEnd(truss.Start, height, carriers), TrussEnd(truss.End, height, carriers));
+                var type = Architecture.Trusses.TypeOf(_document, truss);
+                var hung = Architecture.Trusses.Hung(type, truss);
+                var across = (truss.End - truss.Start).NormalisedOrDefault(Vector2D.UnitX).PerpendicularLeft();
+                foreach (var bar in Architecture.Trusses.Members(_document, truss, from, to))
+                {
+                    if (Distance(bar.From, bar.To) < 1) continue;
+                    var material = MaterialOf(_document, bar.Type.Material, _document.FindMaterial(bar.Type.MaterialId));
+                    var bearing = bar.Role == (hung ? TrussRole.TopChord : TrussRole.BottomChord);
+                    var member = new AnalyticalMember(truss, bar.Role == TrussRole.Web ? AnalyticalMemberKind.Brace : AnalyticalMemberKind.Beam, SectionOf(bar.Type, material),
+                        bearing ? hung ? "Top" : "Bottom" : "Centre")
+                    {
+                        StartRelease = MemberRelease.Pinned,
+                        EndRelease = MemberRelease.Pinned,
+                        LocalY = new Direction3D(across.X, across.Y, 0),
+                        TrussRole = bar.Role
+                    };
+                    member.Nodes.Add(Node(bar.From));
+                    member.Nodes.Add(Node(bar.To));
+                    _model.Members.Add(member);
+                    _named.Add((member, "T"));
+                }
+
+                _trusses.Add((truss, Node(from), Node(to)));
+            }
+        }
+
+        /// <summary>Where a truss's end bears, at its bearing chord's height: on a column, at its axis and top; on a beam, at its line; on a bearing wall, at its plane, down on its head where it is just over it.</summary>
+        private Point3D TrussEnd(Point2D at, double height, List<(Beam Beam, Element Element, bool Joist)> carriers)
+        {
+            foreach (var (id, column) in _columns)
+            {
+                if (_document.Find<Column>(id) is not { } physical || _document.FindType<ColumnType>(physical.TypeId) is not { } columnType) continue;
+                var outline = physical.Outline(columnType);
+                if (!(outline.Count >= 3 && Polygon2D.Contains(outline, at)) && at.DistanceTo(physical.Location) > 150) continue;
+                var (low, high) = (Math.Min(column.Start.At.Z, column.End.At.Z), Math.Max(column.Start.At.Z, column.End.At.Z));
+                if (height < low - 50 || height > high + 600) continue;
+                return Point3D.On(physical.Location, Math.Abs(height - high) <= 600 ? high : height);
+            }
+
+            foreach (var carrier in carriers)
+            {
+                var way = carrier.Beam.End - carrier.Beam.Start;
+                var t = (at - carrier.Beam.Start).Dot(way) / way.Dot(way);
+                if (t < -0.01 || t > 1.01) continue;
+                var foot = carrier.Beam.Start + way * Math.Clamp(t, 0, 1);
+                if (foot.DistanceTo(at) > Architecture.Beams.TypeOf(_document, carrier.Beam).Width / 2 + 100) continue;
+                var line = Architecture.Beams.Line(_document, carrier.Beam, t);
+                if (Math.Abs(line - height) > 600) continue;
+                return Point3D.On(foot, line);
+            }
+
+            if (WallUnder(at, height) is { } under)
+            {
+                var top = under.Frame.TopAt(under.Along);
+                return Point3D.On(under.Frame.At(under.Along), height > top && height - top <= 600 ? top : height);
+            }
+
+            return Point3D.On(at, height);
         }
 
         // ---- floors, roofs and the ground ------------------------------------------
@@ -1365,6 +1459,17 @@ public sealed class AnalyticalModel
                         _model.Problems.Add(new AnalyticalProblem("Its foot is joined to nothing in the analytical model: put a pad under it, or stand it on a beam, a bearing wall or a concrete floor.", new[] { member.Element }));
                         break;
                 }
+            }
+
+            // A truss's ends: on something not of the truss itself (round 237).
+            foreach (var (truss, start, end) in _trusses)
+            foreach (var (node, which) in new[] { (start, "start"), (end, "end") })
+            {
+                var held = _model.Members.Any(member => member.Element.Id != truss.Id && member.Nodes.Contains(node))
+                    || _model.Panels.Any(panel => panel.Outline.Contains(node) || panel.Inside.Contains(node))
+                    || _model.Supports.Any(support => ReferenceEquals(support.Node, node) || ReferenceEquals(support.From, node) || ReferenceEquals(support.To, node));
+                if (!held)
+                    _model.Problems.Add(new AnalyticalProblem($"Its {which} bears on nothing in the analytical model: no structural column, bearing wall or beam is under it there.", new Element[] { truss }));
             }
 
             foreach (var group in _model.Panels.Where(panel => panel.Kind == AnalyticalPanelKind.Wall).GroupBy(panel => panel.Element.Id))

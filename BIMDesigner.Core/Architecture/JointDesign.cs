@@ -576,7 +576,8 @@ public static class JointDesign
     private static IEnumerable<(string Key, JointCheck Joint)> Landed(BimDocument document, SecondOrderAnalysis second, bool us)
     {
         var model = second.Analysis.Model;
-        foreach (var member in model.Members.Where(member => member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist))
+        // A truss's chords bear as the truss does: not a beam's joint (round 237).
+        foreach (var member in model.Members.Where(member => member.Kind is AnalyticalMemberKind.Beam or AnalyticalMemberKind.Joist && member.TrussRole is null))
         {
             var landings = second.LandingsOf(member);
             var run = IsJoist(member) ? member.Section.Name : member.Element.Id.ToString();
@@ -765,7 +766,7 @@ public static class JointDesign
     {
         var analysis = second.Analysis;
         var model = analysis.Model;
-        foreach (var member in model.Members.Where(member => member.Kind == AnalyticalMemberKind.Beam))
+        foreach (var member in model.Members.Where(member => member.Kind == AnalyticalMemberKind.Beam && member.TrussRole is null))
         {
             var height = member.Start.At.Z;
             var middle = new Point3D((member.Start.At.X + member.End.At.X) / 2, (member.Start.At.Y + member.End.At.Y) / 2, height);

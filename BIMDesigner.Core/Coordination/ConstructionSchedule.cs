@@ -437,7 +437,7 @@ public static class ConstructionPlanning
                 floorHere = Add($"{level.Name} - Floor", "Upper floors (m²)", new[] { BuiltInCategory.Floors }, level.Id, WallSide.Any, new[] { below }) ?? below;
 
             var frame = Add($"{level.Name} - Columns and beams", "Columns and beams (nr)",
-                new[] { BuiltInCategory.StructuralColumns, BuiltInCategory.Columns, BuiltInCategory.StructuralFraming }, level.Id, WallSide.Any, new[] { floorHere });
+                new[] { BuiltInCategory.StructuralColumns, BuiltInCategory.Columns, BuiltInCategory.StructuralFraming, BuiltInCategory.StructuralTrusses }, level.Id, WallSide.Any, new[] { floorHere });
             var outside = Add($"{level.Name} - External walls", "External walls (m²)", new[] { BuiltInCategory.Walls }, level.Id, WallSide.Exterior, new[] { floorHere });
             var structure = new[] { frame, outside };
             below = structure.FirstOrDefault(task => task is not null) is null ? floorHere : null;
@@ -510,7 +510,7 @@ public static class ConstructionSequence
     private static readonly HashSet<BuiltInCategory> Bearing = new()
     {
         BuiltInCategory.Floors, BuiltInCategory.Walls, BuiltInCategory.Columns, BuiltInCategory.StructuralColumns,
-        BuiltInCategory.StructuralFraming, BuiltInCategory.StructuralFoundations, BuiltInCategory.Pads, BuiltInCategory.Stairs
+        BuiltInCategory.StructuralFraming, BuiltInCategory.StructuralTrusses, BuiltInCategory.StructuralFoundations, BuiltInCategory.Pads, BuiltInCategory.Stairs
     };
 
     internal static IEnumerable<(Guid A, Guid B, Point3D Point, double Distance, string Said)> Clashes(BimDocument document, ClashTest test)

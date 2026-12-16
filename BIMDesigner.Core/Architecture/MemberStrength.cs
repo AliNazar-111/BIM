@@ -248,6 +248,14 @@ public static class MemberStrength
         }
 
         var (strong, weak) = (Longest(hold => hold.Z), Longest(hold => hold.Y));
+
+        // A truss's chord: its webs hold it in the truss's plane at every panel point, however flat they meet it; held sideways at its panel points - by the
+        // purlins, joists or ties there - it buckles out of the plane between them, else between its ends (round 237).
+        if (member.TrussRole is TrussRole.TopChord or TrussRole.BottomChord && member.Element is Truss truss)
+        {
+            strong = Longest(_ => true);
+            if ((member.TrussRole == TrussRole.TopChord ? truss.TopChordHeld : truss.BottomChordHeld) == TrussRestraint.PanelPoints) weak = Longest(_ => true);
+        }
         bool Free(AnalyticalNode node) => !joined.Plates.Contains(node) && !joined.Supports.Contains(node) && joined.Members[node].Count == 1;
         var free = Free(member.Start) || Free(member.End);
         var (lengthwise, sideways) = free ? (2.0, 3.0) : (1.0, 1.0);

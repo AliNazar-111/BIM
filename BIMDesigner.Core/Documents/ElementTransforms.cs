@@ -53,7 +53,11 @@ public static class ElementTransforms
         // A railing runs where it was drawn, on whatever floor is under it; a beam spans where it was drawn; a room separator divides where it was drawn.
         Railing => true,
         Beam => true,
+        Truss => true,
         RoomSeparator or CavityBarrier => true,
+
+        // A load placed on the structure is set out where it was put (round 236).
+        PlacedLoad => true,
         Annotation.DetailLine or Annotation.FilledRegion => true,
         AreaBoundary or Area or Annotation.RepeatingDetail => true,
         CadUnderlay or ImageUnderlay => true,
@@ -177,12 +181,20 @@ public static class ElementTransforms
                 (beam.Start, beam.End) = (beam.Start + delta, beam.End + delta);
                 break;
 
+            case Truss truss:
+                (truss.Start, truss.End) = (truss.Start + delta, truss.End + delta);
+                break;
+
             case RoomSeparator separator:
                 (separator.Start, separator.End) = (separator.Start + delta, separator.End + delta);
                 break;
 
             case CavityBarrier barrier:
                 (barrier.Start, barrier.End) = (barrier.Start + delta, barrier.End + delta);
+                break;
+
+            case PlacedLoad placed:
+                placed.Points = placed.Points.Select(point => point + delta).ToList();
                 break;
 
             case Annotation.DetailLine detail:
@@ -489,12 +501,22 @@ public static class ElementTransforms
                 (beam.Start, beam.End) = (Reflect(beam.Start), Reflect(beam.End));
                 break;
 
+            case Truss truss:
+                (truss.Start, truss.End) = (Reflect(truss.Start), Reflect(truss.End));
+                break;
+
             case RoomSeparator separator:
                 (separator.Start, separator.End) = (Reflect(separator.Start), Reflect(separator.End));
                 break;
 
             case CavityBarrier barrier:
                 (barrier.Start, barrier.End) = (Reflect(barrier.Start), Reflect(barrier.End));
+                break;
+
+            // A load pushing sideways pushes the mirrored way.
+            case PlacedLoad placed:
+                placed.Points = placed.Points.Select(Reflect).ToList();
+                placed.Way = PlacedLoads.Turned(placed.Way, way => Reflect(new Point2D(0, 0) + way) - Reflect(new Point2D(0, 0)));
                 break;
 
             case Annotation.DetailLine detail:
@@ -832,12 +854,21 @@ public static class ElementTransforms
                 (beam.Start, beam.End) = (map(beam.Start), map(beam.End));
                 break;
 
+            case Truss truss:
+                (truss.Start, truss.End) = (map(truss.Start), map(truss.End));
+                break;
+
             case RoomSeparator separator:
                 (separator.Start, separator.End) = (map(separator.Start), map(separator.End));
                 break;
 
             case CavityBarrier barrier:
                 (barrier.Start, barrier.End) = (map(barrier.Start), map(barrier.End));
+                break;
+
+            case PlacedLoad placed:
+                placed.Points = placed.Points.Select(map).ToList();
+                placed.Way = PlacedLoads.Turned(placed.Way, turn);
                 break;
 
             case Annotation.DetailLine detail:

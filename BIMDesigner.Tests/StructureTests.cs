@@ -42,6 +42,26 @@ public class StructureTests
     }
 
     [Fact]
+    public void AColumnAtAFloorsCornerCarriesItsQuarterOfTheBayWhicheverCornerItIs()
+    {
+        // A 6 by 5 m slab on a post at each corner. Each post carries a quarter of it, 3 by 2.5 m: 7.5 m² of its weight and 1.5 kN/m² on it. Along its top and right
+        // edges the way out from a corner lies on the slab's edge, which was taken as off the slab - those three posts carried nothing of it, their pads sized for
+        // their own weight alone (round 236).
+        var document = BimDocument.CreateDefault();
+        var corners = new[] { new Point2D(0, 0), new Point2D(6000, 0), new Point2D(6000, 5000), new Point2D(0, 5000) };
+        var post = Type(document, "UC 203 x 203 x 46");
+        var columns = corners.Select(corner => new Column { TypeId = post.Id, LevelId = document.Levels[0].Id, TopLevelId = document.Levels[1].Id, Location = corner, Structural = true }).ToList();
+        foreach (var column in columns) document.Add(column);
+        var floor = new Floor { TypeId = document.TypesOf<FloorType>().First(type => type.Name == "Floor - Screed on Slab 250mm").Id, LevelId = document.Levels[1].Id };
+        floor.SetBoundary(corners);
+        document.Add(floor);
+
+        var own = post.SectionArea / 1e6 * 3 * 7850 * 9.81 / 1000;
+        var expected = 7.5 * (Loads.Weight(document, document.FindType<FloorType>(floor.TypeId)!.Structure) + 1.5) + own;
+        Assert.All(columns, column => Assert.Equal(expected, Loads.OnColumn(document, column), 6));
+    }
+
+    [Fact]
     public void StructuralSectionsAreMeasuredAsSteelTablesGiveThem()
     {
         var document = BimDocument.CreateDefault();

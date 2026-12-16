@@ -559,8 +559,8 @@ public static class BillOfQuantities
             {
                 case BeamMaterial.Steel:
                 {
-                    // NRM2 Table 15.1's third level: 2 for beams, 3 for bracings (round 234).
-                    var (rule, said) = beam.Usage == BeamUsage.Brace ? SteelBands(length, type.MassPerMetre, 3, "bracings") : SteelBands(length, type.MassPerMetre, 2, "beams");
+                    // NRM2 Table 15.1's third level: 2 for beams, 4 for bracings (3 is rafters).
+                    var (rule, said) = beam.Usage == BeamUsage.Brace ? SteelBands(length, type.MassPerMetre, 4, "bracings") : SteelBands(length, type.MassPerMetre, 2, "beams");
                     take.Add($"15.1.{rule}", $"Framed members, framing and fabrication; {said}", "t", type.MassPerMetre * length / 1000, beam.Id);
                     take.Add("15.2", "Framed members, permanent erection on site", "t", type.MassPerMetre * length / 1000, beam.Id);
                     break;
@@ -575,6 +575,29 @@ public static class BillOfQuantities
                 default:
                     take.Add("16.1.1.5", $"Primary or structural timbers; {Size(type.Width)} x {Size(type.Depth)}mm nominal; beams", "m", length, beam.Id);
                     break;
+            }
+        }
+
+        // A steel truss is billed member by member as framed members, trusses (15.1's third level 7), each at its length as built
+        // and its own weight a metre, the erection with them; a timber one is an engineered or prefabricated member, by number
+        // (16.2: 1 roof trusses, a pitched one; 3 trusses), its webs, gussets and plates deemed included (WS16 coverage rule 7).
+        foreach (var truss in document.All<Truss>())
+        {
+            var type = Trusses.TypeOf(document, truss);
+            if (Trusses.MemberType(document, type, TrussRole.BottomChord).Material == BeamMaterial.Steel)
+            {
+                foreach (var member in Trusses.Built(document, truss))
+                {
+                    var length = AnalyticalModel.Distance(member.From, member.To);
+                    var (rule, said) = SteelBands(length, member.Type.MassPerMetre, 7, "trusses");
+                    take.Add($"15.1.{rule}", $"Framed members, framing and fabrication; {said}", "t", member.Type.MassPerMetre * length / 1000, truss.Id);
+                    take.Add("15.2", "Framed members, permanent erection on site", "t", member.Type.MassPerMetre * length / 1000, truss.Id);
+                }
+            }
+            else
+            {
+                var (rule, what) = type.IsPitched ? ("16.2.1.1", "roof trusses") : ("16.2.1.3", "trusses");
+                take.Add(rule, $"Engineered or prefabricated members; {what}, {type.Name}, {Mm(truss.Length)}mm span x {Mm(Trusses.OverallHeight(document, truss))}mm high", "nr", 1, truss.Id);
             }
         }
     }

@@ -178,7 +178,7 @@ public static class CostPlanning
             BuiltInCategory.StructuralFoundations or BuiltInCategory.Pads => ("1.1", "Substructure"),
             BuiltInCategory.Floors when OnLowest(document, element) => ("1.1", "Substructure"),
             BuiltInCategory.SlabEdges when OnLowest(document, element) => ("1.1", "Substructure"),
-            BuiltInCategory.Columns or BuiltInCategory.StructuralColumns or BuiltInCategory.StructuralFraming => ("2.1", "Frame"),
+            BuiltInCategory.Columns or BuiltInCategory.StructuralColumns or BuiltInCategory.StructuralFraming or BuiltInCategory.StructuralTrusses => ("2.1", "Frame"),
             BuiltInCategory.Floors or BuiltInCategory.SlabEdges => ("2.2", "Upper floors"),
             BuiltInCategory.Roofs or BuiltInCategory.Fascias or BuiltInCategory.Gutters or BuiltInCategory.RoofSoffits or BuiltInCategory.Eaves or
                 BuiltInCategory.Downpipes or BuiltInCategory.RoofDrains or BuiltInCategory.RoofWindows or BuiltInCategory.Chimneys => ("2.3", "Roof"),
@@ -227,7 +227,7 @@ public static class CostPlanning
             BuiltInCategory.Floors when OnLowest(document, element) => "A1030",
             BuiltInCategory.SlabEdges when OnLowest(document, element) => "A1030",
             BuiltInCategory.Pads => "G1030",
-            BuiltInCategory.Columns or BuiltInCategory.StructuralColumns or BuiltInCategory.StructuralFraming or BuiltInCategory.Floors or BuiltInCategory.SlabEdges => "B1010",
+            BuiltInCategory.Columns or BuiltInCategory.StructuralColumns or BuiltInCategory.StructuralFraming or BuiltInCategory.StructuralTrusses or BuiltInCategory.Floors or BuiltInCategory.SlabEdges => "B1010",
             BuiltInCategory.Roofs or BuiltInCategory.Fascias or BuiltInCategory.Gutters or BuiltInCategory.RoofSoffits or BuiltInCategory.Eaves or
                 BuiltInCategory.Downpipes or BuiltInCategory.RoofDrains => "B3010",
             BuiltInCategory.RoofWindows => "B3020",

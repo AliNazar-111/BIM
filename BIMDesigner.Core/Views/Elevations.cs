@@ -82,6 +82,10 @@ public static class Elevations
                 case Architecture.BeamSystem system:
                     points.AddRange(system.Boundary);
                     break;
+                case Architecture.Truss truss:
+                    points.Add(truss.Start);
+                    points.Add(truss.End);
+                    break;
             }
         }
 

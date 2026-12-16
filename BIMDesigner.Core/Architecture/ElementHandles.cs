@@ -35,7 +35,7 @@ public static class ElementHandles
 {
     /// <summary>Whether an element has handles of this kind.</summary>
     public static bool Has(Element element) =>
-        element is Railing or Beam or Toposurface or GroundRegion or BeamSystem or Ramp or SitePad or PropertyLine or RoomSeparator or CavityBarrier or Annotation.DetailLine or Annotation.RepeatingDetail or AreaBoundary or Annotation.FilledRegion or Mass or Callout { Parent.Kind: ViewKind.FloorPlan } or ScopeBox;
+        element is Railing or Beam or Truss or Toposurface or GroundRegion or BeamSystem or Ramp or SitePad or PropertyLine or RoomSeparator or CavityBarrier or Annotation.DetailLine or Annotation.RepeatingDetail or AreaBoundary or Annotation.FilledRegion or Mass or Callout { Parent.Kind: ViewKind.FloorPlan } or ScopeBox;
 
     /// <summary>The most spot levels shown with handles: past that the ground is reshaped by reading its points in again.</summary>
     public const int MostPoints = 2000;
@@ -79,6 +79,14 @@ public static class ElementHandles
                 var level = document.FindLevel(separator.LevelId)?.Elevation ?? 0;
                 handles.Add(new ElementHandle("start", separator.Start, level, false, HandleShape.End));
                 handles.Add(new ElementHandle("end", separator.End, level, false, HandleShape.End));
+                break;
+            }
+
+            case Truss truss:
+            {
+                var bears = Trusses.Elevation(document, truss);
+                handles.Add(new ElementHandle("start", truss.Start, bears, false, HandleShape.End));
+                handles.Add(new ElementHandle("end", truss.End, bears, false, HandleShape.End));
                 break;
             }
 
@@ -272,6 +280,18 @@ public static class ElementHandles
                 }
 
                 return ($"{Units.Metres(beam.Length, "0.00")}, its underside at {Units.Bare(Beams.Bottom(document, beam, 0))} and {Units.Bare(Beams.Bottom(document, beam, 1))}.", handle.Key);
+            }
+
+            case Truss truss:
+            {
+                switch (handle.Key)
+                {
+                    case "start": truss.Start = to; break;
+                    case "end": truss.End = to; break;
+                    default: return (string.Empty, handle.Key);
+                }
+
+                return ($"A span of {Units.Metres(truss.Length, "0.00")}, {Trusses.PanelsOf(Trusses.TypeOf(document, truss))} panels.", handle.Key);
             }
 
             case RoomSeparator separator:
@@ -646,6 +666,7 @@ public static class ElementHandles
     {
         Railing railing => (railing.Path.ToList(), railing.Closed, railing.Bulges.ToList()),
         Beam beam => (beam.Start, beam.End, beam.StartOffset, beam.EndOffset),
+        Truss truss => (truss.Start, truss.End, truss.Offset),
         RoomSeparator separator => (separator.Start, separator.End),
         CavityBarrier barrier => (barrier.Start, barrier.End),
         Annotation.DetailLine detail => (detail.Start, detail.End),
@@ -674,6 +695,9 @@ public static class ElementHandles
                 break;
             case (Beam beam, ValueTuple<Point2D, Point2D, double, double> state):
                 (beam.Start, beam.End, beam.StartOffset, beam.EndOffset) = state;
+                break;
+            case (Truss truss, ValueTuple<Point2D, Point2D, double> state):
+                (truss.Start, truss.End, truss.Offset) = state;
                 break;
             case (RoomSeparator separator, ValueTuple<Point2D, Point2D> state):
                 (separator.Start, separator.End) = state;

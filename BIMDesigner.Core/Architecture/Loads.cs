@@ -155,7 +155,11 @@ public static class Loads
     /// </summary>
     private static double Reach(BimDocument document, Slab floor, Point2D from, Vector2D way, double height, Wall? own = null, Column? column = null)
     {
-        if (!floor.Contains(from + way * 50)) return 0;
+        // Whether the floor runs that way: a little along it, or a little either side of that - from a column on the floor's edge the way along the edge is on its
+        // boundary, which is inside along some edges and outside along others; taken as inside where the floor is either side of it.
+        var probe = from + way * 50;
+        var aside = way.PerpendicularLeft() * 50;
+        if (!floor.Contains(probe) && !floor.Contains(probe + aside) && !floor.Contains(probe - aside)) return 0;
         const double far = 30000;
         var to = from + way * far;
         var nearest = far;

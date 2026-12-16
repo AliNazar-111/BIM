@@ -130,6 +130,12 @@ public static class ModelMeshBuilder
             meshes.AddRange(SteelJoints.Meshes(document, beam));
         });
 
+        // Trusses, their chords and webs (round 237).
+        Each(document.All<Truss>(), truss =>
+        {
+            if (Trusses.Mesh(document, truss) is { } trussMesh) meshes.Add(trussMesh);
+        });
+
         // Cavity barriers, up from the ceilings to the floors and roofs over them.
         Each(document.All<CavityBarrier>(), barrier =>
         {

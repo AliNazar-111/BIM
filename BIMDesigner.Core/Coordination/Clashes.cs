@@ -162,7 +162,7 @@ public static class ClashDetective
             return test;
         }
 
-        var structure = new[] { BuiltInCategory.StructuralFraming, BuiltInCategory.StructuralColumns, BuiltInCategory.Columns };
+        var structure = new[] { BuiltInCategory.StructuralFraming, BuiltInCategory.StructuralTrusses, BuiltInCategory.StructuralColumns, BuiltInCategory.Columns };
         var openings = new[] { BuiltInCategory.Doors, BuiltInCategory.Windows, BuiltInCategory.RoofWindows };
         var fittings = new[]
         {
@@ -181,7 +181,7 @@ public static class ClashDetective
         return new[]
         {
             Insulated(Test("Pipes and ducts into structure", ClashKind.Hard, services,
-                new[] { BuiltInCategory.StructuralFraming, BuiltInCategory.StructuralColumns, BuiltInCategory.Columns, BuiltInCategory.StructuralFoundations }, 0)),
+                new[] { BuiltInCategory.StructuralFraming, BuiltInCategory.StructuralTrusses, BuiltInCategory.StructuralColumns, BuiltInCategory.Columns, BuiltInCategory.StructuralFoundations }, 0)),
             Insulated(Test("Pipes and ducts into each other", ClashKind.Hard, services, services, 0)),
             Test("Pipes and ducts across doors and windows", ClashKind.Hard, services, openings),
             Test("Structure through doors and windows", ClashKind.Hard, structure, openings),
@@ -273,7 +273,7 @@ public static class ClashDetective
         BuiltInCategory.Callouts or BuiltInCategory.ViewTemplates or BuiltInCategory.RevisionClouds or BuiltInCategory.KeynoteTags or
         BuiltInCategory.SpotElevations or BuiltInCategory.PropertyLines or BuiltInCategory.DetailLines or BuiltInCategory.FilledRegions or BuiltInCategory.AreaBoundaries or BuiltInCategory.Areas or BuiltInCategory.DetailComponents or BuiltInCategory.Masses or BuiltInCategory.Topography or
         BuiltInCategory.WallOpenings or BuiltInCategory.ShaftOpenings or BuiltInCategory.Entourage or BuiltInCategory.RoomSeparationLines or
-        BuiltInCategory.PipingSystems or BuiltInCategory.DuctSystems or BuiltInCategory.ElectricalCircuits or BuiltInCategory.RasterImages or BuiltInCategory.ScopeBoxes);
+        BuiltInCategory.PipingSystems or BuiltInCategory.DuctSystems or BuiltInCategory.ElectricalCircuits or BuiltInCategory.RasterImages or BuiltInCategory.ScopeBoxes or BuiltInCategory.StructuralLoads);
 
     /// <summary>Each element's solid, from its 3D meshes - a curtain panel's with its wall.</summary>
     // What one build of the model is made into for clash tests, kept with it: the tests run on it in turn find it made.

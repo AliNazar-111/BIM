@@ -32,7 +32,7 @@ public sealed class ViewFiltersWindow : System.Windows.Window
     public static readonly BuiltInCategory[] Categories =
     {
         BuiltInCategory.Walls, BuiltInCategory.Doors, BuiltInCategory.Windows, BuiltInCategory.Floors, BuiltInCategory.Ceilings, BuiltInCategory.Roofs,
-        BuiltInCategory.Columns, BuiltInCategory.StructuralFraming, BuiltInCategory.Stairs, BuiltInCategory.Ramps, BuiltInCategory.Railings, BuiltInCategory.Rooms,
+        BuiltInCategory.Columns, BuiltInCategory.StructuralFraming, BuiltInCategory.StructuralTrusses, BuiltInCategory.Stairs, BuiltInCategory.Ramps, BuiltInCategory.Railings, BuiltInCategory.Rooms,
         BuiltInCategory.Furniture, BuiltInCategory.Casework, BuiltInCategory.PlumbingFixtures, BuiltInCategory.SpecialtyEquipment, BuiltInCategory.LightingFixtures,
         BuiltInCategory.LightingDevices, BuiltInCategory.ElectricalFixtures, BuiltInCategory.ElectricalEquipment, BuiltInCategory.MechanicalEquipment,
         BuiltInCategory.FireAlarmDevices, BuiltInCategory.Sprinklers, BuiltInCategory.Chimneys, BuiltInCategory.RoofWindows, BuiltInCategory.Planting, BuiltInCategory.GenericModels

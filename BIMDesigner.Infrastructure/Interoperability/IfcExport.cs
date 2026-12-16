@@ -289,6 +289,7 @@ public static partial class IfcExport
             foreach (var footing in _document.Elements.Where(Footings.IsFoundation).ToList()) ExportFooting(footing);
             foreach (var ground in _document.All<Toposurface>()) ExportGround(ground);
             foreach (var system in _document.All<BeamSystem>()) ExportBeamSystem(system);
+            foreach (var truss in _document.All<Truss>()) ExportTruss(truss);
             Step("Fittings and furniture", 0.45);
             foreach (var component in _document.All<Component>()) ExportComponent(component);
             foreach (var shaped in _document.All<PolygonWall>()) ExportPolygonWall(shaped);
@@ -2834,6 +2835,76 @@ public static partial class IfcExport
                     b.ObjectPlacement = OnStorey();
                     b.Representation = TessellatedBody(new[] { mesh }, storeyElevation);
                 }));
+            }
+        }
+
+        /// <summary>
+        /// A truss as an IfcElementAssembly, a TRUSS (round 237), made up of its members - each an IfcMember, its chords CHORDs and its webs
+        /// MEMBERs - every one its own body, section, material and Pset_MemberCommon; the truss its layout, span, height and weight.
+        /// </summary>
+        private void ExportTruss(Truss truss)
+        {
+            var meshes = Trusses.MemberMeshes(_document, truss);
+            if (meshes.Count == 0) return;
+
+            var type = Trusses.TypeOf(_document, truss);
+            var storey = StoreyOf(truss);
+            var storeyElevation = _document.FindLevel(truss.LevelId)?.Elevation ?? 0;
+            IfcObjectPlacement OnStorey() => New<IfcLocalPlacement>(placement =>
+            {
+                placement.PlacementRelTo = storey?.ObjectPlacement;
+                placement.RelativePlacement = Placement(Point3D(0, 0, 0));
+            });
+
+            var assembly = New<IfcElementAssembly>(a =>
+            {
+                a.GlobalId = truss.Id.ToIfc();
+                a.Name = type.Name;
+                a.Tag = truss.Mark;
+                a.PredefinedType = IfcElementAssemblyTypeEnum.TRUSS;
+                a.AssemblyPlace = IfcAssemblyPlaceEnum.NOTDEFINED;
+                a.ObjectPlacement = OnStorey();
+            });
+            Contain(truss, assembly);
+            WriteSet(assembly, "Truss", new Dictionary<string, IfcValue?>
+            {
+                ["Layout"] = new IfcLabel(EnumText.Humanise(type.Layout)),
+                ["Span"] = new IfcPositiveLengthMeasure(Math.Max(1, truss.Length)),
+                ["OverallHeight"] = new IfcPositiveLengthMeasure(Math.Max(1, Math.Round(Trusses.OverallHeight(_document, truss)))),
+                ["Panels"] = new IfcCountMeasure(Trusses.PanelsOf(type)),
+                ["Members"] = new IfcCountMeasure(meshes.Count),
+                ["BearingChord"] = new IfcLabel(EnumText.Humanise(type.IsPitched ? TrussBearing.Bottom : truss.Bearing)),
+                ["TopChordHeldAt"] = new IfcLabel(EnumText.Humanise(truss.TopChordHeld)),
+                ["BottomChordHeldAt"] = new IfcLabel(EnumText.Humanise(truss.BottomChordHeld)),
+                ["Mass"] = new IfcReal(Math.Round(Trusses.Mass(_document, truss), 1)),
+                ["LoadBearing"] = new IfcBoolean(true)
+            });
+
+            var number = 0;
+            foreach (var (member, mesh) in meshes)
+            {
+                var index = number++;
+                var length = Core.Architecture.AnalyticalModel.Distance(member.From, member.To);
+                var part = New<IfcMember>(m =>
+                {
+                    m.GlobalId = IfcGloballyUniqueId.ConvertToBase64(Derived(truss.Id, "member", index));
+                    m.Name = member.Role switch { TrussRole.TopChord => "Top chord", TrussRole.BottomChord => "Bottom chord", _ => "Web" };
+                    m.Description = member.Type.Name;
+                    m.PredefinedType = member.Role == TrussRole.Web ? IfcMemberTypeEnum.MEMBER : IfcMemberTypeEnum.CHORD;
+                    m.ObjectPlacement = OnStorey();
+                    m.Representation = TessellatedBody(new[] { mesh }, storeyElevation);
+                });
+                Aggregate(assembly, part);
+                MadeOfNamed(part, StructuralMaterial(member.Type.Material), member.Type.MaterialId);
+                var run = Math.Sqrt(Math.Pow(member.To.X - member.From.X, 2) + Math.Pow(member.To.Y - member.From.Y, 2));
+                WriteSet(part, "Pset_MemberCommon", new Dictionary<string, IfcValue?>
+                {
+                    ["Reference"] = new IfcIdentifier(member.Type.Name),
+                    ["Span"] = new IfcPositiveLengthMeasure(Math.Max(1, length)),
+                    ["Slope"] = new IfcPlaneAngleMeasure(Math.Atan2(member.To.Z - member.From.Z, Math.Max(1e-6, run))),
+                    ["LoadBearing"] = new IfcBoolean(true),
+                    ["IsExternal"] = new IfcBoolean(false)
+                });
             }
         }
 

@@ -607,6 +607,9 @@
                                 <RadioButton x:Name="BraceTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.Brace}"
                                              Content="Brace" Checked="OnToolChanged"
                                              ToolTip="Brace: click where its foot is and where its top is - it runs up from this level to the one over it, pinned to the columns and beams it meets, and carries the frame's sideways loads in the analysis. Hollow sections - CHS, SHS and HSS - or any beam type; Crossed puts in an X. Its Properties say how slender it is against the 180 (UK) or 200 (US) a brace is kept to"/>
+                                <RadioButton x:Name="TrussTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.Truss}"
+                                             Content="Truss" Checked="OnToolChanged"
+                                             ToolTip="Truss: click where it bears at one end and where it bears at the other - on a column, a beam or a wall - and it stands on this level, its members laid out by its type: Pratt, Howe and Warren with parallel chords, Pratt and Howe pitched, or a timber Fink trussed rafter. In the analysis its chords run on through the panel points and its webs are pinned, so each member works in tension or compression; a pitched roof over trusses loads their top chords"/>
                                 <RadioButton x:Name="JoistsTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.Joists}"
                                              Content="Joists" Checked="OnToolChanged"
                                              ToolTip="Joist layout: click the corners of the outline the joists fill. They run across the short way at the spacing on the option bar - 400 is usual - and stop short of a stairwell or shaft in the floor they carry, trimmers across its ends. Joist Direction in Properties turns them"/>
@@ -630,6 +633,20 @@
                                 <Button x:Name="BarScheduleButton" Style="{StaticResource RibbonButton}" Tag="{StaticResource Icon.BarSchedule}"
                                         Content="Bar Schedule" Click="OnBarSchedule"
                                         ToolTip="Bar Schedule: the steel in the reinforced footings, rafts, ground beams and piles - each bar mark by member, its size, how many, how long and its shape code as BS 8666 schedules it (a bar list in the US), each size's mass, and the fabric. Put it on a sheet from Place"/>
+                            </StackPanel>
+                        </HeaderedContentControl>
+
+                        <HeaderedContentControl Header="Loads" Style="{StaticResource RibbonPanel}">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="PointLoadTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.PointLoad}"
+                                             Content="Point Load" Checked="OnToolChanged"
+                                             ToolTip="Point Load: click where a tank, a piece of plant or a post's load is - kN, down unless set otherwise. It goes on what is under it at this level: a column, a beam, a bearing wall's head, a floor or roof plate, or a floor that spans onto its beams and walls, shared between those either side. Dead, imposed, roof imposed or snow, in that case of the loading"/>
+                                <RadioButton x:Name="LineLoadTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.LineLoad}"
+                                             Content="Line Load" Checked="OnToolChanged"
+                                             ToolTip="Line Load: click where it starts and where it ends - kN/m, a heavy partition, a balustrade, a wall built on the floor. Along the beams and wall heads it runs on, or across the floor it is over"/>
+                                <RadioButton x:Name="AreaLoadTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.AreaLoad}"
+                                             Content="Area Load" Checked="OnToolChanged"
+                                             ToolTip="Area Load: click the corners of the area and the first again to close it - kN/m², a store, a plant deck, a roof garden. On the floors and roofs under it, the whole of each or the part it covers"/>
                             </StackPanel>
                         </HeaderedContentControl>
 
@@ -2280,6 +2297,36 @@
                              ToolTip="How far above that level its top is: 0 at the level, where the beam meets the column"/>
                     <CheckBox x:Name="BraceCrossedBox" Content="Crossed" VerticalAlignment="Center" Margin="12,0,0,0" Click="OnBraceOptionChanged"
                               ToolTip="Two braces at once, one each way across the bay - an X"/>
+                </StackPanel>
+
+                <StackPanel x:Name="TrussOptions" Orientation="Horizontal" Visibility="Collapsed">
+                    <TextBlock Text="Truss" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="TrussTypePicker" Style="{StaticResource OptionCombo}" MinWidth="200"
+                              DisplayMemberPath="Name" SelectionChanged="OnTrussOptionChanged"
+                              ToolTip="Its type: its layout, panels, depth or pitch, and the sections of its chords and webs"/>
+                    <TextBlock Text="Offset" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                    <TextBox x:Name="TrussOffsetBox" MinWidth="50" VerticalAlignment="Center" LostFocus="OnTrussOptionChanged"
+                             ToolTip="How far above this level it bears: 0 with its bearing chord's underside at the level, on the column tops there"/>
+                    <TextBlock Text="Bearing" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                    <ComboBox x:Name="TrussBearingPicker" Style="{StaticResource OptionCombo}" MinWidth="80" SelectionChanged="OnTrussOptionChanged"
+                              ToolTip="Which chord it bears on: its bottom, standing on what holds it, or its top, hung from it. A pitched truss bears on its bottom chord"/>
+                </StackPanel>
+
+                <StackPanel x:Name="LoadOptions" Orientation="Horizontal" Visibility="Collapsed">
+                    <TextBlock x:Name="LoadOptionsTitle" Text="Point load" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="LoadNaturePicker" Style="{StaticResource OptionCombo}" MinWidth="110" SelectionChanged="OnLoadOptionChanged"
+                              ToolTip="What it is: dead - built and always there - imposed, the roofs' imposed load, or snow; it goes in that case of the loading"/>
+                    <TextBox x:Name="LoadValueBox" MinWidth="50" Margin="12,0,0,0" VerticalAlignment="Center" LostFocus="OnLoadOptionChanged"
+                             ToolTip="How much: kN at a point, kN/m along a line, kN/m² over an area"/>
+                    <TextBlock x:Name="LoadUnitText" Text="kN" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                    <ComboBox x:Name="LoadWayPicker" Style="{StaticResource OptionCombo}" MinWidth="70" Margin="12,0,0,0" SelectionChanged="OnLoadOptionChanged"
+                              ToolTip="The way it pushes: down, as a weight does, or up, or across the plan"/>
+                    <TextBlock Text="Offset" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                    <TextBox x:Name="LoadOffsetBox" MinWidth="50" VerticalAlignment="Center" LostFocus="OnLoadOptionChanged"
+                             ToolTip="How far above this level it is: 0 on the floor at the level"/>
+                    <TextBlock Text="What" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                    <TextBox x:Name="LoadDescriptionBox" MinWidth="110" VerticalAlignment="Center" LostFocus="OnLoadOptionChanged"
+                             ToolTip="What it is, said with it in the loading: water tank, plant, store"/>
                 </StackPanel>
 
                 <StackPanel x:Name="TerrainOptions" Orientation="Horizontal" Visibility="Collapsed">

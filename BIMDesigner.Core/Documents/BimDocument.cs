@@ -3498,6 +3498,7 @@ public sealed class BimDocument
         foreach (var ramp in RampType.Library()) document.AddType(ramp);
         foreach (var railing in RailingType.Library()) document.AddType(railing);
         foreach (var beam in BeamType.Library()) document.AddType(beam);
+        foreach (var truss in TrussType.Library(document.TypesOf<BeamType>())) document.AddType(truss);
         foreach (var pipe in Mep.PipeType.Library()) document.AddType(pipe);
         foreach (var duct in Mep.DuctType.Library()) document.AddType(duct);
         foreach (var tray in Mep.CableTrayType.Library()) document.AddType(tray);

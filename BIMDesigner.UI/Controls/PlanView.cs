@@ -229,6 +229,14 @@ public enum PlanTool
     /// <summary>A brace from its foot on this level to its top on the level over it - or two, crossed (round 234).</summary>
     Brace,
 
+    /// <summary>A truss from where it bears at one end to where it bears at the other, on this level (round 237).</summary>
+    Truss,
+
+    /// <summary>Loads placed on the structure: at a point, along a line, over an area (round 236).</summary>
+    PointLoad,
+    LineLoad,
+    AreaLoad,
+
     /// <summary>A spot level on the ground at each click, at the height the option bar says.</summary>
     Terrain,
 
@@ -1344,7 +1352,11 @@ public partial class PlanView : FrameworkElement
         PlanTool.Ramp => "Click where the ramp starts, then which way it runs: up from the ground to this storey's floor, or - from the edge of a floor, a doorway or a terrace - down to the ground. Its flights and landings it lays out itself, as Approved Document M or the ADA asks at the gradient on the option bar.",
         PlanTool.Railing => "Click along where the railing runs - each corner - and double-click where it ends, or click its first point to take it all the way round. It stands on the floor, balcony or terrace under it. To guard a whole balcony or terrace, pick it and use Guard Edges.",
         PlanTool.Beam => "Click where the beam starts, then where it ends: it hangs from this level, its top there, under the floor it carries - the next starts where it ended. Type and offset are on the option bar; Esc to stop.",
+        PlanTool.Truss => "Click where the truss bears at one end - on a column, a beam or a wall - then where it bears at the other. It stands on this level, its bearing chord's underside there; type, offset and bearing chord are on the option bar; Esc to stop.",
         PlanTool.Brace => "Click where the brace's foot is, then where its top is: it runs up from this level to the one over it, pinned to the columns and beams it meets. Type, top level, offsets and Crossed - an X, two at once - are on the option bar; Esc to stop.",
+        PlanTool.PointLoad => "Click where the load is: it goes on what is under it at this level - a column, a beam, a bearing wall's head, a floor or roof plate, or a floor that spans onto its beams and walls - in the case of the nature on the option bar.",
+        PlanTool.LineLoad => "Click where the line load starts, then where it ends: along the beams and wall heads it runs on, or across the floor it is over.",
+        PlanTool.AreaLoad => "Click the corners of the area the load is over, and its first again to close it - or double-click: on the floors and roofs under it, the whole of each or the part.",
         PlanTool.RoomSeparator => "Click where the room separator starts, then where it ends: rooms are bounded by it where there is no wall - the next starts where it ended. Esc to stop.",
         PlanTool.CavityBarrier => "Click where the cavity barrier starts, then where it ends: it closes the void over the ceilings, or the roof space, up to the floor or roof over it - along the line of a wall that stops short, or across a large void. The next starts where it ended. Esc to stop.",
         PlanTool.DetailLine => "Click where the detail line starts, then where it ends - or type its length: the next starts where it ended. Esc to stop.",
@@ -1549,6 +1561,8 @@ public partial class PlanView : FrameworkElement
                       | CancelRailing()
                       | CancelBeam()
                       | CancelBrace()
+                      | CancelTruss()
+                      | CancelLineLoad()
                       | CancelRoomSeparator()
                       | CancelCavityBarrier()
                       | CancelDetailLine()
@@ -2008,6 +2022,16 @@ public partial class PlanView : FrameworkElement
             _cursorModel = SnapPoint(raw, null, out _cursorIsSnapped);
             BraceHover(_cursorModel);
         }
+        else if (ActiveTool == PlanTool.Truss)
+        {
+            _cursorModel = SnapPoint(raw, null, out _cursorIsSnapped);
+            TrussHover(_cursorModel);
+        }
+        else if (ActiveTool is PlanTool.PointLoad or PlanTool.LineLoad)
+        {
+            _cursorModel = SnapPoint(raw, null, out _cursorIsSnapped);
+            LineLoadHover(_cursorModel);
+        }
         else if (ActiveTool == PlanTool.Pipe)
         {
             _cursorModel = raw;
@@ -2054,7 +2078,7 @@ public partial class PlanView : FrameworkElement
             _cursorIsSnapped = false;
             GroundHover(_cursorModel);
         }
-        else if (ActiveTool is PlanTool.Region or PlanTool.Joists or PlanTool.Pad or PlanTool.PropertyLine or PlanTool.FilledRegion || ActiveTool == PlanTool.Mass)
+        else if (ActiveTool is PlanTool.Region or PlanTool.Joists or PlanTool.Pad or PlanTool.PropertyLine or PlanTool.FilledRegion or PlanTool.AreaLoad || ActiveTool == PlanTool.Mass)
         {
             _cursorModel = SnapPoint(raw, null, out _cursorIsSnapped);
             OutlineHover(_cursorModel);
@@ -2521,6 +2545,18 @@ public partial class PlanView : FrameworkElement
                 ClickBrace(SnapPoint(raw, null, out _));
                 return;
 
+            case PlanTool.Truss:
+                ClickTruss(SnapPoint(raw, null, out _));
+                return;
+
+            case PlanTool.PointLoad:
+                ClickPointLoad(SnapPoint(raw, null, out _));
+                return;
+
+            case PlanTool.LineLoad:
+                ClickLineLoad(SnapPoint(raw, null, out _));
+                return;
+
             case PlanTool.RoomSeparator:
                 ClickRoomSeparator(SnapPoint(raw, null, out _));
                 return;
@@ -2576,7 +2612,7 @@ public partial class PlanView : FrameworkElement
                 PlaceAreaAt(raw);
                 return;
 
-            case PlanTool.Region or PlanTool.Joists or PlanTool.Pad or PlanTool.PropertyLine or PlanTool.FilledRegion:
+            case PlanTool.Region or PlanTool.Joists or PlanTool.Pad or PlanTool.PropertyLine or PlanTool.FilledRegion or PlanTool.AreaLoad:
                 if (e.ClickCount == 2 && FinishOutline()) return;
                 ClickOutline(SnapPoint(raw, null, out _));
                 return;
@@ -6874,8 +6910,10 @@ public partial class PlanView : FrameworkElement
         foreach (var ramp in RampsAt(model)) yield return ramp;
         foreach (var railing in RailingsAt(model)) yield return railing;
         foreach (var beam in BeamsAt(model)) yield return beam;
+        foreach (var truss in TrussesAt(model)) yield return truss;
         foreach (var separator in RoomSeparatorsAt(model)) yield return separator;
         foreach (var barrier in CavityBarriersAt(model)) yield return barrier;
+        foreach (var load in PlacedLoadsAt(model)) yield return load;
         foreach (var valve in ValvesAt(model)) yield return valve;
         foreach (var pipe in PipesAt(model)) yield return pipe;
         foreach (var duct in DuctsAt(model)) yield return duct;
@@ -7059,6 +7097,8 @@ public partial class PlanView : FrameworkElement
         DrawRailingPreview(dc);
         DrawBeamPreview(dc);
         DrawBracePreview(dc);
+        DrawTrussPreview(dc);
+        DrawLineLoadPreview(dc);
         DrawRoomSeparatorPreview(dc);
         DrawCavityBarrierPreview(dc);
         DrawDetailLinePreview(dc);
