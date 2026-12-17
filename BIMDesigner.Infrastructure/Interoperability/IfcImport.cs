@@ -2070,7 +2070,9 @@ public static class IfcImport
             IfcDistributionSystemEnum.GAS or IfcDistributionSystemEnum.FUEL => SystemKind.Gas,
             IfcDistributionSystemEnum.FIREPROTECTION => SystemKind.Sprinkler,
             IfcDistributionSystemEnum.EXHAUST => SystemKind.ExtractAir,
-            IfcDistributionSystemEnum.VENTILATION or IfcDistributionSystemEnum.AIRCONDITIONING => SystemKind.SupplyAir,
+            // Air its name says returns or comes from outside; otherwise supplied.
+            IfcDistributionSystemEnum.VENTILATION or IfcDistributionSystemEnum.AIRCONDITIONING =>
+                KindFromName($"{system.Name} {system.LongName}".ToLowerInvariant()) is (SystemKind.ReturnAir or SystemKind.OutsideAir or SystemKind.ExtractAir) and var named ? named : SystemKind.SupplyAir,
             _ => KindFromName($"{system.Name} {system.LongName}".ToLowerInvariant())
         };
 
@@ -2085,6 +2087,7 @@ public static class IfcImport
             : name.Contains("sprinkler") || name.Contains("fire protection") ? SystemKind.Sprinkler
             : name.Contains("gas") ? SystemKind.Gas
             : name.Contains("extract") || name.Contains("exhaust") ? SystemKind.ExtractAir
+            : name.Contains("return air") || System.Text.RegularExpressions.Regex.IsMatch(name, @"^return\b") ? SystemKind.ReturnAir
             : name.Contains("supply air") || name.Contains("ventilation") ? SystemKind.SupplyAir
             : name.Contains("outside air") || name.Contains("intake") || name.Contains("fresh air") ? SystemKind.OutsideAir
             : null;

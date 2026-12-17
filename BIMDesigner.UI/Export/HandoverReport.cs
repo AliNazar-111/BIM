@@ -60,6 +60,10 @@ public static class HandoverReport
             new[] { AssetKind.Chiller, AssetKind.FanCoilUnit, AssetKind.ChilledBeam },
             "They cool the building: the chiller chills water that the fan coil units and chilled beams take the heat out of the rooms with.",
             "Each room or zone is held at its thermostat's setting by the valves on its fan coil units or beams; the chiller follows the load. Keep heating and cooling from fighting: set the cooling a few degrees above the heating."),
+        ("Air handling",
+            new[] { AssetKind.AirHandlingUnit, AssetKind.VavBox },
+            "They supply the building's air: the air handling unit filters it, heats or cools it and blows it along the ducts, the VAV boxes vary how much each zone has, and the return grilles bring it back.",
+            "Each zone's thermostat sets its VAV box between its least and its most airflow; the air handling unit runs to its time schedule. Change its filters as its upkeep below says - blocked filters cut the air it moves."),
         ("Ventilation",
             new[] { AssetKind.HeatRecoveryUnit, AssetKind.ExtractUnit, AssetKind.ExtractFan, AssetKind.CookerHood, AssetKind.BackgroundVentilator },
             "They change the home's air, taking out the damp and the stale and bringing in fresh.",
@@ -521,7 +525,7 @@ public static class HandoverReport
     private static void Labels(ReportDocument report, BimDocument document, IReadOnlyList<Asset> assets, bool us, DateOnly today)
     {
         var equipment = assets.Where(asset => asset.Kind is AssetKind.GasBoiler or AssetKind.OilBoiler or AssetKind.ElectricBoiler or AssetKind.HeatPump or AssetKind.HotWaterCylinder
-            or AssetKind.HeatRecoveryUnit or AssetKind.ExtractUnit or AssetKind.ConsumerUnit or AssetKind.SprinklerValve or AssetKind.Equipment).ToList();
+            or AssetKind.HeatRecoveryUnit or AssetKind.ExtractUnit or AssetKind.AirHandlingUnit or AssetKind.ConsumerUnit or AssetKind.SprinklerValve or AssetKind.Equipment).ToList();
         if (equipment.Count == 0) return;
         report.NewPage();
         report.Heading("Labels to fix to the equipment");

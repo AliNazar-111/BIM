@@ -19,16 +19,32 @@ public sealed record DuctNetwork(MepSystem System, IReadOnlyDictionary<Duct, Duc
 
     /// <summary>The air each valve or terminal on it carries at the high rate, l/s.</summary>
     public IReadOnlyDictionary<Component, double> Draws { get; init; } = new Dictionary<Component, double>();
+
+    /// <summary>The air each VAV box a duct reaches passes at its design, l/s: what the terminals beyond it carry, or its most with none beyond it.</summary>
+    public IReadOnlyDictionary<Component, double> Boxes { get; init; } = new Dictionary<Component, double>();
+
+    /// <summary>The terminals beyond each VAV box with any: those whose way back to the unit passes through it.</summary>
+    public IReadOnlyDictionary<Component, IReadOnlyList<Component>> Beyond { get; init; } = new Dictionary<Component, IReadOnlyList<Component>>();
+
+    /// <summary>The VAV box each duct leaving one leaves.</summary>
+    public IReadOnlyDictionary<Duct, Component> Leaving { get; init; } = new Dictionary<Duct, Component>();
 }
 
 /// <summary>The pressure the air loses on its way between the unit and one valve, Pa: along the ducts, at their bends and tees, and through the valve; and how far it goes, mm.</summary>
 public sealed record DuctPath(Component Terminal, double Friction, double Fittings, double Device, double Length)
 {
-    public double Pressure => Friction + Fittings + Device;
+    /// <summary>What the air loses through the VAV boxes on its way, Pa.</summary>
+    public double Boxes { get; init; }
+
+    public double Pressure => Friction + Fittings + Device + Boxes;
 }
 
 /// <summary>A system's index run - the path that loses the most - what it loses and how, the longest run, and the air the system moves.</summary>
-public sealed record DuctIndex(double Pressure, double Friction, double Fittings, double Device, double Longest, double Flow, Component? Furthest);
+public sealed record DuctIndex(double Pressure, double Friction, double Fittings, double Device, double Longest, double Flow, Component? Furthest)
+{
+    /// <summary>What it loses through VAV boxes, Pa.</summary>
+    public double Boxes { get; init; }
+}
 
 /// <summary>Where a duct runs: inside the heated home, in a cold loft, or elsewhere outside it.</summary>
 public enum DuctPlace
@@ -65,6 +81,12 @@ public enum DuctPlace
 /// and by heat (9.14), and any fire and smoke damper with a smoke detector in its ductwork (9.8, 9.22).
 /// Through a house's protected stair enclosure a duct is rigid steel (2.9 b), and the stair's ventilation
 /// serves nothing else (2.9 c).
+///
+/// An air handling unit's systems (round 244): a VAV box passes on the air of the diffusers beyond it - its
+/// outlet joined to its inlet in the trace - and the air loses its maker's loss through it; each diffuser
+/// and grille carries its rated airflow, the intake and exhaust what the unit takes in and lets out; return
+/// air's tees converge as an extract's do. Its ducts are kept to what its fans have for them, with no home's
+/// Table 1.8 or 2.5 m/s, and its supply insulated as Approved Document L Volume 2's Table 4.6 asks (AirHandling).
 /// </summary>
 public static class DuctNetworks
 {
@@ -179,10 +201,13 @@ public static class DuctNetworks
         flows ??= Ventilation.TerminalFlows(document);
         var ducts = DuctsOf(document, system);
         var points = new List<Point3D>();
+        var aliases = new List<(Point3D At, int Node)>();
         int? Find(Point3D at)
         {
             for (var i = 0; i < points.Count; i++)
                 if (Distance(points[i], at) <= Touch) return i;
+            foreach (var alias in aliases)
+                if (Distance(alias.At, at) <= Touch) return alias.Node;
             return null;
         }
 
@@ -191,6 +216,19 @@ public static class DuctNetworks
             if (Find(at) is { } found) return found;
             points.Add(at);
             return points.Count - 1;
+        }
+
+        // A VAV box passes its air on: the ducts leaving its outlet go on from where its inlet's duct reaches it.
+        var members = MepSystems.MembersOf(document, system);
+        var boxAt = new Dictionary<int, Component>();
+        foreach (var box in members.Where(member => document.FindType<ComponentType>(member.TypeId)?.Form == ComponentForm.VavBox))
+        {
+            var spigots = Connectors.Placed(document, box).Where(placed => placed.Connector.Kind == system.Kind && placed.Connector.Domain == ConnectorDomain.Duct).ToList();
+            var inlets = spigots.Where(placed => placed.Connector.Direction == ConnectorFlow.In).ToList();
+            if (inlets.Count == 0) continue;
+            var node = Node(inlets[0].At);
+            if (!boxAt.TryAdd(node, box)) continue;
+            foreach (var outlet in spigots.Where(placed => placed.Connector.Direction == ConnectorFlow.Out)) aliases.Add((outlet.At, node));
         }
 
         var links = new Dictionary<int, List<(Duct Duct, int To)>>();
@@ -203,28 +241,31 @@ public static class DuctNetworks
             (links.TryGetValue(b, out var fromB) ? fromB : links[b] = new()).Add((duct, a));
         }
 
-        var draws = new Dictionary<int, (double Flow, int Count)>();
         var at = new Dictionary<Component, int>();
-        var drawn = new Dictionary<Component, double>();
-        var members = MepSystems.MembersOf(document, system);
         foreach (var member in members)
             foreach (var placed in Connectors.Placed(document, member).Where(placed => placed.Connector.Kind == system.Kind && !placed.Connector.Feeds && placed.Connector.Domain == ConnectorDomain.Duct))
-            {
-                if (Find(placed.At) is not { } node || !at.TryAdd(member, node)) continue;
-                var flow = Draw(document, member, flows);
-                drawn[member] = flow;
-                var known = draws.GetValueOrDefault(node);
-                draws[node] = (known.Flow + flow, known.Count + 1);
-            }
+                if (Find(placed.At) is { } node && at.TryAdd(member, node)) break;
 
-        var starts = MepSystems.SourceOf(document, system) is { } source
-            ? Connectors.Placed(document, source).Where(placed => placed.Connector.Kind == system.Kind).Select(placed => Find(placed.At)).OfType<int>().Distinct().ToList()
-            : new List<int>();
+        // Followed out from the unit's spigots, each node knowing the spigot it is reached from - an air handling unit's intake or its exhaust.
+        var source = MepSystems.SourceOf(document, system);
+        var spigotsOut = source is null
+            ? new List<(int Node, bool Out)>()
+            : Connectors.Placed(document, source).Where(placed => placed.Connector.Kind == system.Kind)
+                .Select(placed => (Node: Find(placed.At), Out: placed.Connector.Direction == ConnectorFlow.Out)).Where(each => each.Node is not null)
+                .Select(each => (each.Node!.Value, each.Out)).ToList();
+        var starts = spigotsOut.Select(each => each.Item1).Distinct().ToList();
+        var exhausts = spigotsOut.Where(each => each.Item2).Select(each => each.Item1).ToHashSet();
         var parent = new Dictionary<int, (Duct Duct, int From)>();
         var distance = new Dictionary<int, double>();
+        var root = new Dictionary<int, int>();
         var order = new List<int>();
         var queue = new Queue<int>();
-        foreach (var start in starts.Where(start => distance.TryAdd(start, 0))) queue.Enqueue(start);
+        foreach (var start in starts.Where(start => distance.TryAdd(start, 0)))
+        {
+            root[start] = start;
+            queue.Enqueue(start);
+        }
+
         while (queue.Count > 0)
         {
             var node = queue.Dequeue();
@@ -234,8 +275,46 @@ public static class DuctNetworks
                 if (distance.ContainsKey(to)) continue;
                 distance[to] = distance[node] + duct.Length;
                 parent[to] = (duct, node);
+                root[to] = root[node];
                 queue.Enqueue(to);
             }
+        }
+
+        // What lies beyond each VAV box: the fittings whose way back to the unit passes through it.
+        var downstream = boxAt.Values.Distinct().ToDictionary(box => box, _ => new List<Component>());
+        foreach (var (member, node) in at)
+            for (var on = node; parent.TryGetValue(on, out var up); on = up.From)
+                if (boxAt.TryGetValue(up.From, out var box) && box != member) downstream[box].Add(member);
+        bool Passes(Component member) => downstream.TryGetValue(member, out var after) && after.Count > 0;
+
+        // What each fitting draws: on an air handling unit's system the air its diffusers and grilles are selected for, its intake and exhaust
+        // what the unit takes in and lets out; a VAV box with nothing beyond it its most; an active chilled beam its primary air.
+        var unitType = source is null ? null : document.FindType<ComponentType>(source.TypeId);
+        var handled = AirHandling.IsUnit(unitType);
+        var moved = handled && system.Kind == SystemKind.OutsideAir ? AirHandling.Flows(document, source!) : (AirFlows?)null;
+        double DrawOf(Component member, int node)
+        {
+            var type = document.FindType<ComponentType>(member.TypeId);
+            return type?.Form switch
+            {
+                ComponentForm.VavBox => Passes(member) ? 0 : type.Airflow,
+                ComponentForm.ChilledBeam => type.Airflow,
+                ComponentForm.ReturnTerminal => type.RatedAirflow,
+                ComponentForm.OutsideTerminal when moved is { } air => root.TryGetValue(node, out var start) && exhausts.Contains(start) ? air.Exhaust : air.Intake,
+                ComponentForm.SupplyTerminal or ComponentForm.ExtractTerminal when handled && type.RatedAirflow > 0 => type.RatedAirflow,
+                _ => Draw(document, member, flows)
+            };
+        }
+
+        var draws = new Dictionary<int, (double Flow, int Count)>();
+        var drawn = new Dictionary<Component, double>();
+        foreach (var (member, node) in at)
+        {
+            var flow = DrawOf(member, node);
+            drawn[member] = flow;
+            if (Passes(member)) continue;
+            var known = draws.GetValueOrDefault(node);
+            draws[node] = (known.Flow + flow, known.Count + 1);
         }
 
         var behind = new Dictionary<int, (double Flow, int Count)>();
@@ -256,9 +335,19 @@ public static class DuctNetworks
         var reached = at.Where(entry => starts.Count == 0 || distance.ContainsKey(entry.Value)).Select(entry => entry.Key).ToHashSet();
         var first = new Dictionary<Component, Duct>();
         foreach (var (member, node) in at)
-            if (parent.TryGetValue(node, out var up)) first[member] = up.Duct;
+            if (!Passes(member) && parent.TryGetValue(node, out var up)) first[member] = up.Duct;
+        var leaving = new Dictionary<Duct, Component>();
+        foreach (var (_, up) in parent)
+            if (boxAt.TryGetValue(up.From, out var box)) leaving[up.Duct] = box;
+        var boxes = downstream.Where(entry => at.TryGetValue(entry.Key, out var node) && distance.ContainsKey(node))
+            .ToDictionary(entry => entry.Key, entry => entry.Value.Count > 0 ? entry.Value.Sum(member => drawn.GetValueOrDefault(member)) : drawn.GetValueOrDefault(entry.Key));
+        var past = downstream.Where(entry => entry.Value.Count > 0).ToDictionary(entry => entry.Key,
+            entry => (IReadOnlyList<Component>)entry.Value.Where(member => document.FindType<ComponentType>(member.TypeId)?.Form != ComponentForm.VavBox).ToList());
         return new DuctNetwork(system, loads, ducts.Where(duct => !loads.ContainsKey(duct)).ToList(),
-            ducts.Count == 0 ? new List<Component>() : members.Where(member => !reached.Contains(member)).ToList()) { FirstDuct = first, Draws = drawn };
+            ducts.Count == 0 ? new List<Component>() : members.Where(member => !reached.Contains(member)).ToList())
+        {
+            FirstDuct = first, Draws = drawn, Boxes = boxes, Beyond = past, Leaving = leaving
+        };
     }
 
     // ---- pressure ------------------------------------------------------------
@@ -290,6 +379,7 @@ public static class DuctNetworks
     public static double JunctionLoss(BimDocument document, DuctNetwork network, Duct duct, IReadOnlyDictionary<Duct, DuctSize>? sizes = null)
     {
         if (!network.Loads.TryGetValue(duct, out var load) || load.Toward is not { } toward || !network.Loads.TryGetValue(toward, out var common)) return 0;
+        if (network.Leaving.ContainsKey(duct)) return 0;
         var siblings = network.Loads.Where(entry => entry.Value.Toward == toward && Distance(entry.Value.Near, load.Near) <= Touch).Select(entry => entry.Key).ToList();
         var into = Direction(common);
         var on = Direction(load);
@@ -305,7 +395,7 @@ public static class DuctNetworks
         var mainVelocity = Carried(document, main, network, sizes)?.Velocity ?? 0;
         var straight = duct == main;
         double coefficient;
-        if (network.System.Kind == SystemKind.ExtractAir)
+        if (network.System.Kind.DrawsBack())
         {
             // ASHRAE 5-3 reads both by the branch's share of the air: the straight run's by what joins it from the branch.
             var share = common.Flow > 0 ? (straight ? common.Flow - load.Flow : load.Flow) / common.Flow : 0;
@@ -334,16 +424,17 @@ public static class DuctNetworks
         foreach (var (terminal, first) in network.FirstDuct)
         {
             if (!network.Loads.ContainsKey(first)) continue;
-            double friction = 0, fittings = 0, length = 0;
+            double friction = 0, fittings = 0, length = 0, boxes = 0;
             var guard = 0;
             for (Duct? on = first; on is not null && guard++ < 10_000; on = network.Loads[on].Toward)
             {
                 friction += (Carried(document, on, network, sizes)?.Gradient ?? 0) * on.Length / 1000;
                 fittings += JunctionLoss(document, network, on, sizes);
+                if (network.Leaving.TryGetValue(on, out var box)) boxes += DeviceLoss(document, box, network.Boxes.GetValueOrDefault(box));
                 length += on.Length;
             }
 
-            paths.Add(new DuctPath(terminal, friction, fittings, DeviceLoss(document, terminal, network.Draws.GetValueOrDefault(terminal)), length));
+            paths.Add(new DuctPath(terminal, friction, fittings, DeviceLoss(document, terminal, network.Draws.GetValueOrDefault(terminal)), length) { Boxes = boxes });
         }
 
         return paths;
@@ -359,7 +450,7 @@ public static class DuctNetworks
         var roots = network.Loads.Values.Where(load => load.Toward is null).Select(load => load.Flow).DefaultIfEmpty(0).ToList();
         var flow = network.System.Kind == SystemKind.OutsideAir ? roots.Max() : roots.Sum();
         return new DuctIndex(worst?.Pressure ?? 0, worst?.Friction ?? 0, worst?.Fittings ?? 0, worst?.Device ?? 0,
-            paths.Select(path => path.Length).DefaultIfEmpty(0).Max(), flow, worst?.Terminal);
+            paths.Select(path => path.Length).DefaultIfEmpty(0).Max(), flow, worst?.Terminal) { Boxes = worst?.Boxes ?? 0 };
     }
 
     /// <summary>The designed static pressure, Pa, the longest run, mm, and the air the system moves, l/s.</summary>
@@ -375,8 +466,12 @@ public static class DuctNetworks
     /// <summary>What a system's static pressure is kept to, Pa: Approved Document F's Table 1.8 in the UK; in the US its unit's available pressure, or 0.25 in. w.c.</summary>
     public static double LimitOf(BimDocument document, DuctNetwork network, double flow)
     {
-        var available = MepSystems.SourceOf(document, network.System) is { } unit && document.FindType<ComponentType>(unit.TypeId) is { AvailablePressure: > 0 } type ? type.AvailablePressure : 0;
+        var type = MepSystems.SourceOf(document, network.System) is { } unit ? document.FindType<ComponentType>(unit.TypeId) : null;
+        var available = type is { AvailablePressure: > 0 } ? type.AvailablePressure : 0;
         if (document.ProjectInformation.ClearanceStandard.IsUs()) return available > 0 ? available : UsRatedPressure;
+
+        // An air handling unit's ducts what its fans have for them: Table 1.8 is a home's.
+        if (AirHandling.IsUnit(type) && available > 0) return available;
 
         // In the UK Table 1.8's, or less where the unit has less to give.
         return available > 0 ? Math.Min(available, PressureLimit(flow)) : PressureLimit(flow);
@@ -385,10 +480,12 @@ public static class DuctNetworks
     /// <summary>The fastest a duct's air is sized for, m/s, and the most it may go: in the US, ACCA Manual D's recommended and maximum velocities - supply or return, trunk or branch, rigid or flex; in the UK, installers' quiet 2.5 m/s.</summary>
     public static (double Recommended, double Maximum) Velocities(BimDocument document, Duct duct, DuctLoad load)
     {
+        // An air handling unit's ducts are sized to what its fans have, their air's speed shown: a home's quiet and Manual D's limits are not theirs.
+        if (AirHandling.UnitOf(document, duct) is not null) return (double.PositiveInfinity, double.PositiveInfinity);
         if (!document.ProjectInformation.ClearanceStandard.IsUs()) return (QuietVelocity, double.PositiveInfinity);
         var flex = MaterialOf(document, duct) == DuctMaterial.Flexible;
         var trunk = load.Terminals > 1;
-        var supply = duct.Kind != SystemKind.ExtractAir;
+        var supply = !duct.Kind.DrawsBack();
         var (recommended, maximum) = (supply, trunk) switch
         {
             (true, true) => flex ? (600, 700) : (700, 900),
@@ -415,7 +512,7 @@ public static class DuctNetworks
             {
                 var index = IndexOf(document, network, sizes);
                 if (index.Longest <= 0) break;
-                var gradient = Math.Max(0.05, (LimitOf(document, network, index.Flow) - index.Fittings - index.Device) / (index.Longest / 1000));
+                var gradient = Math.Max(0.05, (LimitOf(document, network, index.Flow) - index.Fittings - index.Device - index.Boxes) / (index.Longest / 1000));
                 foreach (var (duct, load) in network.Loads)
                 {
                     if (load.Flow <= 0 || document.FindType<DuctType>(duct.TypeId) is not { } type) continue;
@@ -442,10 +539,12 @@ public static class DuctNetworks
         if (Carried(document, duct, network) is not { } carried) return $"{Units.Metres(network.Loads[duct].FromSource, "0.0")} from the unit - no valve beyond it yet";
         var index = IndexOf(document, network);
         var limit = LimitOf(document, network, index.Flow);
-        var end = system.Kind == SystemKind.OutsideAir ? "terminal" : "valve";
+        var end = system.Kind == SystemKind.OutsideAir || AirHandling.UnitOf(document, system) is not null ? "terminal" : "valve";
+        var boxes = index.Boxes <= 0 ? string.Empty
+            : Units.Imperial ? $", {index.Boxes / Units.PascalsPerInchOfWater:0.00} through the VAV boxes" : $", {index.Boxes:0} through the VAV boxes";
         var run = Units.Imperial
-            ? $"{system.Name}'s furthest {end} {Units.Pascals(index.Pressure, "0")} - {index.Friction / Units.PascalsPerInchOfWater:0.00} along the ducts, {index.Fittings / Units.PascalsPerInchOfWater:0.00} at the bends and tees, {index.Device / Units.PascalsPerInchOfWater:0.00} through the {end} - of {Units.Pascals(limit, "0")} allowed"
-            : $"{system.Name}'s furthest {end} {index.Pressure:0} Pa - {index.Friction:0} along the ducts, {index.Fittings:0} at the bends and tees, {index.Device:0} through the {end} - of {limit:0} allowed";
+            ? $"{system.Name}'s furthest {end} {Units.Pascals(index.Pressure, "0")} - {index.Friction / Units.PascalsPerInchOfWater:0.00} along the ducts, {index.Fittings / Units.PascalsPerInchOfWater:0.00} at the bends and tees{boxes}, {index.Device / Units.PascalsPerInchOfWater:0.00} through the {end} - of {Units.Pascals(limit, "0")} allowed"
+            : $"{system.Name}'s furthest {end} {index.Pressure:0} Pa - {index.Friction:0} along the ducts, {index.Fittings:0} at the bends and tees{boxes}, {index.Device:0} through the {end} - of {limit:0} allowed";
         return document.ProjectInformation.ClearanceStandard.IsUs()
             ? $"{carried.Flow / Ventilation.LitresPerCfm:0} cfm at {carried.Velocity / Fpm:0} fpm, friction {carried.Gradient * 30.48 / 249.09:0.000} in. w.c. per 100 ft; {run}"
             : $"{carried.Flow:0.0} l/s at {carried.Velocity:0.00} m/s, losing {carried.Gradient:0.00} Pa/m; {run}";
@@ -473,6 +572,8 @@ public static class DuctNetworks
     /// <summary>The insulation a duct needs where it runs, mm at 0.04 W/mK, and the rule - or none.</summary>
     public static (double Thickness, string Rule)? InsulationAsked(BimDocument document, Duct duct)
     {
+        if (!document.ProjectInformation.ClearanceStandard.IsUs() && duct.Kind == SystemKind.SupplyAir && AirHandling.UnitOf(document, duct) is { } unit)
+            return AirHandling.InsulationAsked(document, unit);
         var place = PlaceOf(document, duct);
         if (document.ProjectInformation.ClearanceStandard.IsUs())
         {
@@ -585,8 +686,9 @@ public static class DuctNetworks
                     yield return new MepProblem(duct, $"not joined to the rest of {system.Name} - nothing reaches it from {document.FindType<ComponentType>(unit.TypeId)?.Name ?? "the unit"}");
 
                 var index = IndexOf(document, network);
-                var end = system.Kind == SystemKind.OutsideAir ? "terminal" : "valve";
-                if (!us && index.Pressure > PressureLimit(index.Flow) + 0.05)
+                var handled = AirHandling.IsUnit(document.FindType<ComponentType>(unit.TypeId));
+                var end = system.Kind == SystemKind.OutsideAir || handled ? "terminal" : "valve";
+                if (!us && !handled && index.Pressure > PressureLimit(index.Flow) + 0.05)
                     yield return new MepProblem(system,
                         $"its furthest {end} is {index.Pressure:0} Pa away - {index.Friction:0} along the ducts, {index.Fittings:0} at the bends and tees, {index.Device:0} through the {end} - and Approved Document F (2026 edition, from 24 March 2027, Table 1.8) keeps a system of {index.Flow:0} l/s to {PressureLimit(index.Flow):0} Pa; larger ducts, fewer bends, or shorter runs");
                 if (document.FindType<ComponentType>(unit.TypeId) is { AvailablePressure: > 0 } type && index.Pressure > type.AvailablePressure + 0.05)
@@ -602,29 +704,33 @@ public static class DuctNetworks
             {
                 var chain = new List<Duct>();
                 for (Duct? piece = first; piece is not null && MaterialOf(document, piece) == DuctMaterial.Flexible && !chain.Contains(piece)
+                                        && (chain.Count == 0 || !network.Leaving.ContainsKey(chain[^1]))
                                         && network.Loads.TryGetValue(piece, out var carried) && carried.Terminals <= 1; piece = carried.Toward)
                     chain.Add(piece);
                 foreach (var piece in chain) finals[piece] = (first, chain.Sum(each => each.Length));
             }
 
+            var fedByUnit = AirHandling.UnitOf(document, system) is not null;
             foreach (var duct in ducts)
             {
                 // Flexible duct: only the last connection to a valve, and short - its pieces together. Without a unit nothing says where the valves' connections are.
-                // Approved Document F's: the US's flexible air duct runs as long as it is sized for.
+                // Approved Document F's: the US's flexible air duct runs as long as it is sized for. An air handling unit's: Volume 2's 1.17, kept to a minimum.
                 if (!us && MaterialOf(document, duct) == DuctMaterial.Flexible && MepSystems.SourceOf(document, system) is not null)
                 {
                     if (!finals.TryGetValue(duct, out var final))
                     {
                         if (network.Loads.ContainsKey(duct))
-                            yield return new MepProblem(duct, "flexible duct away from a valve - Approved Document F (1.77) keeps flexible duct to the final connection");
+                            yield return new MepProblem(duct, fedByUnit
+                                ? "flexible duct away from a terminal - Approved Document F Volume 2 (1.17) uses rigid ducts wherever possible, flexible ones only for final connections, kept to a minimum"
+                                : "flexible duct away from a valve - Approved Document F (1.77) keeps flexible duct to the final connection");
                     }
-                    else if (final.First == duct && final.Length > LongestFlexible + 0.5)
+                    else if (!fedByUnit && final.First == duct && final.Length > LongestFlexible + 0.5)
                         yield return new MepProblem(duct, $"flexible duct {Units.Metres(final.Length, "0.00")} long to its valve - Approved Document F (1.77) keeps it to 1.5 m");
                 }
 
                 // Too fast for ACCA Manual D.
                 if (us && network.Loads.TryGetValue(duct, out var load) && Carried(document, duct, network) is { } carried && carried.Velocity > Velocities(document, duct, load).Maximum + 1e-6)
-                    yield return new MepProblem(duct, $"its air goes at {carried.Velocity / Fpm:0} fpm - ACCA Manual D (Table 3-1) keeps a {(duct.Kind == SystemKind.ExtractAir ? "return" : "supply")} {(load.Terminals > 1 ? "trunk" : "branch")} to {Velocities(document, duct, load).Maximum / Fpm:0} fpm");
+                    yield return new MepProblem(duct, $"its air goes at {carried.Velocity / Fpm:0} fpm - ACCA Manual D (Table 3-1) keeps a {(duct.Kind.DrawsBack() ? "return" : "supply")} {(load.Terminals > 1 ? "trunk" : "branch")} to {Velocities(document, duct, load).Maximum / Fpm:0} fpm");
 
                 // Insulated as where it runs asks.
                 if (InsulationAsked(document, duct) is var (thickness, rule) && duct.Insulation < thickness - 0.5)

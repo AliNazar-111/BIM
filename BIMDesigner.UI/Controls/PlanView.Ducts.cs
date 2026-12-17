@@ -128,7 +128,7 @@ public partial class PlanView
             _ductFrom = Through(target);
             _ductRun.Clear();
             if (commands.Count > 0) Apply(new CompositeCommand("Split Duct", commands));
-            HintChanged?.Invoke(this, $"{(_ductKind == SystemKind.SupplyAir ? "A" : "An")} {_ductKind.Title().ToLowerInvariant()} duct from here: click where it goes - it runs level {Core.Units.FormatLength(_ductHeight - level.Elevation)} up - and end it on a fitting or a duct. Esc to stop.");
+            HintChanged?.Invoke(this, $"{("aeiou".Contains(char.ToLowerInvariant(_ductKind.Title()[0])) ? "An" : "A")} {_ductKind.Title().ToLowerInvariant()} duct from here: click where it goes - it runs level {Core.Units.FormatLength(_ductHeight - level.Elevation)} up - and end it on a fitting or a duct. Esc to stop.");
             InvalidateVisual();
             return true;
         }

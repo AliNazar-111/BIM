@@ -35,10 +35,10 @@ public static class ComponentMaterials
             or ComponentForm.ConsumerUnit or ComponentForm.FireAlarmPanel or ComponentForm.HeatRecoveryUnit or ComponentForm.ExtractUnit or ComponentForm.SmokeOutlet
             or ComponentForm.Lift or ComponentForm.LiftingPlatform or ComponentForm.CashMachine or ComponentForm.Treadmill or ComponentForm.ExerciseBike
             or ComponentForm.RowingMachine or ComponentForm.WeightBench or ComponentForm.AudienceSeat or ComponentForm.DumbbellRack or ComponentForm.Safe
-            or ComponentForm.ServerRack or ComponentForm.QueueBarrier or ComponentForm.FanCoilUnit => Steel,
+            or ComponentForm.ServerRack or ComponentForm.QueueBarrier or ComponentForm.FanCoilUnit or ComponentForm.VavBox => Steel,
         ComponentForm.Copier => Thermoplastic,
         ComponentForm.HeatPump or ComponentForm.SupplyTerminal or ComponentForm.ExtractTerminal or ComponentForm.Locker or ComponentForm.Chiller
-            or ComponentForm.ChilledBeam => Coated,
+            or ComponentForm.ChilledBeam or ComponentForm.AirHandlingUnit or ComponentForm.ReturnTerminal => Coated,
         ComponentForm.TowelRail or ComponentForm.ClothesRail => Chromed,
         ComponentForm.WallLight or ComponentForm.CeilingLight or ComponentForm.OutsideTerminal => Aluminium,
         ComponentForm.EmergencyLight or ComponentForm.ExitSign => Polycarbonate,

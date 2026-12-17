@@ -1358,6 +1358,13 @@ internal sealed class ComponentTypeDto
     public double? Seer { get; set; }
     public string? ChillerKind { get; set; }
 
+    /// <summary>A VAV box's least airflow, l/s; an air handling unit's outdoor air share, its safeguard for what it recirculates, its HEPA filters and humidifier - none in a file from before.</summary>
+    public double? MinimumAirflow { get; set; }
+    public double? OutdoorAirShare { get; set; }
+    public string? Safeguard { get; set; }
+    public bool? Hepa { get; set; }
+    public bool? Humidifier { get; set; }
+
     /// <summary>What a gas appliance takes in as gas, W gross; none for one that burns none - or in a file from before, where a template type takes its own.</summary>
     public double? GasInput { get; set; }
     public string? Flue { get; set; }

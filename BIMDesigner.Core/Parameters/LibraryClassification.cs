@@ -142,8 +142,15 @@ public static class LibraryClassification
         ["Pr_30_59_94_90"] = "Trickle vents",
         ["Pr_70_65_04"] = "Air terminals and diffusers",
         ["Pr_70_65_04_02"] = "Air diffusers",
+        ["Pr_70_65_04_03"] = "Air grilles",
         ["Pr_70_65_04_24"] = "Domestic air diffusers and grilles",
         ["Pr_70_65_04_56"] = "Natural smoke and heat exhaust ventilators",
+        ["Pr_70_65_04_91"] = "Variable air volume (VAV) fan-assisted and heated terminal units",
+        ["Pr_70_65_04_92"] = "Variable air volume (VAV) heated terminal units",
+        ["Pr_70_65_04_93"] = "Variable air volume (VAV) fan-assisted terminal units",
+        ["Pr_70_65_04_94"] = "Variable air volume (VAV) terminal units",
+        ["Pr_60_65_03_86"] = "Supply air-handling units",
+        ["Pr_60_65_03_87"] = "Supply and return air-handling units",
         ["Pr_65_67_29"] = "Fans",
         ["Pr_60_60_36"] = "Heat recovery distribution equipment",
         ["Pr_60_65_94_45"] = "Kitchen canopies",
@@ -556,6 +563,16 @@ public static class LibraryClassification
             _ => "Pr_60_60_13"
         },
         ComponentForm.FanCoilUnit => "Pr_70_65_03_29",
+        // An air handling unit taking air back from the rooms, or one that only supplies; a VAV box, fan-assisted or heated or both; a return grille.
+        ComponentForm.AirHandlingUnit => type.HeatRecovery > 0 || type.OutdoorAirShare < 1 ? "Pr_60_65_03_87" : "Pr_60_65_03_86",
+        ComponentForm.VavBox => (type.SpecificFanPower > 0, type.HeatOutput > 0) switch
+        {
+            (true, true) => "Pr_70_65_04_91",
+            (false, true) => "Pr_70_65_04_92",
+            (true, false) => "Pr_70_65_04_93",
+            _ => "Pr_70_65_04_94"
+        },
+        ComponentForm.ReturnTerminal => "Pr_70_65_04_03",
         ComponentForm.ChilledBeam => type.Airflow > 0 ? "Pr_70_60_14_47" : "Pr_70_60_14_60",
         ComponentForm.HotWaterCylinder => "Pr_60_50_20",
         ComponentForm.LpgCylinders => "Pr_60_50_33_46",

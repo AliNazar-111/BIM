@@ -221,7 +221,8 @@ public static partial class IfcExport
         Exporter.ComponentClass.HeatPump or Exporter.ComponentClass.ExtractUnit => "IfcUnitaryEquipment",
         Exporter.ComponentClass.HeatRecovery => "IfcAirToAirHeatRecovery",
         Exporter.ComponentClass.Chiller => "IfcChiller",
-        Exporter.ComponentClass.FanCoil => "IfcUnitaryEquipment",
+        Exporter.ComponentClass.FanCoil or Exporter.ComponentClass.AirHandler => "IfcUnitaryEquipment",
+        Exporter.ComponentClass.AirTerminalBox => "IfcAirTerminalBox",
         Exporter.ComponentClass.CooledBeam => "IfcCooledBeam",
         Exporter.ComponentClass.AirTerminal => "IfcAirTerminal",
         Exporter.ComponentClass.Sprinkler => "IfcFireSuppressionTerminal",
@@ -3457,7 +3458,7 @@ public static partial class IfcExport
         }
 
         /// <summary>What a component goes out of IFC as.</summary>
-        internal enum ComponentClass { Furniture, Sanitary, Appliance, Light, Heater, Outlet, Switch, Planting, Fan, Sensor, Alarm, Board, Control, Boiler, Tank, Valve, Meter, Chamber, AirValve, HeatPump, HeatRecovery, AirTerminal, ExtractUnit, Sprinkler, Gully, Pump, Transport, AudioVisual, Communications, Chiller, FanCoil, CooledBeam, Proxy }
+        internal enum ComponentClass { Furniture, Sanitary, Appliance, Light, Heater, Outlet, Switch, Planting, Fan, Sensor, Alarm, Board, Control, Boiler, Tank, Valve, Meter, Chamber, AirValve, HeatPump, HeatRecovery, AirTerminal, ExtractUnit, Sprinkler, Gully, Pump, Transport, AudioVisual, Communications, Chiller, FanCoil, CooledBeam, AirHandler, AirTerminalBox, Proxy }
 
         /// <summary>
         /// What a component is in IFC: a fridge, cooker, dishwasher or washing machine an
@@ -3475,7 +3476,9 @@ public static partial class IfcExport
             ComponentForm.Chiller => ComponentClass.Chiller,
             ComponentForm.FanCoilUnit => ComponentClass.FanCoil,
             ComponentForm.ChilledBeam => ComponentClass.CooledBeam,
-            ComponentForm.SupplyTerminal or ComponentForm.ExtractTerminal or ComponentForm.OutsideTerminal or ComponentForm.BackgroundVentilator or ComponentForm.SmokeOutlet => ComponentClass.AirTerminal,
+            ComponentForm.AirHandlingUnit => ComponentClass.AirHandler,
+            ComponentForm.VavBox => ComponentClass.AirTerminalBox,
+            ComponentForm.SupplyTerminal or ComponentForm.ExtractTerminal or ComponentForm.ReturnTerminal or ComponentForm.OutsideTerminal or ComponentForm.BackgroundVentilator or ComponentForm.SmokeOutlet => ComponentClass.AirTerminal,
             ComponentForm.ExtractUnit => ComponentClass.ExtractUnit,
             ComponentForm.DuctSmokeDetector => ComponentClass.Sensor,
             ComponentForm.Socket or ComponentForm.ShaverSocket or ComponentForm.EvChargePoint => ComponentClass.Outlet,
@@ -3597,6 +3600,11 @@ public static partial class IfcExport
                     unit.PredefinedType = Xbim.Ifc4.Interfaces.IfcUnitaryEquipmentTypeEnum.USERDEFINED;
                     unit.ObjectType = "Fan coil unit";
                 }),
+                ComponentClass.AirHandler => ComponentProduct<Xbim.Ifc4.HvacDomain.IfcUnitaryEquipment>(component, type, meshes, unit =>
+                    unit.PredefinedType = Xbim.Ifc4.Interfaces.IfcUnitaryEquipmentTypeEnum.AIRHANDLER),
+                // A VAV box: its air varied by its damper, read by its controller whatever the duct's pressure.
+                ComponentClass.AirTerminalBox => ComponentProduct<Xbim.Ifc4.HvacDomain.IfcAirTerminalBox>(component, type, meshes, box =>
+                    box.PredefinedType = Xbim.Ifc4.Interfaces.IfcAirTerminalBoxTypeEnum.VARIABLEFLOWPRESSUREINDEPENDANT),
                 ComponentClass.CooledBeam => ComponentProduct<Xbim.Ifc4.HvacDomain.IfcCooledBeam>(component, type, meshes, beam =>
                     beam.PredefinedType = type.Airflow > 0 ? Xbim.Ifc4.Interfaces.IfcCooledBeamTypeEnum.ACTIVE : Xbim.Ifc4.Interfaces.IfcCooledBeamTypeEnum.PASSIVE),
                 ComponentClass.AirTerminal => ComponentProduct<Xbim.Ifc4.HvacDomain.IfcAirTerminal>(component, type, meshes, terminal =>
@@ -3605,6 +3613,7 @@ public static partial class IfcExport
                     {
                         ComponentForm.OutsideTerminal or ComponentForm.SmokeOutlet => Xbim.Ifc4.Interfaces.IfcAirTerminalTypeEnum.LOUVRE,
                         ComponentForm.BackgroundVentilator => Xbim.Ifc4.Interfaces.IfcAirTerminalTypeEnum.USERDEFINED,
+                        ComponentForm.ReturnTerminal => Xbim.Ifc4.Interfaces.IfcAirTerminalTypeEnum.GRILLE,
                         _ => Xbim.Ifc4.Interfaces.IfcAirTerminalTypeEnum.DIFFUSER
                     };
                     if (type.Form == ComponentForm.BackgroundVentilator) terminal.ObjectType = "Background ventilator";
@@ -3725,7 +3734,8 @@ public static partial class IfcExport
                 ComponentClass.AirValve => "Pset_ValveTypeCommon",
                 ComponentClass.Gully => "Pset_WasteTerminalTypeCommon",
                 ComponentClass.Pump => "Pset_PumpTypeCommon",
-                ComponentClass.HeatPump or ComponentClass.ExtractUnit or ComponentClass.FanCoil => "Pset_UnitaryEquipmentTypeCommon",
+                ComponentClass.HeatPump or ComponentClass.ExtractUnit or ComponentClass.FanCoil or ComponentClass.AirHandler => "Pset_UnitaryEquipmentTypeCommon",
+                ComponentClass.AirTerminalBox => "Pset_AirTerminalBoxTypeCommon",
                 ComponentClass.HeatRecovery => "Pset_AirToAirHeatRecoveryTypeCommon",
                 ComponentClass.Chiller => "Pset_ChillerTypeCommon",
                 ComponentClass.CooledBeam => "Pset_CooledBeamTypeCommon",
@@ -3745,7 +3755,9 @@ public static partial class IfcExport
                 ["IsBuiltIn"] = exported == ComponentClass.Furniture && type.Kind == BuiltInCategory.Casework ? new IfcBoolean(true) : null,
                 ["OutputCapacity"] = exported == ComponentClass.Heater && type.HeatOutput > 0 ? new IfcPowerMeasure(type.HeatOutput) : null,
                 ["NominalCapacity"] = exported == ComponentClass.Chiller && type.CoolingOutput > 0 ? new IfcPowerMeasure(type.CoolingOutput) : null,
-                ["NominalCoolingCapacity"] = exported == ComponentClass.CooledBeam && type.CoolingOutput > 0 ? new IfcPowerMeasure(type.CoolingOutput) : null
+                ["NominalCoolingCapacity"] = exported == ComponentClass.CooledBeam && type.CoolingOutput > 0 ? new IfcPowerMeasure(type.CoolingOutput) : null,
+                ["HasFan"] = exported == ComponentClass.AirTerminalBox ? new IfcBoolean(type.SpecificFanPower > 0) : null,
+                ["ReheatType"] = exported == ComponentClass.AirTerminalBox ? new IfcLabel(type.HeatOutput > 0 ? "WATERCOILREHEAT" : "NONE") : null
             });
 
             WriteSet((IfcObject)product, "Component", new Dictionary<string, IfcValue?>

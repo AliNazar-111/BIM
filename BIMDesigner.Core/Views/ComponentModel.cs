@@ -1373,6 +1373,55 @@ public static class ComponentModel
                 break;
             }
 
+            case ComponentForm.AirHandlingUnit:
+            {
+                // Its casing on its base frame, its access doors' seams along its front, and its four spigots on top - the supply and the
+                // return at one end, the intake and the exhaust at the other - where its connectors are.
+                var rails = Math.Min(100, h * 0.08);
+                Add(-halfW, halfW, -halfD, halfD, rails, h);
+                Add(-halfW + 40, halfW - 40, -halfD + 40, halfD - 40, 0, rails, PartFinish.Dark);
+                var doors = Math.Max(2, (int)Math.Round(w / 1200));
+                for (var i = 1; i < doors; i++)
+                {
+                    var seam = -halfW + w * i / doors;
+                    Add(seam - 6, seam + 6, halfD, halfD + 2, rails + 40, h - 40, PartFinish.Dark);
+                }
+
+                foreach (var (across, forward, size) in Mep.AirHandling.SpigotsOf(type))
+                    Add(across - size / 2, across + size / 2, forward - size / 2, forward + size / 2, h, h + 80, PartFinish.Metal, PartShape.Upright);
+                break;
+            }
+
+            case ComponentForm.VavBox:
+            {
+                // Its casing, its round inlet at the back with the damper's actuator box on its side, and a reheat coil's section across its front.
+                var inlet = Mep.AirHandling.InletOf(type);
+                var stub = Math.Min(150, d * 0.3);
+                Add(-halfW, halfW, -halfD + stub, halfD, 0, h);
+                Add(-inlet / 2, inlet / 2, -halfD, -halfD + stub, h / 2 - inlet / 2, h / 2 + inlet / 2, PartFinish.Metal, PartShape.Facing);
+                Add(-halfW - 60, -halfW, -halfD + stub, -halfD + stub + Math.Min(200, d * 0.3), h * 0.2, h * 0.8, PartFinish.Dark);
+                if (type.HeatOutput > 0)
+                    Add(-halfW - 2, halfW + 2, halfD - Math.Min(150, d * 0.25), halfD - Math.Min(150, d * 0.25) + 12, 0, h, PartFinish.Dark);
+                break;
+            }
+
+            case ComponentForm.ReturnTerminal:
+            {
+                // An egg-crate grille in the ceiling, its rim round it, the plenum box over it and the spigot on the plenum.
+                var face = Math.Min(25, h * 0.15);
+                var rim = Math.Min(25, halfW * 0.1);
+                Add(-halfW, halfW, -halfD, -halfD + rim, 0, face, PartFinish.White);
+                Add(-halfW, halfW, halfD - rim, halfD, 0, face, PartFinish.White);
+                Add(-halfW, -halfW + rim, -halfD + rim, halfD - rim, 0, face, PartFinish.White);
+                Add(halfW - rim, halfW, -halfD + rim, halfD - rim, 0, face, PartFinish.White);
+                Add(-halfW + rim, halfW - rim, -halfD + rim, halfD - rim, 0, face, PartFinish.Dark);
+                var top = Math.Max(face + 10, h - 60);
+                Add(-halfW + rim, halfW - rim, -halfD + rim, halfD - rim, face, top);
+                var spigot = (w >= 400 ? 250 : 125) / 2.0;
+                Add(-spigot, spigot, -spigot, spigot, top, h, PartFinish.Metal, PartShape.Upright);
+                break;
+            }
+
             case ComponentForm.HeatRecoveryUnit:
             {
                 // Its casing, the line of its front panel, and its four spigots on top.
@@ -2165,6 +2214,29 @@ public static class ComponentModel
 
                 break;
 
+            case ComponentForm.AirHandlingUnit:
+                // Its four spigots, seen from above, and its base frame's line inside its casing.
+                foreach (var (across, forward, size) in Mep.AirHandling.SpigotsOf(type))
+                    shapes.Add(frame.Ellipse(across - size / 2, across + size / 2, forward - size / 2, forward + size / 2, 24));
+                Inside(-halfW + 40, halfW - 40, -halfD + 40, halfD - 40);
+                break;
+
+            case ComponentForm.VavBox:
+            {
+                // Its inlet at the back, and its casing's line where the inlet meets it.
+                var inlet = Mep.AirHandling.InletOf(type);
+                var stub = Math.Min(150, d * 0.3);
+                Inside(-inlet / 2, inlet / 2, -halfD, -halfD + stub);
+                Inside(-halfW, halfW, -halfD + stub, halfD);
+                break;
+            }
+
+            case ComponentForm.ReturnTerminal:
+                // A return grille: its rim, and the diagonal a return or extract grille is drawn with.
+                Inside(-halfW + Math.Min(25, halfW * 0.1), halfW - Math.Min(25, halfW * 0.1), -halfD + Math.Min(25, halfW * 0.1), halfD - Math.Min(25, halfW * 0.1));
+                shapes.Add(new[] { frame.Plan(-halfW, -halfD), frame.Plan(halfW, halfD) });
+                break;
+
             case ComponentForm.HeatRecoveryUnit:
             {
                 // Its spigots, seen from above.
@@ -2639,6 +2711,9 @@ public static class ComponentModel
         ComponentForm.Chiller => "CH",
         ComponentForm.FanCoilUnit => "FCU",
         ComponentForm.ChilledBeam => "CB",
+        ComponentForm.AirHandlingUnit => "AHU",
+        ComponentForm.VavBox => "VAV",
+        ComponentForm.ReturnTerminal => "RA",
         ComponentForm.SupplyTerminal => "SA",
         ComponentForm.ExtractTerminal => "EA",
         ComponentForm.OutsideTerminal => "OA",

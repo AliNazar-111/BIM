@@ -271,17 +271,26 @@ public partial class MainWindow
         var picked = Plan.SelectedElements.OfType<MepSystem>()
             .Concat(Plan.SelectedElements.OfType<Duct>().Select(duct => _document.Find<MepSystem>(duct.SystemId)).OfType<MepSystem>())
             .Distinct().ToList();
-        var sized = DuctNetworks.Sized(_document, picked.Count > 0 ? picked : _document.All<MepSystem>().ToList());
+        var systems = picked.Count > 0 ? picked : _document.All<MepSystem>().ToList();
+        var sized = DuctNetworks.Sized(_document, systems);
         if (sized.Count == 0)
         {
             StatusHint.Text = _document.All<Duct>().Any()
-                ? "Every duct traced from a heat recovery unit is the size its system's pressure and a quiet 2.5 m/s ask already."
-                : "There are no ducts yet: draw them with Duct, from the heat recovery unit's spigots to the valves.";
+                ? "Every duct traced from its unit is the size its system's pressure - and a home's quiet 2.5 m/s - ask already."
+                : "There are no ducts yet: draw them with Duct, from the unit's spigots to the valves, diffusers and grilles.";
             return;
         }
 
         _history.Execute(new SetDuctSizesCommand(sized));
-        StatusHint.Text = $"{sized.Count} duct{(sized.Count == 1 ? string.Empty : "s")} sized by equal friction, to keep each system within Approved Document F's static pressure (Table 1.8), and its air to 2.5 m/s for quiet.";
+        var handled = systems.Any(system => AirHandling.UnitOf(_document, system) is not null);
+        var homes = systems.Any(system => system.Kind.Domain() == ConnectorDomain.Duct && MepSystems.SourceOf(_document, system) is not null && AirHandling.UnitOf(_document, system) is null);
+        var count = $"{sized.Count} duct{(sized.Count == 1 ? string.Empty : "s")} sized by equal friction";
+        StatusHint.Text = (handled, homes) switch
+        {
+            (true, false) => $"{count}, to keep each system within what its air handling unit's fans have for its ducts.",
+            (true, true) => $"{count}: an air handling unit's within what its fans have for its ducts; the rest within Approved Document F's static pressure (Table 1.8) and 2.5 m/s for quiet.",
+            _ => $"{count}, to keep each system within Approved Document F's static pressure (Table 1.8), and its air to 2.5 m/s for quiet."
+        };
     }
 
     private EnergyRatingWindow? _energyRatingWindow;

@@ -293,6 +293,9 @@ public static class MepSystems
         problems.AddRange(ChilledWater.Problems(document));
         problems.AddRange(Ventilation.Problems(document));
         problems.AddRange(DuctNetworks.Problems(document));
+
+        // Air handling units and VAV boxes: their air, Table 6.9's fan power, 6.58's heat recovery, an office's recirculation and outdoor air (round 244).
+        problems.AddRange(AirHandling.Problems(document));
         problems.AddRange(CableTrays.Problems(document));
         problems.AddRange(Circuits.Problems(document));
         problems.AddRange(Lighting.Problems(document));

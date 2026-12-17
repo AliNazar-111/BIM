@@ -53,6 +53,7 @@ public static class CadLayers
             SystemKind.Sprinkler => "F-SPRN-PIPE",
             _ => "P-PIPE"
         },
+        Duct { Kind: SystemKind.ReturnAir } => "M-HVAC-RETN",
         Column { Structural: true } => "S-COLS",
         _ => element.Category switch
         {

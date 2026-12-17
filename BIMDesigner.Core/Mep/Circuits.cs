@@ -353,6 +353,9 @@ public static class Circuits
         // A chiller's compressors and fans at about a third of the cooling it gives (an EER near 3); a fan coil unit's fan.
         ComponentForm.Chiller => type.CoolingOutput > 0 ? type.CoolingOutput / 3 : 30000,
         ComponentForm.FanCoilUnit => 80,
+        // An air handling unit's fans, its specific fan power over the air it moves; a VAV box's fan the same way, or its controller and damper's motor.
+        ComponentForm.AirHandlingUnit => type.SpecificFanPower > 0 && type.Airflow > 0 ? type.SpecificFanPower * type.Airflow : 5000,
+        ComponentForm.VavBox => type.SpecificFanPower > 0 && type.Airflow > 0 ? type.SpecificFanPower * type.Airflow : 20,
         ComponentForm.ExtractUnit => 40,
         ComponentForm.HotWaterCylinder => 3000,
         ComponentForm.SmokeAlarm or ComponentForm.HeatAlarm or ComponentForm.CarbonMonoxideAlarm => 1,

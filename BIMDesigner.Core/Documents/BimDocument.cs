@@ -2790,6 +2790,58 @@ public sealed class BimDocument
                 Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2500,
                 Description = "Horizontal, concealed; its total cooling at 44/56 °F water and its airflow at its high speed, from its maker's data"
             },
+
+            // Air handling (round 244): an air handling unit on the roof or in a plant room - supply and extract on one frame, a plate heat
+            // exchanger between them, a heating and a cooling coil - its supply through VAV boxes in the ceiling void, one with a reheat coil,
+            // to the diffusers, and the room air back to it through return grilles. Its airflow, external static pressure, SFP (BS EN 16798-3)
+            // and coils from its maker's data; the boxes' most and least airflows and their loss at their most from theirs.
+            new ComponentType("Air Handling Unit - 2.0 m³/s, Heat Recovery", BuiltInCategory.MechanicalEquipment, ComponentForm.AirHandlingUnit, 4500, 1800, 2000)
+            {
+                TypeMark = "M34", Colour = new ColourRgb(0xC8, 0xCC, 0xD0), Cost = 38000m, Airflow = 2000, AvailablePressure = 400, SpecificFanPower = 1.8, HeatRecovery = 0.75,
+                HeatOutput = 30_000, CoolingOutput = 40_000,
+                Description = "Supply and extract on one frame with a plate heat exchanger, 100% outdoor air; its airflow, external static pressure, SFP (BS EN 16798-3) and coils' duties from its maker's data"
+            },
+            new ComponentType("VAV Box - 200 l/s", BuiltInCategory.MechanicalEquipment, ComponentForm.VavBox, 400, 900, 300)
+            {
+                TypeMark = "M35", Colour = new ColourRgb(0xB8, 0xBC, 0xC0), Cost = 650m, Airflow = 200, MinimumAirflow = 60, PressureLoss = 50, RatedAirflow = 200,
+                Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2900,
+                Description = "Pressure independent, its controller reading its airflow at its inlet; its most and least airflows and its loss at its most from its maker's data"
+            },
+            new ComponentType("VAV Box - 250 l/s, Reheat", BuiltInCategory.MechanicalEquipment, ComponentForm.VavBox, 450, 1000, 300)
+            {
+                TypeMark = "M36", Colour = new ColourRgb(0xB8, 0xBC, 0xC0), Cost = 980m, Airflow = 250, MinimumAirflow = 75, HeatOutput = 2500, PressureLoss = 60, RatedAirflow = 250,
+                Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2900,
+                Description = "Pressure independent, with a hot water reheat coil; its airflows, its loss at its most and its coil's heating at 70/50 °C water from its maker's data"
+            },
+            new ComponentType("Return Air Grille - Square 600, 80 l/s", BuiltInCategory.AirTerminals, ComponentForm.ReturnTerminal, 600, 600, 300)
+            {
+                TypeMark = "RG1", Colour = new ColourRgb(0xF4, 0xF5, 0xF6), Cost = 150m, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2700,
+                PressureLoss = 15, RatedAirflow = 80, Description = "An egg-crate ceiling grille on its plenum box, drawing the room's air back to the air handling unit; its loss at 80 l/s from its maker's data"
+            },
+
+            // The US's: an air handler, a VAV box, a diffuser and a return grille in cfm.
+            new ComponentType("Air Handler - 4000 cfm", BuiltInCategory.MechanicalEquipment, ComponentForm.AirHandlingUnit, 3600, 1500, 1600)
+            {
+                TypeMark = "M37", Colour = new ColourRgb(0xC8, 0xCC, 0xD0), Cost = 42000m, Airflow = 4000 * Mep.Ventilation.LitresPerCfm, AvailablePressure = 1.5 * Units.PascalsPerInchOfWater,
+                HeatOutput = 120_000 / Units.BtuPerHourPerWatt, CoolingOutput = 10 * 12_000 / Units.BtuPerHourPerWatt, OutdoorAirShare = 0.2,
+                Description = "Modular, a hot water and a chilled water coil, 20% outdoor air; its airflow, external static pressure and coils' duties from its maker's data"
+            },
+            new ComponentType("VAV Box - 400 cfm", BuiltInCategory.MechanicalEquipment, ComponentForm.VavBox, 400, 900, 300)
+            {
+                TypeMark = "M38", Colour = new ColourRgb(0xB8, 0xBC, 0xC0), Cost = 900m, Airflow = 400 * Mep.Ventilation.LitresPerCfm, MinimumAirflow = 120 * Mep.Ventilation.LitresPerCfm,
+                PressureLoss = 0.3 * Units.PascalsPerInchOfWater, RatedAirflow = 400 * Mep.Ventilation.LitresPerCfm, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2900,
+                Description = "Pressure independent; its most and least airflows and its loss at its most from its maker's data"
+            },
+            new ComponentType("Supply Diffuser - 24 x 24 in, 300 cfm", BuiltInCategory.AirTerminals, ComponentForm.SupplyTerminal, 610, 610, 60)
+            {
+                TypeMark = "SD3", Colour = new ColourRgb(0xF4, 0xF5, 0xF6), Cost = 160m, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2700,
+                PressureLoss = 0.08 * Units.PascalsPerInchOfWater, RatedAirflow = 300 * Mep.Ventilation.LitresPerCfm, Description = "A square louvered ceiling diffuser; its loss at 300 cfm from its maker's data"
+            },
+            new ComponentType("Return Grille - 24 x 24 in, 300 cfm", BuiltInCategory.AirTerminals, ComponentForm.ReturnTerminal, 610, 610, 300)
+            {
+                TypeMark = "RG2", Colour = new ColourRgb(0xF4, 0xF5, 0xF6), Cost = 170m, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2700,
+                PressureLoss = 0.05 * Units.PascalsPerInchOfWater, RatedAirflow = 300 * Mep.Ventilation.LitresPerCfm, Description = "An egg-crate ceiling return grille on its plenum box; its loss at 300 cfm from its maker's data"
+            },
             new ComponentType("Underfloor Heating - 16 mm at 150 in Screed", BuiltInCategory.MechanicalEquipment, ComponentForm.UnderfloorHeating, 600, 600, 20)
             {
                 TypeMark = "M12", Colour = new ColourRgb(0xE0, 0x6A, 0x4A), FloorOutput = 3.35, FloorOutputLimit = 98, PipeSpacing = 150,

@@ -458,11 +458,11 @@ public static class PipeNetworks
         return units;
     }
 
-    /// <summary>The heat a fitting on a heating zone gives at its temperatures, W: a radiator's or a floor's in its room, a cylinder coil's or a fan coil unit's rating.</summary>
+    /// <summary>The heat a fitting on a heating zone gives at its temperatures, W: a radiator's or a floor's in its room, a cylinder coil's, a fan coil unit's, an air handling unit's or a VAV box's coil's rating.</summary>
     private static double HeatOf(BimDocument document, Component member)
     {
         if (document.FindType<ComponentType>(member.TypeId) is not { } type) return 0;
-        if (type.Form is ComponentForm.HotWaterCylinder or ComponentForm.FanCoilUnit) return type.HeatOutput;
+        if (type.Form is ComponentForm.HotWaterCylinder or ComponentForm.FanCoilUnit or ComponentForm.AirHandlingUnit or ComponentForm.VavBox) return type.HeatOutput;
         return Heating.IsEmitter(type) ? Heating.OutputOf(document, member)?.Watts ?? 0 : 0;
     }
 

@@ -635,6 +635,8 @@ public static partial class IfcExport
             SystemKind.Gas => IfcDistributionSystemEnum.GAS,
             SystemKind.ExtractAir => IfcDistributionSystemEnum.EXHAUST,
             SystemKind.SupplyAir or SystemKind.OutsideAir => IfcDistributionSystemEnum.VENTILATION,
+            // IFC4 has no return air of its own: an air conditioning system, its name saying it returns.
+            SystemKind.ReturnAir => IfcDistributionSystemEnum.AIRCONDITIONING,
             SystemKind.Power => IfcDistributionSystemEnum.ELECTRICAL,
             SystemKind.Switching => IfcDistributionSystemEnum.CONTROL,
             SystemKind.Sprinkler => IfcDistributionSystemEnum.FIREPROTECTION,

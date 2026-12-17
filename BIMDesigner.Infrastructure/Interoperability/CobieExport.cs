@@ -350,7 +350,7 @@ public static class CobieExport
         Core.Mep.SystemKind.Foul or Core.Mep.SystemKind.Rainwater => ("EF_50", "Waste disposal functions"),
         Core.Mep.SystemKind.ColdWater or Core.Mep.SystemKind.HotWater or Core.Mep.SystemKind.Gas or Core.Mep.SystemKind.Sprinkler => ("EF_55", "Piped supply functions"),
         Core.Mep.SystemKind.Heating or Core.Mep.SystemKind.ChilledWater => ("EF_60", "Heating, cooling and refrigeration functions"),
-        Core.Mep.SystemKind.ExtractAir or Core.Mep.SystemKind.SupplyAir or Core.Mep.SystemKind.OutsideAir => ("EF_65", "Ventilation and air conditioning functions"),
+        Core.Mep.SystemKind.ExtractAir or Core.Mep.SystemKind.SupplyAir or Core.Mep.SystemKind.OutsideAir or Core.Mep.SystemKind.ReturnAir => ("EF_65", "Ventilation and air conditioning functions"),
         Core.Mep.SystemKind.FireAlarm => ("EF_75", "Communications, security, safety, control and protection functions"),
         _ => ("EF_70", "Electrical power and lighting functions")
     };

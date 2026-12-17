@@ -47,7 +47,7 @@ public class OfficesAndBanksTests
 
         // Twelve people in it, as its occupant count says: 120 l/s asked.
         room.OccupantCount = 12;
-        Assert.Contains("its supply terminals give 80 l/s for 12 people", Said());
+        Assert.Contains("its supply terminals give 80 l/s of outdoor air for 12 people", Said());
         Assert.Contains("Approved Document F Volume 2 (1.32)", Said());
         Assert.Contains("120 l/s", Said());
 

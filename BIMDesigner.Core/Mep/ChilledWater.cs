@@ -64,7 +64,7 @@ public static class ChilledWater
     };
 
     /// <summary>Whether a fitting cools a room from the chilled water.</summary>
-    public static bool IsTerminal(ComponentForm form) => form is ComponentForm.FanCoilUnit or ComponentForm.ChilledBeam;
+    public static bool IsTerminal(ComponentForm form) => form is ComponentForm.FanCoilUnit or ComponentForm.ChilledBeam or ComponentForm.AirHandlingUnit;
 
     /// <summary>What a fitting on a chilled water system cools, W: a fan coil unit's or a chilled beam's, from its maker's data.</summary>
     public static double OutputOf(ComponentType type) => IsTerminal(type.Form) ? type.CoolingOutput : 0;
@@ -203,7 +203,8 @@ public static class ChilledWater
     }
 
     private static string Count(IReadOnlyList<ComponentType> terminals) => string.Join(" and ", terminals
-        .GroupBy(type => type.Form == ComponentForm.FanCoilUnit ? "fan coil unit" : "chilled beam").OrderBy(group => group.Key == "fan coil unit" ? 0 : 1)
+        .GroupBy(type => type.Form switch { ComponentForm.FanCoilUnit => "fan coil unit", ComponentForm.AirHandlingUnit => "air handling unit", _ => "chilled beam" })
+        .OrderBy(group => group.Key switch { "fan coil unit" => 0, "chilled beam" => 1, _ => 2 })
         .Select(group => $"{group.Count()} {group.Key}{(group.Count() == 1 ? string.Empty : "s")}"));
 
     /// <summary>

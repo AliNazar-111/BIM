@@ -307,6 +307,9 @@ public static class MepSystemParameters
     public static readonly ParameterDefinition Systems = new("Systems", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
     public static readonly ParameterDefinition NotConnected = new("Not Connected", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
     public static readonly ParameterDefinition HotWaterRun = new("Hot Water Run", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
+
+    /// <summary>On an air handling unit or a VAV box: the air it moves at its design.</summary>
+    public static readonly ParameterDefinition AirAtDesign = new("Air at Design", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
 }
 
 /// <summary>

@@ -234,6 +234,62 @@ public static class Connectors
                         Pipe("Chilled Water Return", SystemKind.ChilledWater, ConnectorFlow.Out, 15, -halfW + Math.Min(80, w * 0.1), Math.Min(40, halfD * 0.3), h, Up)
                     };
 
+            case ComponentForm.AirHandlingUnit:
+            {
+                // Its four spigots on top: the supply out and the return back in at the end toward the building, the intake from outside and the
+                // exhaust out to it at the other end - the exhaust over the return's deck, the intake over the supply's; a unit outdoors takes its
+                // air in and lets it out through its own hoods, unducted. On its access side its coils' flows and returns, its condensate under the
+                // cooling coil, and its power at the back.
+                var spigots = AirHandling.SpigotsOf(type);
+                var connectors = new List<Connector>
+                {
+                    Pipe("Supply", SystemKind.SupplyAir, ConnectorFlow.Out, spigots[0].Size, spigots[0].Across, spigots[0].Forward, h, Up) with { Feeds = true },
+                    Pipe("Return", SystemKind.ReturnAir, ConnectorFlow.In, spigots[1].Size, spigots[1].Across, spigots[1].Forward, h, Up) with { Feeds = true, Optional = true },
+                    Pipe("Intake", SystemKind.OutsideAir, ConnectorFlow.In, spigots[2].Size, spigots[2].Across, spigots[2].Forward, h, Up) with { Feeds = true, Optional = true },
+                    Pipe("Exhaust", SystemKind.OutsideAir, ConnectorFlow.Out, spigots[3].Size, spigots[3].Across, spigots[3].Forward, h, Up) with { Feeds = true, Optional = true },
+                    Cable("Power", -halfW + Math.Min(300, halfW * 0.3), -halfD, h * 0.5, Back)
+                };
+                if (type.HeatOutput > 0)
+                {
+                    var size = AirHandling.CoilPipe(type.HeatOutput, Heating.BoilerFlow - Heating.BoilerDrop / 2, Heating.BoilerDrop);
+                    connectors.Add(Pipe("Heating Flow", SystemKind.Heating, ConnectorFlow.In, size, -w * 0.05, halfD, h * 0.3, Front));
+                    connectors.Add(Pipe("Heating Return", SystemKind.Heating, ConnectorFlow.Out, size, -w * 0.05 - Math.Min(150, w * 0.04), halfD, h * 0.15, Front));
+                }
+
+                if (type.CoolingOutput > 0)
+                {
+                    var size = AirHandling.CoilPipe(type.CoolingOutput, (ChilledWater.UsualFlow + ChilledWater.UsualReturn) / 2, ChilledWater.UsualReturn - ChilledWater.UsualFlow);
+                    connectors.Add(Pipe("Chilled Water Flow", SystemKind.ChilledWater, ConnectorFlow.In, size, w * 0.12, halfD, h * 0.3, Front));
+                    connectors.Add(Pipe("Chilled Water Return", SystemKind.ChilledWater, ConnectorFlow.Out, size, w * 0.12 - Math.Min(150, w * 0.04), halfD, h * 0.15, Front));
+                    connectors.Add(Pipe("Condensate", SystemKind.Foul, ConnectorFlow.Out, 32, w * 0.12 + Math.Min(150, w * 0.04), halfD, Math.Min(80, h * 0.05), Front) with { Optional = true });
+                }
+
+                return connectors;
+            }
+
+            case ComponentForm.VavBox:
+            {
+                // Its round inlet at the back, from the supply duct, its outlet across its front to the diffusers it serves; a reheat coil's
+                // flow and return on its side; its controller's supply - a fan-assisted box's power - on the other.
+                var connectors = new List<Connector>
+                {
+                    Pipe("Inlet", SystemKind.SupplyAir, ConnectorFlow.In, AirHandling.InletOf(type), 0, -halfD, h / 2, Back),
+                    Pipe("Outlet", SystemKind.SupplyAir, ConnectorFlow.Out, AirHandling.OutletOf(type), 0, halfD, h / 2, Front),
+                    Cable("Power", -halfW, -halfD + Math.Min(150, d * 0.2), h / 2, (-1, 0, 0)) with { Optional = type.SpecificFanPower <= 0 }
+                };
+                if (type.HeatOutput > 0)
+                {
+                    connectors.Add(Pipe("Heating Flow", SystemKind.Heating, ConnectorFlow.In, 15, halfW, halfD - Math.Min(200, d * 0.3), h * 0.65, Right));
+                    connectors.Add(Pipe("Heating Return", SystemKind.Heating, ConnectorFlow.Out, 15, halfW, halfD - Math.Min(120, d * 0.2), h * 0.35, Right));
+                }
+
+                return connectors;
+            }
+
+            case ComponentForm.ReturnTerminal:
+                // A grille in the ceiling: its plenum's spigot on top, the duct back to the air handling unit going up from it.
+                return new[] { Pipe("Return", SystemKind.ReturnAir, ConnectorFlow.Out, w >= 400 ? 250 : 125, 0, 0, h, Up) };
+
             case ComponentForm.HeatRecoveryUnit:
             {
                 // Its four spigots on top - supply out to the rooms, extract in from the wet rooms, intake in

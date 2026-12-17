@@ -55,15 +55,15 @@ public static class DuctSizes
 
     private static DuctSize Flat(double width, double height) => new($"{width:0} x {height:0}", width, height, DuctShape.Rectangular);
 
-    private static readonly DuctSize[] Spiral = { Round(100), Round(125), Round(150), Round(160), Round(200), Round(250), Round(315) };
+    private static readonly DuctSize[] Spiral = new double[] { 100, 125, 150, 160, 200, 250, 315, 355, 400, 450, 500, 560, 630, 710, 800 }.Select(Round).ToArray();
     private static readonly DuctSize[] PvcRound = { Round(100), Round(125), Round(150) };
     private static readonly DuctSize[] FlatChannel = { Flat(110, 54), Flat(204, 60), Flat(220, 90) };
     private static readonly DuctSize[] Flexible = { Round(100), Round(125), Round(150), Round(160), Round(200) };
 
     /// <summary>Rectangular sheet steel ductwork, as it is made to any size: the usual steps, no deeper than wide.</summary>
     private static readonly DuctSize[] SheetSteel =
-        (from width in new[] { 150, 200, 250, 300, 400, 500, 600, 800, 1000 }
-         from height in new[] { 100, 150, 200, 250, 300, 400, 500 }
+        (from width in new[] { 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1200, 1400, 1600 }
+         from height in new[] { 100, 150, 200, 250, 300, 400, 500, 600, 800 }
          where height <= width
          select Flat(width, height)).ToArray();
 
@@ -72,11 +72,11 @@ public static class DuctSizes
 
     private static DuctSize FlatInches(int width, int height) => new($"{width} x {height}\"", width * Units.MillimetresPerInch, height * Units.MillimetresPerInch, DuctShape.Rectangular);
 
-    private static readonly DuctSize[] UsRound = new[] { 4, 5, 6, 7, 8, 9, 10, 12, 14, 16 }.Select(RoundInches).ToArray();
+    private static readonly DuctSize[] UsRound = new[] { 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 22, 24 }.Select(RoundInches).ToArray();
     private static readonly DuctSize[] UsFlexible = new[] { 4, 5, 6, 7, 8, 10, 12, 14 }.Select(RoundInches).ToArray();
     private static readonly DuctSize[] UsSheetMetal =
-        (from width in new[] { 6, 8, 10, 12, 14, 16, 20, 24, 30 }
-         from height in new[] { 4, 6, 8, 10, 12, 14 }
+        (from width in new[] { 6, 8, 10, 12, 14, 16, 20, 24, 30, 36, 42, 48 }
+         from height in new[] { 4, 6, 8, 10, 12, 14, 16, 18, 20, 24 }
          where height <= width
          select FlatInches(width, height)).ToArray();
 

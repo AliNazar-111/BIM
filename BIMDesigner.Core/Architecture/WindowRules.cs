@@ -368,20 +368,32 @@ public static class WindowRules
         if (group == PurposeGroup.Office && occupied && open <= 1e-6 && !fan)
             yield return "nothing to purge its air with - Approved Document F Volume 2 (1.35) asks each office for a means of purge ventilation taken directly outside: a window or a door that opens, or a fan";
 
-        // Outdoor air to an office's occupiable room supplied mechanically: 10 l/s a person or 1 l/s a square metre, the more (1.32, round 174).
+        // Outdoor air to an office's occupiable room supplied mechanically: 10 l/s a person or 1 l/s a square metre, the more (1.32, round 174) -
+        // of a recirculating air handling unit's supply, only its outdoor share (round 244).
         var rated = document.All<Component>()
             .Where(piece => RoomsOf.Holds(document, room, outline, piece))
-            .Select(piece => document.FindType<ComponentType>(piece.TypeId))
-            .Where(type => type is { Form: ComponentForm.SupplyTerminal, RatedAirflow: > 0 })
-            .Sum(type => type!.RatedAirflow);
-        if (group == PurposeGroup.Office && occupied && rated > 0)
-        {
-            var desks = pieces.Count(type => type.Form == ComponentForm.Desk);
-            var people = room.OccupantCount > 0 ? room.OccupantCount : desks > 0 ? desks : HorizontalEscape.Occupants(document, room, outline, group)?.People ?? 0;
-            var asked = Math.Max(10.0 * people, floor);
+            .Select(piece => (Piece: piece, Type: document.FindType<ComponentType>(piece.TypeId)))
+            .Where(entry => entry.Type is { Form: ComponentForm.SupplyTerminal, RatedAirflow: > 0 })
+            .Sum(entry => entry.Type!.RatedAirflow * Mep.AirHandling.OutdoorShareOf(document, entry.Piece));
+        if (rated > 0 && OfficeOutdoorAir(document, room, outline) is var (asked, people))
             if (rated < asked - 0.05)
-                yield return $"its supply terminals give {rated:0} l/s for {people} {(people == 1 ? "person" : "people")} and {floor:0.0} m² - Approved Document F Volume 2 (1.32) asks outdoor air to an office's occupiable rooms at 10 l/s a person or 1 l/s a square metre, whichever is more: {asked:0} l/s";
-        }
+                yield return $"its supply terminals give {rated:0} l/s of outdoor air for {people} {(people == 1 ? "person" : "people")} and {floor:0.0} m² - Approved Document F Volume 2 (1.32) asks outdoor air to an office's occupiable rooms at 10 l/s a person or 1 l/s a square metre, whichever is more: {asked:0} l/s";
+    }
+
+    /// <summary>
+    /// The outdoor air Approved Document F Volume 2 (1.32) asks for an office's occupiable room, l/s - 10 l/s a person or 1 l/s a square metre,
+    /// the more - and the people it is reckoned for: its occupant count, or one a desk, or Table D1's office density. Null for a room that is
+    /// not an office's occupiable room: a common space, a utility room, a room nobody is in.
+    /// </summary>
+    public static (double Asked, int People)? OfficeOutdoorAir(BimDocument document, Room room, IReadOnlyList<Point2D> outline)
+    {
+        if (!HorizontalEscape.Applies(document) || HorizontalEscape.Purpose(document) is not PurposeGroup.Office || Common(room)) return null;
+        var group = PurposeGroup.Office;
+        if (HorizontalEscape.FloorSpace(document, room, group) is null || Alarms.Unvisited(room)
+            || new[] { "utility", "cleaner" }.Any(word => room.Name.Contains(word, StringComparison.OrdinalIgnoreCase))) return null;
+        var desks = document.All<Component>().Count(piece => RoomsOf.Holds(document, room, outline, piece) && document.FindType<ComponentType>(piece.TypeId)?.Form == ComponentForm.Desk);
+        var people = room.OccupantCount > 0 ? room.OccupantCount : desks > 0 ? desks : HorizontalEscape.Occupants(document, room, outline, group)?.People ?? 0;
+        return (Math.Max(10.0 * people, Polygon2D.Area(outline) / 1e6), people);
     }
 
     /// <summary>

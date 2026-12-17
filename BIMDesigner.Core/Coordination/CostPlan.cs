@@ -200,6 +200,9 @@ public static class CostPlanning
             BuiltInCategory.Sprinklers => ("5.11", "Fire and lightning protection"),
             BuiltInCategory.Pipes => ("5.4", "Water installations"),
             BuiltInCategory.MechanicalEquipment when element is Component unit && document.FindType<ComponentType>(unit.TypeId)?.Form == ComponentForm.HeatRecoveryUnit => ("5.7", "Ventilation"),
+            // An air handling unit that cools is central air conditioning (5.6.7); one that does not, ventilation.
+            BuiltInCategory.MechanicalEquipment when element is Component handler && document.FindType<ComponentType>(handler.TypeId) is { Form: ComponentForm.AirHandlingUnit } air
+                => air.CoolingOutput > 0 ? ("5.6", "Space heating and air conditioning") : ("5.7", "Ventilation"),
             BuiltInCategory.MechanicalEquipment when element is Component source && document.FindType<ComponentType>(source.TypeId)?.Form is ComponentForm.Boiler or ComponentForm.HeatPump => ("5.5", "Heat source"),
             BuiltInCategory.MechanicalEquipment when element is Component cylinder && document.FindType<ComponentType>(cylinder.TypeId)?.Form == ComponentForm.HotWaterCylinder => ("5.4", "Water installations"),
             BuiltInCategory.WallOpenings or BuiltInCategory.ShaftOpenings => ("5.14", "Builder's work in connection with services"),
@@ -253,6 +256,7 @@ public static class CostPlanning
             BuiltInCategory.AirTerminals => "D3040",
             BuiltInCategory.MechanicalEquipment when element is Component source && document.FindType<ComponentType>(source.TypeId)?.Form is ComponentForm.Boiler or ComponentForm.HeatPump => "D3020",
             BuiltInCategory.MechanicalEquipment when element is Component chiller && document.FindType<ComponentType>(chiller.TypeId)?.Form == ComponentForm.Chiller => "D3030",
+            BuiltInCategory.MechanicalEquipment when element is Component air && document.FindType<ComponentType>(air.TypeId)?.Form is ComponentForm.AirHandlingUnit or ComponentForm.VavBox => "D3040",
             BuiltInCategory.MechanicalEquipment => "D3050",
             BuiltInCategory.WallOpenings or BuiltInCategory.ShaftOpenings => "D3090",
             BuiltInCategory.ElectricalEquipment => "D5010",

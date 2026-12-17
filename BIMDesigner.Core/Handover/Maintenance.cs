@@ -222,6 +222,18 @@ public static class MaintenanceLibrary
                     MakerSaid + (us ? string.Empty : "; Approved Document F, Volume 1 (2021): the airflows it was commissioned to")));
                 break;
 
+            case AssetKind.AirHandlingUnit:
+                tasks.Add(Task("ahu-filters", "Check the filters and change them", "Read the filters' pressure gauges and look at the filters; change each that has reached the loss its maker gives as dirty - a blocked filter cuts the air and raises the fans' power.",
+                    MaintenanceCategory.Inspection, Interval.Months(3), "a maintenance engineer", 0.5, MaintenanceBasis.Maker, MakerSaid));
+                tasks.Add(Task("ahu-service", "Service the air handling unit", "Have the unit serviced: its fans, motors and drives, its dampers and their actuators, its heat recovery, its coils cleaned and the drain tray and trap under the cooling coil flushed, its controls and sensors checked, and its airflows measured against those it was commissioned at.",
+                    MaintenanceCategory.Service, Interval.Years(1), "a ventilation engineer", 4, MaintenanceBasis.Maker, MakerSaid));
+                break;
+
+            case AssetKind.VavBox:
+                tasks.Add(Task("vav-check", "Check the VAV box", "Check the box's damper moves freely through its range under its controller, its airflow sensor reads its most and least airflows right, and a reheat coil's valve opens and shuts.",
+                    MaintenanceCategory.Inspection, Interval.Years(1), "a controls engineer", 0.5, MaintenanceBasis.Maker, MakerSaid));
+                break;
+
             case AssetKind.ExtractFan:
                 tasks.Add(Task("fan-clean", "Clean the fan", "Clean the grille and the impeller; check it runs, and that its run-on timer or humidity control still works.",
                     MaintenanceCategory.Cleaning, Interval.Years(1), Occupier, 0.25, MaintenanceBasis.Maker, MakerSaid));

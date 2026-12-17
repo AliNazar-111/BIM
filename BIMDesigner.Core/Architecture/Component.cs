@@ -56,6 +56,19 @@ public enum ChillerKind
     Absorption
 }
 
+/// <summary>
+/// How an air handling unit that recirculates air between rooms lowers the risk of passing an airborne infection round them, as Approved
+/// Document F Volume 2 (1.37) has the ways: a mode running on 100% outdoor air, UV-C germicidal irradiation of the air recirculated, or
+/// a design that takes HEPA filters if they are needed (round 244).
+/// </summary>
+public enum RecirculationSafeguard
+{
+    None,
+    FullOutdoorAir,
+    UltravioletC,
+    HepaReady
+}
+
 /// <summary>What a boiler burns: mains gas or LPG, or heating oil - kerosene or gas oil (Approved Document J Section 4).</summary>
 public enum ApplianceFuel
 {
@@ -431,7 +444,19 @@ public enum ComponentForm
     FanCoilUnit,
 
     /// <summary>A chilled beam in or under the ceiling: a coil the room's air cools across - passive, by its own weight, or active, induced by the primary air it is given (round 243).</summary>
-    ChilledBeam
+    ChilledBeam,
+
+    /// <summary>
+    /// An air handling unit in the plant room or on the roof: its fans supplying air to the rooms and drawing it back, its filters, its heating
+    /// and cooling coils, its heat recovery - and the air it takes in from outside and lets out again (round 244).
+    /// </summary>
+    AirHandlingUnit,
+
+    /// <summary>A VAV box in the ceiling void: a damper varying the supply air to its zone between its least and most, a reheat coil and a fan of its own on some (round 244).</summary>
+    VavBox,
+
+    /// <summary>A return air grille in the ceiling: the room's air drawn back through it to the air handling unit (round 244).</summary>
+    ReturnTerminal
 }
 
 /// <summary>
@@ -719,8 +744,23 @@ public sealed class ComponentType : ElementType
     /// <summary>For underfloor heating, how far apart its pipes are laid, mm - what says how much pipe a floor takes.</summary>
     public double PipeSpacing { get; set; }
 
-    /// <summary>For a heat recovery unit, the most air it moves, l/s, against its available pressure.</summary>
+    /// <summary>For a heat recovery unit or an air handling unit, the most air it moves, l/s, against its available pressure; for a VAV box, the most it passes.</summary>
     public double Airflow { get; set; }
+
+    /// <summary>For a VAV box, the least air it passes, l/s - turned down as far as its zone's cooling lets it, still giving the zone its outdoor air.</summary>
+    public double MinimumAirflow { get; set; }
+
+    /// <summary>For an air handling unit, the share of the air it supplies taken from outside at its design airflow - 1 for full outdoor air, the rest recirculated from its return.</summary>
+    public double OutdoorAirShare { get; set; } = 1;
+
+    /// <summary>For an air handling unit that recirculates, how it lowers the risk of passing an airborne infection round its rooms (Approved Document F Volume 2, 1.37).</summary>
+    public RecirculationSafeguard Safeguard { get; set; }
+
+    /// <summary>For an air handling unit, whether HEPA filters are fitted - Approved Document L Volume 2's Table 6.9 allows 1.0 W/(l/s) more fan power for them.</summary>
+    public bool Hepa { get; set; }
+
+    /// <summary>For an air handling unit, whether it has a humidifier or dehumidifier - Table 6.9 allows 0.1 W/(l/s) more for it.</summary>
+    public bool Humidifier { get; set; }
 
     /// <summary>For a heat recovery unit, the pressure it has for its ducts and terminals at that airflow, Pa.</summary>
     public double AvailablePressure { get; set; }
@@ -820,6 +860,7 @@ public sealed class ComponentType : ElementType
         SpaceEfficiency = SpaceEfficiency, WaterEfficiency = WaterEfficiency, StandingLoss = StandingLoss, SpecificFanPower = SpecificFanPower,
         Access = Access, HeatOutput = HeatOutput, CoolingOutput = CoolingOutput, Seer = Seer, ChillerKind = ChillerKind, GasInput = GasInput, Flue = Flue, Coverage = Coverage, KFactor = KFactor, Temperature = Temperature, SupplyPressure = SupplyPressure, HeatExponent = HeatExponent, FloorOutput = FloorOutput, FloorOutputLimit = FloorOutputLimit, PipeSpacing = PipeSpacing,
         Airflow = Airflow, AvailablePressure = AvailablePressure, HeatRecovery = HeatRecovery, PressureLoss = PressureLoss, RatedAirflow = RatedAirflow,
+        MinimumAirflow = MinimumAirflow, OutdoorAirShare = OutdoorAirShare, Safeguard = Safeguard, Hepa = Hepa, Humidifier = Humidifier,
         ContinuousRate = ContinuousRate, VentArea = VentArea, Load = Load, Lumens = Lumens, Distribution = Distribution, Photometry = Photometry,
         Ways = Ways, SupplyRating = SupplyRating, ExternalImpedance = ExternalImpedance, SurgeProtection = SurgeProtection, Phases = Phases,
         CombinedSewer = CombinedSewer,
@@ -1158,7 +1199,38 @@ public sealed class ComponentType : ElementType
             yield return ParameterValue.BindValidated(ComponentTypeParameters.HeatRecovery, () => HeatRecovery * 100, v => { if (v is < 0 or > 100) return false; HeatRecovery = v / 100; return true; });
         if (Form is ComponentForm.HeatRecoveryUnit or ComponentForm.ExtractUnit or ComponentForm.ExtractFan)
             yield return ParameterValue.BindValidated(ComponentTypeParameters.SpecificFanPower, () => SpecificFanPower, v => { if (v is < 0 or > 10) return false; SpecificFanPower = v; return true; });
-        if (Form is ComponentForm.SupplyTerminal or ComponentForm.ExtractTerminal or ComponentForm.OutsideTerminal)
+        // An air handling unit: its air and the pressure it has for its ducts, its fan power, its heat recovery and coils, how much outdoor
+        // air it takes and what it has fitted; a VAV box: its most and least air, its loss, its reheat and a fan-assisted one's fan (round 244).
+        if (Form == ComponentForm.AirHandlingUnit)
+        {
+            yield return ParameterValue.BindScaled(ComponentTypeParameters.Airflow, ComponentTypeParameters.AirflowCfm, ComponentTypeParameters.CfmPerLitreSecond, 0,
+                () => Airflow, v => NotNegative(v, x => Airflow = x));
+            yield return ParameterValue.BindScaled(ComponentTypeParameters.AvailablePressure, ComponentTypeParameters.AvailablePressureWc, 1 / Units.PascalsPerInchOfWater, 2,
+                () => AvailablePressure, v => NotNegative(v, x => AvailablePressure = x));
+            yield return ParameterValue.BindValidated(ComponentTypeParameters.SpecificFanPower, () => SpecificFanPower, v => { if (v is < 0 or > 10) return false; SpecificFanPower = v; return true; });
+            yield return ParameterValue.BindValidated(ComponentTypeParameters.HeatRecovery, () => HeatRecovery * 100, v => { if (v is < 0 or > 100) return false; HeatRecovery = v / 100; return true; });
+            yield return ParameterValue.BindScaled(ComponentTypeParameters.HeatingCoil, ComponentTypeParameters.HeatingCoilBtu, Units.BtuPerHourPerWatt, 0,
+                () => HeatOutput, v => NotNegative(v, x => HeatOutput = x));
+            yield return ParameterValue.BindScaled(ComponentTypeParameters.CoolingCoil, ComponentTypeParameters.CoolingCoilBtu, Units.BtuPerHourPerWatt, 0,
+                () => CoolingOutput, v => NotNegative(v, x => CoolingOutput = x));
+            yield return ParameterValue.BindValidated(ComponentTypeParameters.OutdoorAir, () => OutdoorAirShare * 100, v => { if (v is < 0 or > 100) return false; OutdoorAirShare = v / 100; return true; });
+            yield return ParameterValue.BindChoice(ComponentTypeParameters.Safeguard, () => Mep.AirHandling.Title(Safeguard),
+                v => { foreach (var each in Enum.GetValues<RecirculationSafeguard>()) if (Mep.AirHandling.Title(each) == v) Safeguard = each; },
+                Enum.GetValues<RecirculationSafeguard>().Select(Mep.AirHandling.Title).ToArray());
+            yield return ParameterValue.Bind(ComponentTypeParameters.Hepa, () => Hepa, v => Hepa = v);
+            yield return ParameterValue.Bind(ComponentTypeParameters.Humidifier, () => Humidifier, v => Humidifier = v);
+        }
+        if (Form == ComponentForm.VavBox)
+        {
+            yield return ParameterValue.BindScaled(ComponentTypeParameters.Airflow, ComponentTypeParameters.AirflowCfm, ComponentTypeParameters.CfmPerLitreSecond, 0,
+                () => Airflow, v => NotNegative(v, x => Airflow = x));
+            yield return ParameterValue.BindScaled(ComponentTypeParameters.MinimumAirflow, ComponentTypeParameters.MinimumAirflowCfm, ComponentTypeParameters.CfmPerLitreSecond, 0,
+                () => MinimumAirflow, v => NotNegative(v, x => MinimumAirflow = x));
+            yield return ParameterValue.BindScaled(ComponentTypeParameters.ReheatCoil, ComponentTypeParameters.ReheatCoilBtu, Units.BtuPerHourPerWatt, 0,
+                () => HeatOutput, v => NotNegative(v, x => HeatOutput = x));
+            yield return ParameterValue.BindValidated(ComponentTypeParameters.BoxFanPower, () => SpecificFanPower, v => { if (v is < 0 or > 10) return false; SpecificFanPower = v; return true; });
+        }
+        if (Form is ComponentForm.SupplyTerminal or ComponentForm.ExtractTerminal or ComponentForm.OutsideTerminal or ComponentForm.ReturnTerminal or ComponentForm.VavBox)
         {
             yield return ParameterValue.BindScaled(ComponentTypeParameters.PressureLoss, ComponentTypeParameters.PressureLossWc, 1 / Units.PascalsPerInchOfWater, 3,
                 () => PressureLoss, v => NotNegative(v, x => PressureLoss = x));
@@ -1528,6 +1600,10 @@ public sealed class Component : Element, IHostedElement
                     var output => $"{Units.Watts(output.Watts, "#,0")} at {Units.FlowAndReturn(output.Flow, output.Return)}"
                 });
 
+            // An air handling unit's air - supplied, returned, let out - or a VAV box's and the terminals' beyond it.
+            if (type.Form is ComponentForm.AirHandlingUnit or ComponentForm.VavBox)
+                yield return ParameterValue.ReadOnly(Mep.MepSystemParameters.AirAtDesign, () => Mep.AirHandling.Describe(document, this));
+
             // An outfall's levels: its cover, and the invert of the drain it takes.
             if (type.Form is ComponentForm.FoulOutfall or ComponentForm.SurfaceWaterOutfall or ComponentForm.Soakaway)
                 foreach (var level in DrainLevels(document)) yield return level;
@@ -1637,6 +1713,19 @@ public static class ComponentTypeParameters
     public static readonly ParameterDefinition SupplyPressure = new("Supply Pressure (bar, 0 = not known)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition SupplyPressurePsi = new("Supply Pressure (psi, 0 = the project's)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition AirflowCfm = new("Most Airflow (cfm)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition MinimumAirflow = new("Least Airflow (l/s)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition MinimumAirflowCfm = new("Least Airflow (cfm)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition HeatingCoil = new("Heating Coil (W, 0 = none)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition HeatingCoilBtu = new("Heating Coil (Btu/h, 0 = none)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition CoolingCoil = new("Cooling Coil (W, 0 = none)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition CoolingCoilBtu = new("Cooling Coil (Btu/h, 0 = none)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition ReheatCoil = new("Reheat Coil (W, 0 = none)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition ReheatCoilBtu = new("Reheat Coil (Btu/h, 0 = none)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition OutdoorAir = new("Outdoor Air (% of supply, 100 = none recirculated)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition Safeguard = new("Recirculation Safeguard (ADF 1.37)", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition Hepa = new("HEPA Filters Fitted", ParameterDataType.YesNo, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition Humidifier = new("Humidifier Fitted", ParameterDataType.YesNo, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition BoxFanPower = new("Fan Power (W/(l/s), 0 = no fan)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition AvailablePressureWc = new("Available Pressure (in. w.c.)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition PressureLossWc = new("Pressure Loss (in. w.c.)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition RatedAirflowCfm = new("At Airflow (cfm)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);

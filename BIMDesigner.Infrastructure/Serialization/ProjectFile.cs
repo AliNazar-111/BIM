@@ -4160,7 +4160,8 @@ public static partial class ProjectFile
 
     /// <summary>Whether a form has a heat output kept: what heats a room or a building, or a cylinder's coil.</summary>
     private static bool HeatsOrHeated(ComponentForm form) =>
-        form is ComponentForm.Radiator or ComponentForm.TowelRail or ComponentForm.Boiler or ComponentForm.HeatPump or ComponentForm.HotWaterCylinder or ComponentForm.FanCoilUnit;
+        form is ComponentForm.Radiator or ComponentForm.TowelRail or ComponentForm.Boiler or ComponentForm.HeatPump or ComponentForm.HotWaterCylinder or ComponentForm.FanCoilUnit
+            or ComponentForm.AirHandlingUnit or ComponentForm.VavBox;
 
     /// <summary>A spline wall's shape, or null when there is none or it could not describe a curve.</summary>
     private static WallSpline? ReadSpline(WallDto wall)

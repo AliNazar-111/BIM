@@ -391,7 +391,7 @@ public static class FireCompartments
                     yield return (room, kind);
         }
 
-        foreach (var duct in document.All<Duct>().Where(duct => duct.Kind is SystemKind.SupplyAir or SystemKind.ExtractAir or SystemKind.OutsideAir))
+        foreach (var duct in document.All<Duct>().Where(duct => duct.Kind is SystemKind.SupplyAir or SystemKind.ExtractAir or SystemKind.OutsideAir or SystemKind.ReturnAir))
         {
             var (start, end) = duct.Ends(document);
             if (Within(start, end, duct.LevelId).FirstOrDefault(entry => entry.Kind is "stair" or "lift") is { Room: not null } inside)
