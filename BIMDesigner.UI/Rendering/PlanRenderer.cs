@@ -1651,10 +1651,16 @@ public sealed partial class PlanRenderer
         }
     }
 
-    /// <summary>A floor's span direction symbol, in the middle of the floor, the size it prints at.</summary>
+    /// <summary>A floor's span direction symbol, in the middle of the floor, the size it prints at; and the joints between its hollowcore units (round 239) or CLT panels (round 240), where it is laid of them.</summary>
     private void DrawSpan(DrawingContext dc, Slab slab)
     {
         if (slab is not Floor { SpanDirection: { } span } || slab.Boundary.Count < 3) return;
+        if (Hollowcores.In(Document, slab) is { } laid)
+            foreach (var (from, to) in Kept($"hollowcore joints {slab.Id}", () => Hollowcores.Joints(slab, laid.Unit)))
+                dc.DrawLine(_glazingBarPen, ModelToScreen(from), ModelToScreen(to));
+        if (Clts.In(Document, slab) is { } panelled)
+            foreach (var (from, to) in Kept($"clt joints {slab.Id}", () => Clts.Joints(slab, panelled.Panel)))
+                dc.DrawLine(_glazingBarPen, ModelToScreen(from), ModelToScreen(to));
         DrawSpanSymbol(dc, ModelToScreen(Floors.SymbolPlace(slab)), span, _spanPen, 24 * PixelsPerPaperMm);
     }
 

@@ -194,7 +194,7 @@ public static class CostPlanning
             BuiltInCategory.PlumbingFixtures => ("5.1", "Sanitary installations"),
             BuiltInCategory.Pipes when element is Mep.Pipe drain && Mep.Drainage.IsDrainage(drain.Kind) && Mep.Drainage.BelowGround(document, drain) => ("8.6", "External drainage"),
             BuiltInCategory.Pipes when element is Mep.Pipe { Kind: Mep.SystemKind.Foul or Mep.SystemKind.Rainwater } => ("5.3", "Disposal installations"),
-            BuiltInCategory.Pipes when element is Mep.Pipe { Kind: Mep.SystemKind.Heating } => ("5.6", "Space heating and air conditioning"),
+            BuiltInCategory.Pipes when element is Mep.Pipe { Kind: Mep.SystemKind.Heating or Mep.SystemKind.ChilledWater } => ("5.6", "Space heating and air conditioning"),
             BuiltInCategory.Pipes when element is Mep.Pipe { Kind: Mep.SystemKind.Gas } => ("5.9", "Fuel installations"),
             BuiltInCategory.Pipes when element is Mep.Pipe { Kind: Mep.SystemKind.Sprinkler } => ("5.11", "Fire and lightning protection"),
             BuiltInCategory.Sprinklers => ("5.11", "Fire and lightning protection"),
@@ -243,7 +243,7 @@ public static class CostPlanning
             BuiltInCategory.PlumbingFixtures => "D2010",
             BuiltInCategory.Pipes when element is Mep.Pipe { Kind: Mep.SystemKind.Rainwater } => "G3030",
             BuiltInCategory.Pipes when element is Mep.Pipe { Kind: Mep.SystemKind.Foul } => "D2030",
-            BuiltInCategory.Pipes when element is Mep.Pipe { Kind: Mep.SystemKind.Heating } => "D3040",
+            BuiltInCategory.Pipes when element is Mep.Pipe { Kind: Mep.SystemKind.Heating or Mep.SystemKind.ChilledWater } => "D3040",
             BuiltInCategory.Pipes when element is Mep.Pipe { Kind: Mep.SystemKind.Gas } => "D2090",
             BuiltInCategory.Pipes when element is Mep.Pipe { Kind: Mep.SystemKind.Sprinkler } => "D4010",
             BuiltInCategory.Sprinklers => "D4010",
@@ -252,6 +252,7 @@ public static class CostPlanning
             BuiltInCategory.CableTrays => "D5010",
             BuiltInCategory.AirTerminals => "D3040",
             BuiltInCategory.MechanicalEquipment when element is Component source && document.FindType<ComponentType>(source.TypeId)?.Form is ComponentForm.Boiler or ComponentForm.HeatPump => "D3020",
+            BuiltInCategory.MechanicalEquipment when element is Component chiller && document.FindType<ComponentType>(chiller.TypeId)?.Form == ComponentForm.Chiller => "D3030",
             BuiltInCategory.MechanicalEquipment => "D3050",
             BuiltInCategory.WallOpenings or BuiltInCategory.ShaftOpenings => "D3090",
             BuiltInCategory.ElectricalEquipment => "D5010",
@@ -267,8 +268,10 @@ public static class CostPlanning
         };
 
         // A type's own UniFormat code where it gives one - a letter and four figures - within the
-        // same group: a roof's covering or its structure, not a ground slab's type taken for a floor's.
-        if (document.FindType<ElementType>(element.TypeId)?.AssemblyCode is { Length: 5 } given && char.IsLetter(given[0]) && given[1..].All(char.IsDigit) &&
+        // same group: a roof's covering or its structure, not a ground slab's type taken for a floor's;
+        // nor a pipe type's water code for the heating or chilled water it carries (round 243).
+        if (element is not Mep.Pipe { Kind: Mep.SystemKind.Heating or Mep.SystemKind.ChilledWater }
+            && document.FindType<ElementType>(element.TypeId)?.AssemblyCode is { Length: 5 } given && char.IsLetter(given[0]) && given[1..].All(char.IsDigit) &&
             UniFormatTitles.ContainsKey(given.ToUpperInvariant()) && char.ToUpperInvariant(given[0]) == code[0])
             code = given.ToUpperInvariant();
         return (code, UniFormatTitles.GetValueOrDefault(code, code));
@@ -283,7 +286,7 @@ public static class CostPlanning
         ["C1010"] = "Partitions", ["C1020"] = "Interior Doors", ["C1030"] = "Fittings", ["C2010"] = "Stair Construction", ["C2020"] = "Stair Finishes",
         ["C3010"] = "Wall Finishes", ["C3020"] = "Floor Finishes", ["C3030"] = "Ceiling Finishes",
         ["D2010"] = "Plumbing Fixtures", ["D2020"] = "Domestic Water Distribution", ["D2030"] = "Sanitary Waste", ["D2090"] = "Other Plumbing Systems",
-        ["D3020"] = "Heat Generating Systems", ["D3040"] = "Distribution Systems", ["D3050"] = "Terminal and Package Units", ["D3090"] = "Other HVAC Systems and Equipment",
+        ["D3020"] = "Heat Generating Systems", ["D3030"] = "Cooling Generating Systems", ["D3040"] = "Distribution Systems", ["D3050"] = "Terminal and Package Units", ["D3090"] = "Other HVAC Systems and Equipment",
         ["G3020"] = "Sanitary Sewer", ["G3030"] = "Storm Sewer",
         ["D5010"] = "Electrical Service and Distribution", ["D5020"] = "Lighting and Branch Wiring", ["D5030"] = "Communications and Security",
         ["E1090"] = "Other Equipment", ["E2010"] = "Fixed Furnishings", ["E2020"] = "Movable Furnishings",

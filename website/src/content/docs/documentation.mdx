@@ -1,0 +1,36 @@
+---
+title: "Documentation"
+description: "How to do each of the 706 tasks the app knows, area by area."
+---
+{/* generated from README.md by scripts/import-readme.mjs. Delete this line to edit the page by hand. */}
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+Each page below covers one part of the work (walls, roofs, foundations, sheets) and
+explains every task in it under its own heading, in the words the app itself uses: the
+ribbon tab, the button, the key. There are 706 tasks in all. If you know what you are
+looking for, search with **Ctrl+K**, or look it up in [every task, A to Z](/tasks/).
+
+## New here
+
+<CardGrid>
+	<LinkCard title="Install" description="What the app needs and what the installer puts in." href="/getting-started/install/" />
+	<LinkCard title="Your first project" description="Walls, a door, a window, a floor, a roof, a section and a sheet, in that order." href="/getting-started/first-project/" />
+	<LinkCard title="The workspace" description="The ribbon, Properties, the project browser and the views." href="/getting-started/workspace/" />
+</CardGrid>
+
+## By area
+
+<CardGrid>
+	<LinkCard title={"Getting started"} description={"Install the app, make a first project, and learn the parts of the window. 60 tasks in 4 topics."} href={"/getting-started/"} />
+	<LinkCard title={"Architecture"} description={"Walls, floors, roofs, stairs, doors, windows, curtain walls, columns, rooms and furniture. 293 tasks in 16 topics."} href={"/architecture/"} />
+	<LinkCard title={"Structure"} description={"Frames, floors and foundations, their reinforcement, and the analysis and design of the structure. 34 tasks in 5 topics."} href={"/structure/"} />
+	<LinkCard title={"Building services"} description={"Water, drainage, heating, ventilation and electrics: drawn, sized and checked. 66 tasks in 7 topics."} href={"/services/"} />
+	<LinkCard title={"Site"} description={"The ground the building stands on, and the building blocked out as a mass. 21 tasks in 2 topics."} href={"/site/"} />
+	<LinkCard title={"Regulations and checks"} description={"How the model is checked against England's Approved Documents and the US codes while you work. 89 tasks in 4 topics."} href={"/regulations/"} />
+	<LinkCard title={"Drawings and views"} description={"Plans, sections, elevations, 3D views, sheets, annotation and schedules. 73 tasks in 8 topics."} href={"/views/"} />
+	<LinkCard title={"Visualisation"} description={"Materials, rendering and walkthroughs, and what a person in the building sees. 14 tasks in 2 topics."} href={"/visualise/"} />
+	<LinkCard title={"Coordination and handover"} description={"IFC, DWG, links, clashes, issues, programme, cost and the data handed over at the end. 49 tasks in 6 topics."} href={"/coordination/"} />
+	<LinkCard title={"Working together"} description={"Several people working on one project at once. 7 tasks in 1 topic."} href={"/collaboration/"} />
+	<LinkCard title="For developers" description="Building the app from source, how the code is put together, and the project file." href="/developers/" />
+</CardGrid>

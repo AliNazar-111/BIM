@@ -1,0 +1,42 @@
+---
+// Replaces Starlight's SocialIcons slot in the header: the site's own pages first,
+// then whatever social links the config names (none at present).
+import Default from '@astrojs/starlight/components/SocialIcons.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const links = [
+	{ label: 'Features', href: `${base}/features/` },
+	{ label: 'Download', href: `${base}/download/` },
+	{ label: 'Documentation', href: `${base}/documentation/` },
+];
+const here = Astro.url.pathname;
+// Every documentation page counts as being in Documentation, not only its home.
+const isDocs = !['/', '/features/', '/download/'].some((p) => here === `${base}${p}`);
+const current = (href: string) =>
+	here === href || (href.endsWith('/documentation/') && isDocs) ? 'page' : undefined;
+---
+
+<nav class="site-links" aria-label="Site">
+	{links.map(({ label, href }) => <a href={href} aria-current={current(href)}>{label}</a>)}
+</nav>
+<Default />
+
+<style>
+	.site-links {
+		display: flex;
+		gap: 1.25rem;
+		align-items: center;
+		margin-inline-end: 0.5rem;
+	}
+	.site-links a {
+		color: var(--sl-color-gray-2);
+		text-decoration: none;
+		font-size: var(--sl-text-sm);
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	.site-links a:hover,
+	.site-links a[aria-current='page'] {
+		color: var(--sl-color-text-accent);
+	}
+</style>

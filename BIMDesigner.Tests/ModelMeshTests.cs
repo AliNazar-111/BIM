@@ -348,7 +348,7 @@ public class ModelMeshTests
     public void AFloorHangsBelowItsLevelByItsThickness()
     {
         var document = Project();
-        var type = document.TypesOf<FloorType>().Single(t => t.Name.Contains("Screed"));
+        var type = document.TypesOf<FloorType>().Single(t => t.Name == "Floor - Screed on Slab 250mm");
 
         var floor = new Floor { TypeId = type.Id, LevelId = document.Levels[1].Id };
         floor.SetBoundary(new[]
@@ -400,7 +400,7 @@ public class ModelMeshTests
         var level = document.Levels[0];
         var wall = AddWall(document);
 
-        var floor = new Floor { TypeId = document.TypesOf<FloorType>().Single(t => t.Name.Contains("Screed")).Id, LevelId = level.Id };
+        var floor = new Floor { TypeId = document.TypesOf<FloorType>().Single(t => t.Name == "Floor - Screed on Slab 250mm").Id, LevelId = level.Id };
         floor.SetBoundary(new[]
         {
             new Point2D(0, 100), new Point2D(6000, 100), new Point2D(6000, 4000), new Point2D(0, 4000)

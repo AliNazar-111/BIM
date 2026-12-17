@@ -1,0 +1,73 @@
+---
+title: Download
+description: Install BIMDesigner on 64-bit Windows, or build it from its source.
+template: splash
+hero:
+  title: Download BIMDesigner
+  tagline: Version 0.5.0, an early release, for 64-bit Windows. Everything it needs comes in the installer, so there is nothing to install first.
+  actions:
+    - text: Get the installer
+      link: https://github.com/AliNazar-111/BIM/releases
+      icon: external
+    - text: How to install
+      link: /getting-started/install/
+      variant: minimal
+---
+
+import { Aside, Card, CardGrid, Steps } from '@astrojs/starlight/components';
+
+<CardGrid>
+	<Card title="What it runs on" icon="laptop">
+		64-bit Windows 10 or Windows 11. The app is self-contained: .NET comes inside the
+		installer.
+	</Card>
+	<Card title="What you get" icon="download">
+		One `.msi` installer, `BIMDesigner-0.5.0-x64.msi`, from the project's Releases page.
+	</Card>
+</CardGrid>
+
+## Install it
+
+<Steps>
+
+1. Download the `.msi` from the Releases page.
+
+2. Open it and follow the installer. It puts BIMDesigner in Program Files for every user of
+   the computer and adds it to the Start menu.
+
+3. Start BIMDesigner from the Start menu. A splash says what it is getting ready, then the
+   home screen offers **New project**, **Open a project**, **Open an IFC file** and
+   **Open the example house**.
+
+</Steps>
+
+The installer also sets `.bimx` project files to open in BIMDesigner with its icon, and
+offers BIMDesigner under **Open With** for `.ifc` files. A newer installer replaces an older
+one, so updating is just installing the new version.
+
+<Aside type="caution" title="If Windows blocks it">
+Smart App Control in Windows 11 lets a program run only if it is signed or has a known
+reputation. An installer built without a code-signing certificate is blocked by it. Use a
+signed release where there is one. [Install](/getting-started/install/#smart-app-control)
+explains what to do otherwise.
+</Aside>
+
+## Build it from the source
+
+The app is written in C# on .NET 10 with WPF. With the [.NET 10 SDK](https://dotnet.microsoft.com/download)
+installed:
+
+```powershell
+git clone https://github.com/AliNazar-111/BIM.git
+cd BIM
+dotnet run --project BIMDesigner.UI     # build and open the app
+dotnet test                             # run the tests
+```
+
+[Building and releasing](/developers/building-and-releasing/) covers making the installer and
+signing it.
+
+## Remove it
+
+Windows **Settings → Apps → Installed apps**, then **BIMDesigner → Uninstall**. Your projects
+stay where you saved them.

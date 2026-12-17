@@ -173,34 +173,7 @@ public static partial class ProjectFile
             dto.Levels.Add(new LevelDto { Id = level.Id, Name = level.Name, Elevation = level.Elevation, StandsOn = level.StandsOn, Monitor = MonitorDto.Of(level.Monitor), BuildingStorey = level.BuildingStorey ? null : false });
 
         foreach (var material in document.Materials)
-            dto.Materials.Add(new MaterialDto
-            {
-                Id = material.Id,
-                Name = material.Name,
-                Density = material.Density,
-                ThermalConductivity = material.ThermalConductivity,
-                SurfaceColour = material.SurfaceColour.ToString(),
-                CutColour = material.CutColour.ToString(),
-                Manufacturer = material.Manufacturer,
-                ClassificationCode = material.ClassificationCode,
-                CostPerCubicMetre = material.CostPerCubicMetre,
-                Keynote = NullIfEmpty(material.Keynote),
-                Pattern = material.Pattern.ToString(),
-                UnitLength = material.UnitLength,
-                UnitHeight = material.UnitHeight,
-                JointWidth = material.JointWidth,
-                UnitStrength = material.UnitStrength,
-                Mortar = material.Mortar == MortarClass.M4 ? null : material.Mortar.ToString(),
-                WaterAbsorption = material.WaterAbsorption,
-                Group = material.Group.ToString(),
-                Category = material.Category.ToString(),
-                ReactionToFire = material.ReactionToFire.Length == 0 ? null : material.ReactionToFire,
-                RoofCovering = material.RoofCovering.Length == 0 ? null : material.RoofCovering,
-                Thermoplastic = material.Thermoplastic.Length == 0 ? null : material.Thermoplastic,
-                SoundAbsorption = material.SoundAbsorption.Length == 0 ? null : material.SoundAbsorption,
-                JointColour = material.JointColour.ToString(),
-                Reflectance = material.Reflectance
-            });
+            dto.Materials.Add(WriteMaterial(material));
 
         foreach (var stacked in document.TypesOf<StackedWallType>())
             dto.StackedWallTypes.Add(new StackedWallTypeDto
@@ -250,14 +223,7 @@ public static partial class ProjectFile
             });
 
         foreach (var type in document.ElementTypes.OrderBy(type => type.Id))
-            dto.TypeIdentities.Add(new TypeIdentityDto
-            {
-                Id = type.Id, TypeMark = NullIfEmpty(type.TypeMark), AssemblyCode = NullIfEmpty(type.AssemblyCode), Keynote = NullIfEmpty(type.Keynote),
-                Manufacturer = NullIfEmpty(type.Manufacturer), Url = NullIfEmpty(type.Url), Description = NullIfEmpty(type.Description), Cost = type.Cost,
-                ClassificationCode = NullIfEmpty(type.ClassificationCode), ModelNumber = NullIfEmpty(type.ModelNumber),
-                PartsWarranty = type.PartsWarranty > 0 ? type.PartsWarranty : null, LabourWarranty = type.LabourWarranty > 0 ? type.LabourWarranty : null,
-                WarrantyGuarantor = NullIfEmpty(type.WarrantyGuarantor), ExpectedLife = type.ExpectedLife > 0 ? type.ExpectedLife : null
-            });
+            dto.TypeIdentities.Add(WriteIdentity(type));
 
         foreach (var fascia in document.TypesOf<FasciaType>())
             dto.FasciaTypes.Add(new FasciaTypeDto
@@ -510,7 +476,7 @@ public static partial class ProjectFile
             {
                 Id = pipe.Id, TypeId = pipe.TypeId, LevelId = pipe.LevelId, StartX = pipe.Start.X, StartY = pipe.Start.Y, EndX = pipe.End.X, EndY = pipe.End.Y,
                 StartOffset = pipe.StartOffset, EndOffset = pipe.EndOffset, Diameter = pipe.Diameter, Kind = pipe.Kind.ToString(),
-                SystemId = document.Find<MepSystem>(pipe.SystemId)?.Id, Return = pipe.Kind == SystemKind.Heating && pipe.Return ? true : null,
+                SystemId = document.Find<MepSystem>(pipe.SystemId)?.Id, Return = pipe.Kind.HasReturn() && pipe.Return ? true : null,
                 Insulation = pipe.Insulation > 0 ? pipe.Insulation : null, Seal = pipe.Seal != PipeSeal.None ? pipe.Seal.ToString() : null,
                 Protection = pipe.Protection != DrainProtection.None ? pipe.Protection.ToString() : null, Vent = pipe.Vent ? true : null,
                 Mark = pipe.Mark, Comments = pipe.Comments
@@ -536,6 +502,16 @@ public static partial class ProjectFile
             YieldStrength = type.YieldStrength, MaterialId = type.MaterialId, ShearM = type.ShearM > 0 ? type.ShearM : null, ShearK = type.ShearK > 0 ? type.ShearK : null,
             GivenMoment = type.GivenMoment > 0 ? type.GivenMoment : null, GivenInertia = type.GivenInertia > 0 ? type.GivenInertia : null
         }).ToList();
+        dto.HollowcoreTypes = document.TypesOf<HollowcoreType>().Select(type => new HollowcoreTypeDto
+        {
+            Id = type.Id, Name = type.Name, Depth = type.Depth, Width = type.Width, Cores = type.Cores, CoreDiameter = type.CoreDiameter, Strands = type.Strands,
+            StrandDiameter = type.StrandDiameter, StrandHeight = type.StrandHeight, Strength = type.Strength, TransferStrength = type.TransferStrength,
+            Prestress = type.Prestress, Losses = type.Losses, Bearing = type.Bearing
+        }).ToList();
+        dto.CltTypes = document.TypesOf<CltType>().Select(type => new CltTypeDto
+        {
+            Id = type.Id, Name = type.Name, Lamellas = type.Lamellas.ToList(), Width = type.Width, Grade = type.Grade, RollingShear = type.RollingShear, RollingModulus = type.RollingModulus
+        }).ToList();
         dto.TrussTypes = document.TypesOf<TrussType>().Select(type => new TrussTypeDto
         {
             Id = type.Id, Name = type.Name, Layout = type.Layout.ToString(), Panels = type.Panels, Height = type.Height, Pitch = type.Pitch,
@@ -560,6 +536,7 @@ public static partial class ProjectFile
                 StartRelease = beam.StartRelease == MemberRelease.Pinned ? null : beam.StartRelease.ToString(), EndRelease = beam.EndRelease == MemberRelease.Pinned ? null : beam.EndRelease.ToString(),
                 Mark = beam.Mark, Comments = beam.Comments,
                 TopBars = beam.TopBars.Length == 0 ? null : beam.TopBars, BottomBars = beam.BottomBars.Length == 0 ? null : beam.BottomBars, Links = beam.Links.Length == 0 ? null : beam.Links,
+                TopBarEnds = beam.TopBarEnds == BarEnds.Straight ? null : beam.TopBarEnds.ToString(), BottomBarEnds = beam.BottomBarEnds == BarEnds.Straight ? null : beam.BottomBarEnds.ToString(),
                 StartJoint = beam.StartJoint.Length == 0 ? null : beam.StartJoint, EndJoint = beam.EndJoint.Length == 0 ? null : beam.EndJoint
             });
 
@@ -1251,6 +1228,7 @@ public static partial class ProjectFile
                 AnalyseAs = slab is Floor { AnalyseAs: not FloorAnalysis.Automatic } analysed ? analysed.AnalyseAs.ToString() : null,
                 BottomBars = slab is Floor { BottomBars.Length: > 0 } bottomFaced ? bottomFaced.BottomBars : null,
                 TopBars = slab is Floor { TopBars.Length: > 0 } topFaced ? topFaced.TopBars : null,
+                TopBarEnds = slab is Floor { TopBarEnds: BarEnds.Bent } ? nameof(BarEnds.Bent) : null,
                 RoofEdges = slab is Roof roof
                     ? roof.Edges.Select(edge => new RoofEdgeDto
                     {
@@ -1423,7 +1401,7 @@ public static partial class ProjectFile
             dto.PadFootings.Add(new PadFootingDto
             {
                 Id = pad.Id, TypeId = pad.TypeId, LevelId = pad.LevelId, ColumnId = pad.ColumnId, X = pad.Location.X, Y = pad.Location.Y,
-                Rotation = pad.Rotation, Depth = pad.Depth, Bars = pad.Bars, Reinforced = pad.Reinforced ? null : false, Fixity = pad.Fixity == SupportFixity.Pinned ? null : pad.Fixity.ToString(), Mark = pad.Mark, Comments = pad.Comments
+                Rotation = pad.Rotation, Depth = pad.Depth, Bars = pad.Bars, Reinforced = pad.Reinforced ? null : false, BarEnds = pad.BarEnds == BarEnds.Straight ? null : pad.BarEnds.ToString(), Fixity = pad.Fixity == SupportFixity.Pinned ? null : pad.Fixity.ToString(), Mark = pad.Mark, Comments = pad.Comments
             });
 
         foreach (var raft in document.All<RaftFoundation>())
@@ -1450,120 +1428,7 @@ public static partial class ProjectFile
             });
 
         foreach (var type in document.TypesOf<ComponentType>())
-            dto.ComponentTypes.Add(new ComponentTypeDto
-            {
-                Id = type.Id,
-                Name = type.Name,
-                MadeOf = type.MadeOf.Length == 0 ? null : type.MadeOf,
-                Category = type.Kind.ToString(),
-                Form = type.Form.ToString(),
-                Placement = type.Placement.ToString(),
-                AgainstWall = type.AgainstWall,
-                Enclosure = type.Form == ComponentForm.Shower ? type.Enclosure.ToString() : null,
-                ExtractRate = type.ExtractRate > 0 ? type.ExtractRate : null,
-                Efficacy = type.Efficacy > 0 ? type.Efficacy : null,
-                WaterDemand = type.WaterDemand == TreeWaterDemand.Unknown ? null : type.WaterDemand.ToString(),
-                StemDiameter = type.StemDiameter > 0 ? type.StemDiameter : null,
-                HotWater = type.Form == ComponentForm.Boiler && type.HotWater != BoilerHotWater.Combi ? type.HotWater.ToString() : null,
-                FlowRate = Kept(type.FlowRate), FlushVolume = Kept(type.FlushVolume),
-                PartFlushVolume = Kept(type.PartFlushVolume), Capacity = Kept(type.Capacity),
-                WaterPerUse = Kept(type.WaterPerUse),
-                Access = type.Form == ComponentForm.DrainAccess ? type.Access.ToString() : null,
-                HeatOutput = HeatsOrHeated(type.Form) ? type.HeatOutput : null,
-                CoolingOutput = type.CoolingOutput > 0 ? type.CoolingOutput : null,
-                GasInput = Kept(type.GasInput),
-                Flue = type.Flue == ApplianceFlue.Usual ? null : type.Flue.ToString(),
-                Coverage = Kept(type.Coverage), KFactor = Kept(type.KFactor),
-                Temperature = Kept(type.Temperature), SupplyPressure = type.SupplyPressure > 0 ? type.SupplyPressure : null,
-                HeatExponent = type.Form is ComponentForm.Radiator or ComponentForm.TowelRail ? type.HeatExponent : null,
-                FloorOutput = type.Form == ComponentForm.UnderfloorHeating ? type.FloorOutput : null,
-                FloorOutputLimit = type.Form == ComponentForm.UnderfloorHeating ? type.FloorOutputLimit : null,
-                PipeSpacing = type.Form == ComponentForm.UnderfloorHeating ? type.PipeSpacing : null,
-                Airflow = type.Form is ComponentForm.HeatRecoveryUnit or ComponentForm.ExtractUnit ? type.Airflow : null,
-                AvailablePressure = type.Form is ComponentForm.HeatRecoveryUnit or ComponentForm.ExtractUnit ? type.AvailablePressure : null,
-                HeatRecovery = type.Form == ComponentForm.HeatRecoveryUnit ? type.HeatRecovery : null,
-                SpecificFanPower = Kept(type.SpecificFanPower),
-                SpaceEfficiency = Kept(type.SpaceEfficiency),
-                WaterEfficiency = Kept(type.WaterEfficiency),
-                StandingLoss = Kept(type.StandingLoss),
-                PressureLoss = type.PressureLoss > 0 ? type.PressureLoss : null,
-                RatedAirflow = type.RatedAirflow > 0 ? type.RatedAirflow : null,
-                ContinuousRate = type.ContinuousRate > 0 ? type.ContinuousRate : null,
-                VentArea = type.VentArea > 0 ? type.VentArea : null,
-                Load = Kept(type.Load),
-                Lumens = Kept(type.Lumens),
-                Distribution = type.Kind == BuiltInCategory.LightingFixtures ? type.Distribution.ToString() : null,
-                Photometry = type.Photometry is { } photometry
-                    ? new PhotometryDto
-                    {
-                        Source = photometry.Source, Lumens = photometry.Lumens, Watts = photometry.Watts, Planes = photometry.Planes.ToList(),
-                        Angles = photometry.Angles.ToList(), Candela = photometry.Candela.Select(plane => plane.ToList()).ToList()
-                    }
-                    : null,
-                Ways = type.Form == ComponentForm.ConsumerUnit && type.Ways > 0 ? type.Ways : null,
-                SupplyRating = type.Form == ComponentForm.ConsumerUnit ? Kept(type.SupplyRating) : null,
-                ExternalImpedance = type.Form == ComponentForm.ConsumerUnit ? Kept(type.ExternalImpedance) : null,
-                SurgeProtection = type.Form == ComponentForm.ConsumerUnit ? type.SurgeProtection : null,
-                CombinedSewer = type.Form == ComponentForm.SurfaceWaterOutfall && type.CombinedSewer ? true : null,
-                Fuel = type.Fuel == ApplianceFuel.Gas ? null : type.Fuel.ToString(),
-                Bunded = type.Bunded ? true : null,
-                Outlets = type.Outlets > 1 ? type.Outlets : null,
-                Tethered = type.Tethered ? true : null,
-                AutoSwitched = type.AutoSwitched ? true : null,
-                SeatHeight = type.SeatHeight > 0 ? type.SeatHeight : null,
-                KneeRecess = type.KneeRecess > 0 ? type.KneeRecess : null,
-                Phases = type.Form == ComponentForm.ConsumerUnit && type.Phases == 3 ? 3 : null,
-                Solids = type.Solids.Count == 0 ? null : type.Solids.Select(solid => new ComponentSolidDto
-                {
-                    Name = solid.Name, Shape = solid.Shape.ToString(), Finish = solid.Finish.ToString(),
-                    From = solid.From, To = solid.To, Back = solid.Back, Front = solid.Front, Bottom = solid.Bottom, Top = solid.Top,
-                    Plane = solid.IsSketched && solid.Plane != SketchPlane.Top ? solid.Plane.ToString() : null,
-                    Profile = solid.Profile.Count == 0 ? null : solid.Profile.SelectMany(point => new[] { point.X, point.Y }).ToList(),
-                    Path = solid.Path.Count == 0 ? null : solid.Path.SelectMany(point => new[] { point.X, point.Y }).ToList(),
-                    ClosedPath = solid.ClosedPath ? true : null,
-                    Void = solid.IsVoid ? true : null,
-                    VoidCuts = solid.IsVoid && solid.Cuts != VoidCuts.Everything ? solid.Cuts.ToString() : null,
-                    ProfileBulges = SketchArcs.AnyArc(solid.ProfileBulges) ? solid.ProfileBulges.ToList() : null,
-                    PathBulges = SketchArcs.AnyArc(solid.PathBulges) ? solid.PathBulges.ToList() : null,
-                    Holes = solid.Holes.Count == 0 ? null : solid.Holes.Select(hole => new SketchLoopDto
-                    {
-                        Points = hole.Points.SelectMany(point => new[] { point.X, point.Y }).ToList(),
-                        Bulges = SketchArcs.AnyArc(hole.Bulges) ? hole.Bulges.ToList() : null
-                    }).ToList(),
-                    Formulas = solid.Formulas.Count(entry => !string.IsNullOrWhiteSpace(entry.Value)) == 0
-                        ? null
-                        : solid.Formulas.Where(entry => !string.IsNullOrWhiteSpace(entry.Value)).ToDictionary(entry => entry.Key, entry => entry.Value)
-                }).ToList(),
-                Parameters = type.Parameters.Count == 0 ? null : type.Parameters.Select(parameter => new FamilyParameterDto
-                {
-                    Name = parameter.Name, Kind = parameter.Kind.ToString(), Value = parameter.Value,
-                    Formula = parameter.IsWorkedOut ? parameter.Formula : null,
-                    Instance = parameter.Instance ? true : null
-                }).ToList(),
-                SizeFormulas = type.SizeFormulas.Count(entry => !string.IsNullOrWhiteSpace(entry.Value)) == 0
-                    ? null
-                    : type.SizeFormulas.Where(entry => !string.IsNullOrWhiteSpace(entry.Value)).ToDictionary(entry => entry.Key, entry => entry.Value),
-                Mesh = type.Mesh is not { } model ? null : new ComponentMeshDto
-                {
-                    Source = model.Source,
-                    Positions = Packed(model.Positions.SelectMany(p => new[] { (float)p.X, (float)p.Y, (float)p.Z }).ToArray()),
-                    Triangles = Packed(model.Triangles.ToArray()),
-                    Edges = Packed(model.Edges.ToArray())
-                },
-                Width = type.Width,
-                Depth = type.Depth,
-                Height = type.Height,
-                DefaultElevation = type.DefaultElevation,
-                MaterialId = type.MaterialId,
-                Colour = type.Colour.ToString(),
-                TypeMark = type.TypeMark,
-                AssemblyCode = type.AssemblyCode,
-                Keynote = type.Keynote,
-                Manufacturer = type.Manufacturer,
-                Url = type.Url,
-                Description = type.Description,
-                Cost = type.Cost
-            });
+            dto.ComponentTypes.Add(WriteComponentType(type));
 
         foreach (var component in document.All<Component>())
             dto.Components.Add(new ComponentDto
@@ -1596,8 +1461,8 @@ public static partial class ProjectFile
             SourceId = document.Find<Component>(system.SourceId)?.Id,
             Members = system.Members.Where(id => document.Find<Component>(id) is not null).Distinct().ToList(),
             Use = system.Kind == SystemKind.Power ? system.Use.ToString() : null,
-            FlowTemperature = system.Kind is SystemKind.Heating or SystemKind.HotWater && system.FlowTemperature > 0 ? system.FlowTemperature : null,
-            ReturnTemperature = system.Kind == SystemKind.Heating && system.ReturnTemperature > 0 ? system.ReturnTemperature : null,
+            FlowTemperature = system.Kind is SystemKind.Heating or SystemKind.HotWater or SystemKind.ChilledWater && system.FlowTemperature > 0 ? system.FlowTemperature : null,
+            ReturnTemperature = system.Kind.HasReturn() && system.ReturnTemperature > 0 ? system.ReturnTemperature : null,
             Breaker = system.Kind == SystemKind.Power && system.Breaker > 0 ? system.Breaker : null,
             Curve = system.Kind == SystemKind.Power ? system.Curve.ToString() : null,
             Rcd = system.Kind == SystemKind.Power ? system.Rcd : null,
@@ -2202,43 +2067,7 @@ public static partial class ProjectFile
             document.AddLevel(new Level { Id = level.Id, Name = level.Name, Elevation = level.Elevation, StandsOn = level.StandsOn, Monitor = level.Monitor?.ToMonitor(), BuildingStorey = level.BuildingStorey ?? true });
 
         foreach (var material in dto.Materials)
-        {
-            var read = new Material(material.Name)
-            {
-                Id = material.Id,
-                Density = material.Density,
-                ThermalConductivity = material.ThermalConductivity,
-                SurfaceColour = ParseColour(material.SurfaceColour, new ColourRgb(0x9A, 0x9A, 0x9A)),
-                CutColour = ParseColour(material.CutColour, new ColourRgb(0x7A, 0x7A, 0x7A)),
-                Manufacturer = material.Manufacturer,
-                ClassificationCode = material.ClassificationCode,
-                CostPerCubicMetre = material.CostPerCubicMetre,
-                Keynote = material.Keynote ?? string.Empty
-            };
-
-            // Its face as saved; a material saved before patterns laid as its name says.
-            if (material.Pattern is null) SurfacePatterns.Settle(read);
-            else
-            {
-                read.Pattern = ParseEnum(material.Pattern, SurfacePattern.None);
-                read.UnitLength = Finite(material.UnitLength, 0, 100000);
-                read.UnitHeight = Finite(material.UnitHeight, 0, 100000);
-                read.JointWidth = Finite(material.JointWidth, 0, 1000);
-                read.UnitStrength = Finite(material.UnitStrength, 0, 110);
-                read.Mortar = ParseEnum(material.Mortar, MortarClass.M4);
-                read.WaterAbsorption = Finite(material.WaterAbsorption, 0, 100);
-                read.Group = ParseEnum(material.Group, MasonryGroup.Group1);
-                read.Category = ParseEnum(material.Category, UnitCategory.CategoryII);
-                read.ReactionToFire = Euroclass.TryParse(material.ReactionToFire, out var fire) ? fire.ToString() : string.Empty;
-                read.RoofCovering = RoofDesignation.TryParse(material.RoofCovering, out var roof) ? roof.ToString() : UsRoofClass.TryParse(material.RoofCovering, out var usRoof) ? usRoof.ToString() : string.Empty;
-                read.Thermoplastic = Core.Materials.Thermoplastic.TryParse(material.Thermoplastic, out var plastic) ? Core.Materials.Thermoplastic.Said(plastic) : string.Empty;
-                read.SoundAbsorption = Core.Materials.SoundAbsorption.TryParse(material.SoundAbsorption, out var absorber) ? Core.Materials.SoundAbsorption.Said(absorber) : string.Empty;
-                read.JointColour = ParseColour(material.JointColour, new ColourRgb(0xC8, 0xC2, 0xB4));
-                read.Reflectance = Finite(material.Reflectance, 0, 1);
-            }
-
-            document.AddMaterial(read);
-        }
+            document.AddMaterial(ReadMaterial(material));
 
         foreach (var type in dto.WallTypes)
         {
@@ -2947,6 +2776,43 @@ public static partial class ProjectFile
             });
         }
 
+        // Hollowcore units (round 239): a project saved before them is given the usual ones and the floors laid of them; a unit of sizes that cannot
+        // be made is the usual 200 mm unit's, and a strength, prestress or loss out of reach the usual one.
+        if (dto.HollowcoreTypes is null) Hollowcores.AddLibrary(document);
+        foreach (var type in dto.HollowcoreTypes ?? new List<HollowcoreTypeDto>())
+        {
+            var usual = new HollowcoreType(type.Name);
+            var made = HollowcoreType.Unmade(type.Depth, type.Width, type.Cores, type.CoreDiameter, type.StrandHeight, type.Strands) is null;
+            double Kept(double value, double least, double most, double otherwise) => double.IsFinite(value) && value >= least && value <= most ? value : otherwise;
+            var strength = Kept(type.Strength, 25, 70, usual.Strength);
+            document.AddType(new HollowcoreType(type.Name)
+            {
+                Id = type.Id, Depth = made ? type.Depth : usual.Depth, Width = made ? type.Width : usual.Width, Cores = made ? type.Cores : usual.Cores,
+                CoreDiameter = made ? type.CoreDiameter : usual.CoreDiameter, Strands = made ? type.Strands : usual.Strands, StrandHeight = made ? type.StrandHeight : usual.StrandHeight,
+                StrandDiameter = HollowcoreType.StrandSizes.Any(size => Math.Abs(size.Diameter - type.StrandDiameter) < 0.05) ? type.StrandDiameter : usual.StrandDiameter,
+                Strength = strength, TransferStrength = Kept(type.TransferStrength, 15, strength, Math.Min(usual.TransferStrength, strength)),
+                Prestress = Kept(type.Prestress, 500, Math.Min(0.8 * HollowcoreType.TensileStrength, 0.9 * HollowcoreType.ProofStress), usual.Prestress),
+                Losses = Kept(type.Losses, 0, 40, usual.Losses), Bearing = Kept(type.Bearing, 40, 300, usual.Bearing)
+            });
+        }
+
+        // CLT panels (round 240): a project saved before them is given the usual ones and the floors and walls made of them; a lay-up or width that
+        // cannot be made is the usual 160 mm panel's, and a class or rolling shear out of reach the usual one.
+        if (dto.CltTypes is null) Clts.AddLibrary(document);
+        foreach (var type in dto.CltTypes ?? new List<CltTypeDto>())
+        {
+            var usual = new CltType(type.Name);
+            var lamellas = type.Lamellas ?? new List<double>();
+            var made = CltType.Unmade(lamellas, type.Width) is null;
+            double Kept(double value, double least, double most, double otherwise) => double.IsFinite(value) && value >= least && value <= most ? value : otherwise;
+            document.AddType(new CltType(type.Name)
+            {
+                Id = type.Id, Lamellas = made ? lamellas.ToList() : usual.Lamellas, Width = made ? type.Width : usual.Width,
+                Grade = CltType.Grades.Contains(type.Grade) ? type.Grade : usual.Grade,
+                RollingShear = Kept(type.RollingShear, 0.5, 2.0, usual.RollingShear), RollingModulus = Kept(type.RollingModulus, 20, 200, usual.RollingModulus)
+            });
+        }
+
         foreach (var slab in dto.Slabs)
         {
             Slab element = slab.Kind switch
@@ -2965,7 +2831,7 @@ public static partial class ProjectFile
                 element.SetHoles(sketchedHoles.Select(hole => Enumerable.Range(0, hole.Count / 2).Select(i => new Point2D(hole[2 * i], hole[2 * i + 1]))));
             if (element is Floor spanned && slab.SpanDirection is { } span && double.IsFinite(span)) spanned.SpanDirection = Floors.Normalised(span);
             if (element is Floor analysed && slab.AnalyseAs is { } analysis) analysed.AnalyseAs = ParseEnum(analysis, FloorAnalysis.Automatic);
-            if (element is Floor faced) (faced.BottomBars, faced.TopBars) = (Bars(slab.BottomBars), Bars(slab.TopBars));
+            if (element is Floor faced) (faced.BottomBars, faced.TopBars, faced.TopBarEnds) = (Bars(slab.BottomBars), Bars(slab.TopBars), ParseEnum(slab.TopBarEnds, BarEnds.Straight));
             element.Monitor = slab.Monitor?.ToMonitor();
 
             // The edges come after the outline, since it is the outline that says how many
@@ -3374,6 +3240,7 @@ public static partial class ProjectFile
                 StartRelease = ParseEnum(saved.StartRelease, MemberRelease.Pinned), EndRelease = ParseEnum(saved.EndRelease, MemberRelease.Pinned),
                 Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty,
                 TopBars = Bars(saved.TopBars), BottomBars = Bars(saved.BottomBars), Links = Bars(saved.Links),
+                TopBarEnds = ParseEnum(saved.TopBarEnds, BarEnds.Straight), BottomBarEnds = ParseEnum(saved.BottomBarEnds, BarEnds.Straight),
                 StartJoint = Joint(saved.StartJoint), EndJoint = Joint(saved.EndJoint)
             });
         }
@@ -3748,7 +3615,7 @@ public static partial class ProjectFile
                 Location = new Point2D(double.IsFinite(pad.X) ? pad.X : 0, double.IsFinite(pad.Y) ? pad.Y : 0),
                 Rotation = double.IsFinite(pad.Rotation) ? pad.Rotation : 0, Depth = double.IsFinite(pad.Depth) && pad.Depth > 0 ? pad.Depth : 1000,
                 Reinforced = pad.Reinforced ?? pad.Bars is not null, Bars = string.IsNullOrWhiteSpace(pad.Bars) ? "H12 @ 200" : pad.Bars,
-                Fixity = ParseEnum(pad.Fixity, SupportFixity.Pinned),
+                BarEnds = ParseEnum(pad.BarEnds, BarEnds.Straight), Fixity = ParseEnum(pad.Fixity, SupportFixity.Pinned),
                 Mark = pad.Mark ?? string.Empty, Comments = pad.Comments ?? string.Empty
             });
         }
@@ -3756,111 +3623,7 @@ public static partial class ProjectFile
         ReadDeepFoundations(dto, document);
 
         foreach (var type in dto.ComponentTypes)
-            document.AddType(new ComponentType(
-                type.Name,
-                ParseEnum(type.Category, BuiltInCategory.Furniture),
-                ParseEnum(type.Form, ComponentForm.Box),
-                Size(type.Width, 600), Size(type.Depth, 600), Size(type.Height, 600))
-            {
-                Id = type.Id,
-                MadeOf = type.MadeOf?.Trim() ?? string.Empty,
-                Placement = ParseEnum(type.Placement, ComponentPlacement.Freestanding),
-                DefaultElevation = Math.Max(0, type.DefaultElevation),
-                AgainstWall = type.AgainstWall ?? ComponentType.BacksOntoWallByDefault(ParseEnum(type.Form, ComponentForm.Box)),
-                Enclosure = ParseEnum(type.Enclosure, ShowerEnclosure.None),
-                ExtractRate = type.ExtractRate is >= 0 and < 10000 ? type.ExtractRate.Value : 0,
-                Efficacy = type.Efficacy is >= 0 and < 1000 ? type.Efficacy.Value : 0,
-                WaterDemand = ParseEnum(type.WaterDemand, TreeWaterDemand.Unknown),
-                StemDiameter = type.StemDiameter is >= 0 and < 10000 ? type.StemDiameter.Value : 0,
-                HotWater = ParseEnum(type.HotWater, BoilerHotWater.Combi),
-                Access = ParseEnum(type.Access, DrainAccessKind.InspectionChamber),
-                HeatOutput = type.HeatOutput is >= 0 and < 1e7 ? type.HeatOutput.Value : TemplateHeat(type.Name, type.Width)?.HeatOutput ?? 0,
-                CoolingOutput = type.CoolingOutput is >= 0 and < 1e7 ? type.CoolingOutput.Value : 0,
-                GasInput = type.GasInput is >= 0 and < 1e7 ? type.GasInput.Value : TemplateElectric(type.Name, type.Form)?.GasInput ?? 0,
-                Flue = ParseEnum(type.Flue, ApplianceFlue.Usual),
-                Coverage = type.Coverage is >= 0 and < 1e5 ? type.Coverage.Value : TemplateElectric(type.Name, type.Form)?.Coverage ?? 0,
-                KFactor = type.KFactor is >= 0 and < 1e4 ? type.KFactor.Value : TemplateElectric(type.Name, type.Form)?.KFactor ?? 0,
-                Temperature = type.Temperature is >= 0 and < 1000 ? type.Temperature.Value : TemplateElectric(type.Name, type.Form)?.Temperature ?? 0,
-                SupplyPressure = type.SupplyPressure is >= 0 and < 1000 ? type.SupplyPressure.Value : 0,
-                HeatExponent = type.HeatExponent is >= 1 and <= 2 ? type.HeatExponent.Value : TemplateHeat(type.Name, type.Width)?.HeatExponent ?? 1.3,
-                FloorOutput = type.FloorOutput is >= 0 and < 1000 ? type.FloorOutput.Value : 0,
-                FloorOutputLimit = type.FloorOutputLimit is >= 0 and < 10000 ? type.FloorOutputLimit.Value : 0,
-                PipeSpacing = type.PipeSpacing is >= 0 and < 10000 ? type.PipeSpacing.Value : 0,
-                Airflow = type.Airflow is >= 0 and < 100000 ? type.Airflow.Value : 0,
-                AvailablePressure = type.AvailablePressure is >= 0 and < 100000 ? type.AvailablePressure.Value : 0,
-                HeatRecovery = type.HeatRecovery is >= 0 and <= 1 ? type.HeatRecovery.Value : 0,
-                SpecificFanPower = type.SpecificFanPower is >= 0 and <= 10 ? type.SpecificFanPower.Value : TemplateElectric(type.Name, type.Form)?.SpecificFanPower ?? 0,
-                SpaceEfficiency = type.SpaceEfficiency is >= 0 and <= 1000 ? type.SpaceEfficiency.Value : TemplateElectric(type.Name, type.Form)?.SpaceEfficiency ?? 0,
-                WaterEfficiency = type.WaterEfficiency is >= 0 and <= 1000 ? type.WaterEfficiency.Value : TemplateElectric(type.Name, type.Form)?.WaterEfficiency ?? 0,
-                StandingLoss = type.StandingLoss is >= 0 and < 100 ? type.StandingLoss.Value : TemplateElectric(type.Name, type.Form)?.StandingLoss ?? 0,
-                PressureLoss = type.PressureLoss is >= 0 and < 100000 ? type.PressureLoss.Value : 0,
-                RatedAirflow = type.RatedAirflow is >= 0 and < 100000 ? type.RatedAirflow.Value : 0,
-                ContinuousRate = type.ContinuousRate is >= 0 and < 100000 ? type.ContinuousRate.Value : 0,
-                VentArea = type.VentArea is >= 0 and < 1e7 ? type.VentArea.Value : 0,
-                Load = type.Load is >= 0 and < 1e7 ? type.Load.Value : TemplateElectric(type.Name, type.Form)?.Load ?? 0,
-                Lumens = type.Lumens is >= 0 and < 1e7 ? type.Lumens.Value : TemplateElectric(type.Name, type.Form)?.Lumens ?? 0,
-                Distribution = type.Distribution is not null ? ParseEnum(type.Distribution, LightDistribution.Diffuse) : TemplateElectric(type.Name, type.Form)?.Distribution ?? LightDistribution.Diffuse,
-                Photometry = PhotometryOf(type.Photometry),
-                Ways = type.Ways is > 0 and < 1000 ? type.Ways.Value : TemplateElectric(type.Name, type.Form)?.Ways ?? 0,
-                SupplyRating = type.SupplyRating is >= 0 and < 1e5 ? type.SupplyRating.Value : TemplateElectric(type.Name, type.Form)?.SupplyRating ?? 0,
-                ExternalImpedance = type.ExternalImpedance is >= 0 and < 1000 ? type.ExternalImpedance.Value : TemplateElectric(type.Name, type.Form)?.ExternalImpedance ?? 0,
-                SurgeProtection = type.SurgeProtection ?? TemplateElectric(type.Name, type.Form)?.SurgeProtection ?? false,
-                CombinedSewer = type.CombinedSewer == true,
-                Fuel = ParseEnum(type.Fuel, ApplianceFuel.Gas),
-                Bunded = type.Bunded == true,
-                Outlets = type.Outlets is > 1 and <= 12 ? type.Outlets.Value : 1,
-                Tethered = type.Tethered == true,
-                AutoSwitched = type.AutoSwitched == true,
-                SeatHeight = type.SeatHeight is > 0 and < 1000 ? type.SeatHeight.Value : 0,
-                KneeRecess = type.KneeRecess is > 0 and < 5000 ? type.KneeRecess.Value : 0,
-                Phases = type.Phases == 3 ? 3 : 1,
-                FlowRate = Water(type.FlowRate, ParseEnum(type.Form, ComponentForm.Box) switch { ComponentForm.Basin => 6, ComponentForm.Sink => 8, ComponentForm.Shower => 10, _ => 0 }),
-                FlushVolume = Water(type.FlushVolume, ParseEnum(type.Form, ComponentForm.Box) is ComponentForm.Toilet or ComponentForm.WallHungToilet ? 6 : 0),
-                PartFlushVolume = type.PartFlushVolume is >= 0 and < 100 ? type.PartFlushVolume.Value
-                    : type.FlushVolume is null && ParseEnum(type.Form, ComponentForm.Box) is ComponentForm.Toilet or ComponentForm.WallHungToilet ? 4 : 0,
-                Capacity = Water(type.Capacity, ParseEnum(type.Form, ComponentForm.Box) switch
-                {
-                    ComponentForm.Bath => 185, ComponentForm.HotWaterCylinder => TemplateElectric(type.Name, type.Form)?.Capacity ?? 0, _ => 0
-                }),
-                WaterPerUse = Water(type.WaterPerUse, ParseEnum(type.Form, ComponentForm.Box) switch { ComponentForm.Dishwasher => 1.25, ComponentForm.WashingMachine => 8.17, _ => 0 }),
-                Mesh = MeshFrom(type.Mesh),
-                MaterialId = type.MaterialId,
-                Colour = ParseColour(type.Colour, new ColourRgb(0xB4, 0x9A, 0x74)),
-                TypeMark = type.TypeMark,
-                AssemblyCode = type.AssemblyCode,
-                Keynote = type.Keynote,
-                Manufacturer = type.Manufacturer,
-                Url = type.Url,
-                Description = type.Description,
-                Cost = type.Cost
-            }.WithSolids((type.Solids ?? new List<ComponentSolidDto>()).Select(solid => new ComponentSolid
-            {
-                Name = solid.Name,
-                Shape = ParseEnum(solid.Shape, SolidShape.Box),
-                Finish = ParseEnum(solid.Finish, Core.Views.ComponentModel.PartFinish.Body),
-                From = solid.From, To = solid.To, Back = solid.Back, Front = solid.Front, Bottom = solid.Bottom, Top = solid.Top,
-                Plane = ParseEnum(solid.Plane, SketchPlane.Top),
-                Profile = PointsFrom(solid.Profile),
-                Path = PointsFrom(solid.Path),
-                ClosedPath = solid.ClosedPath == true,
-                IsVoid = solid.Void == true,
-                Cuts = ParseEnum(solid.VoidCuts, VoidCuts.Everything),
-                ProfileBulges = BulgesFrom(solid.ProfileBulges),
-                PathBulges = BulgesFrom(solid.PathBulges),
-                Holes = (solid.Holes ?? new List<SketchLoopDto>())
-                    .Select(hole => new SketchLoop { Points = PointsFrom(hole.Points), Bulges = BulgesFrom(hole.Bulges) })
-                    .Where(hole => hole.Points.Count >= 2).ToList(),
-                Formulas = FormulasFrom(solid.Formulas)
-            })).WithParameters((type.Parameters ?? new List<FamilyParameterDto>())
-                .Where(parameter => !string.IsNullOrWhiteSpace(parameter.Name))
-                .Select(parameter => new FamilyParameter
-                {
-                    Name = parameter.Name.Trim(),
-                    Kind = ParseEnum(parameter.Kind, FamilyParameterKind.Length),
-                    Value = double.IsFinite(parameter.Value) ? parameter.Value : 0,
-                    Formula = parameter.Formula ?? string.Empty,
-                    Instance = parameter.Instance == true
-                })).WithSizeFormulas(type.SizeFormulas ?? new Dictionary<string, string>()));
+            document.AddType(ReadComponentType(type));
 
         foreach (var component in dto.Components)
         {
@@ -4330,22 +4093,7 @@ public static partial class ProjectFile
         // gaps so every tool in the build can actually be used on an older file.
         // Every type's identity, whatever kind it is - its keynote above all, which most types' own records leave out.
         foreach (var identity in dto.TypeIdentities)
-        {
-            if (document.ElementTypes.FirstOrDefault(type => type.Id == identity.Id) is not { } type) continue;
-            if (identity.TypeMark is { } mark) type.TypeMark = mark;
-            if (identity.AssemblyCode is { } code) type.AssemblyCode = code;
-            if (identity.Keynote is { } keynote) type.Keynote = keynote;
-            if (identity.Manufacturer is { } maker) type.Manufacturer = maker;
-            if (identity.Url is { } url) type.Url = url;
-            if (identity.Description is { } description) type.Description = description;
-            type.Cost = identity.Cost;
-            if (identity.ClassificationCode is { } classification) type.ClassificationCode = classification;
-            if (identity.ModelNumber is { } model) type.ModelNumber = model;
-            if (identity.PartsWarranty is { } parts && double.IsFinite(parts)) type.PartsWarranty = Math.Clamp(parts, 0, 50);
-            if (identity.LabourWarranty is { } labour && double.IsFinite(labour)) type.LabourWarranty = Math.Clamp(labour, 0, 50);
-            if (identity.WarrantyGuarantor is { } guarantor) type.WarrantyGuarantor = guarantor;
-            if (identity.ExpectedLife is { } life && double.IsFinite(life)) type.ExpectedLife = Math.Clamp(life, 0, 200);
-        }
+            if (document.ElementTypes.FirstOrDefault(type => type.Id == identity.Id) is { } type) ReadIdentity(identity, type);
 
         ReadRound6(dto, document);
         ReadCoordination(dto, document);
@@ -4412,7 +4160,7 @@ public static partial class ProjectFile
 
     /// <summary>Whether a form has a heat output kept: what heats a room or a building, or a cylinder's coil.</summary>
     private static bool HeatsOrHeated(ComponentForm form) =>
-        form is ComponentForm.Radiator or ComponentForm.TowelRail or ComponentForm.Boiler or ComponentForm.HeatPump or ComponentForm.HotWaterCylinder;
+        form is ComponentForm.Radiator or ComponentForm.TowelRail or ComponentForm.Boiler or ComponentForm.HeatPump or ComponentForm.HotWaterCylinder or ComponentForm.FanCoilUnit;
 
     /// <summary>A spline wall's shape, or null when there is none or it could not describe a curve.</summary>
     private static WallSpline? ReadSpline(WallDto wall)
@@ -4443,12 +4191,14 @@ public static partial class ProjectFile
     /// thickness. The names are read as the finish they were used for, and a membrane with
     /// substance is kept as the finish it really was, so no wall changes size on opening.
     /// </summary>
-    /// <summary>A layer as saved: a deck layer its deck, and its usage where its ribs stand alone (round 238).</summary>
+    /// <summary>A layer as saved: a deck layer its deck, and its usage where its ribs stand alone (round 238); a layer of hollowcore units its unit (round 239); a layer of CLT its panels (round 240).</summary>
     private static MaterialLayerDto LayerDto(MaterialLayer layer) => new()
     {
         Function = layer.Function.ToString(), MaterialId = layer.MaterialId, Thickness = layer.Thickness, Wraps = layer.Wraps,
         Deck = layer.DeckTypeId == Guid.Empty ? null : layer.DeckTypeId,
-        DeckUsage = layer.DeckTypeId == Guid.Empty || layer.DeckUsage == DeckUsage.BoundLayerAbove ? null : layer.DeckUsage.ToString()
+        DeckUsage = layer.DeckTypeId == Guid.Empty || layer.DeckUsage == DeckUsage.BoundLayerAbove ? null : layer.DeckUsage.ToString(),
+        Units = layer.UnitTypeId == Guid.Empty ? null : layer.UnitTypeId,
+        Panels = layer.PanelTypeId == Guid.Empty ? null : layer.PanelTypeId
     };
 
     private static MaterialLayer? ReadLayer(MaterialLayerDto dto)
@@ -4461,11 +4211,13 @@ public static partial class ProjectFile
             else return new MaterialLayer(LayerFunction.Membrane, dto.MaterialId, 0, dto.Wraps);
         }
 
-        // A zero-thickness layer that is not a membrane is not a layer. A deck layer is a structure layer, its deck the type saved with it.
+        // A zero-thickness layer that is not a membrane is not a layer. A deck layer is a structure layer, its deck the type saved with it; so is a
+        // layer of hollowcore units, its unit the type saved with it; and a layer of CLT, its panels.
+        var structural = dto.Deck is { } deck && deck != Guid.Empty || dto.Units is { } units && units != Guid.Empty || dto.Panels is { } panels && panels != Guid.Empty;
         return dto.Thickness > 0
-            ? new MaterialLayer(dto.Deck is { } deck && deck != Guid.Empty ? LayerFunction.Structure : function, dto.MaterialId, dto.Thickness, dto.Wraps)
+            ? new MaterialLayer(structural ? LayerFunction.Structure : function, dto.MaterialId, dto.Thickness, dto.Wraps)
             {
-                DeckTypeId = dto.Deck ?? Guid.Empty, DeckUsage = ParseEnum(dto.DeckUsage, DeckUsage.BoundLayerAbove)
+                DeckTypeId = dto.Deck ?? Guid.Empty, DeckUsage = ParseEnum(dto.DeckUsage, DeckUsage.BoundLayerAbove), UnitTypeId = dto.Units ?? Guid.Empty, PanelTypeId = dto.Panels ?? Guid.Empty
             }
             : null;
     }

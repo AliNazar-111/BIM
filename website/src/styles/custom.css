@@ -1,0 +1,155 @@
+/* The app icon's blue and amber, as Starlight's accent and a second highlight. */
+:root {
+	--sl-color-accent-low: #0d2744;
+	--sl-color-accent: #3d86d9;
+	--sl-color-accent-high: #c6ddf6;
+	--brand-amber: #f4b63c;
+	--sl-content-width: 48rem;
+}
+:root[data-theme='light'] {
+	--sl-color-accent-low: #d3e3f6;
+	--sl-color-accent: #1f5fad;
+	--sl-color-accent-high: #12355f;
+}
+
+/* ---- Home and other splash pages ---- */
+
+.hero h1 {
+	letter-spacing: -0.02em;
+}
+/* A hero with no picture takes the whole width rather than leaving a column empty. */
+.hero:not(:has(img)) {
+	grid-template-columns: 1fr;
+}
+
+.shot {
+	margin: 2.5rem 0 1rem;
+}
+.shot img {
+	display: block;
+	width: 100%;
+	height: auto;
+	border-radius: 0.5rem;
+	border: 1px solid var(--sl-color-gray-5);
+	box-shadow: 0 0.75rem 2.5rem rgb(0 0 0 / 0.18);
+}
+.shot figcaption {
+	margin-top: 0.6rem;
+	font-size: var(--sl-text-sm);
+	color: var(--sl-color-gray-3);
+	text-align: center;
+}
+
+/* A picture beside its words, alternating sides down the page. */
+.feature-row {
+	display: grid;
+	gap: 1.5rem;
+	align-items: center;
+	margin-top: 3rem;
+}
+.feature-row img {
+	width: 100%;
+	height: auto;
+	border-radius: 0.5rem;
+	border: 1px solid var(--sl-color-gray-5);
+}
+.feature-row > * {
+	margin-top: 0 !important;
+}
+.feature-row h3 {
+	margin-top: 0;
+}
+@media (min-width: 50rem) {
+	.feature-row {
+		grid-template-columns: 3fr 2fr;
+	}
+	.feature-row.flip {
+		grid-template-columns: 2fr 3fr;
+	}
+	.feature-row.flip > :first-child {
+		order: 2;
+	}
+}
+
+.kicker {
+	color: var(--brand-amber);
+	font-weight: 700;
+	font-size: var(--sl-text-xs);
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	margin-bottom: 0.25rem;
+}
+
+.stats {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+	gap: 1rem;
+	margin: 2rem 0;
+}
+.stats > div {
+	margin: 0 !important;
+	border: 1px solid var(--sl-color-gray-5);
+	border-radius: 0.5rem;
+	padding: 1rem;
+	text-align: center;
+}
+.stats strong {
+	display: block;
+	font-size: 1.75rem;
+	color: var(--sl-color-text-accent);
+	line-height: 1.2;
+}
+.stats span {
+	font-size: var(--sl-text-sm);
+	color: var(--sl-color-gray-3);
+}
+
+.formats {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	padding: 0;
+	list-style: none;
+}
+.formats li {
+	margin: 0 !important;
+	padding: 0.3rem 0.75rem;
+	border-radius: 999px;
+	border: 1px solid var(--sl-color-gray-5);
+	font-size: var(--sl-text-sm);
+	font-weight: 600;
+}
+
+.cta {
+	margin: 3.5rem 0 1rem;
+	padding: 2rem;
+	border-radius: 0.75rem;
+	background: var(--sl-color-accent-low);
+	text-align: center;
+}
+.cta h2 {
+	margin-top: 0;
+}
+
+/* ---- Task pages: each task a heading, so give them room ---- */
+
+.sl-markdown-content h2 {
+	margin-top: 2.25rem;
+	font-size: var(--sl-text-h3);
+}
+.sl-markdown-content h2:first-of-type {
+	margin-top: 1.5rem;
+}
+
+/* Pages written by hand: an h2 is a section and the h3s under it are the tasks */
+.sl-markdown-content:has(h3) .sl-heading-wrapper.level-h2 {
+	margin-top: 3.25rem;
+	padding-bottom: 0.4rem;
+	border-bottom: 1px solid var(--sl-color-hairline-light);
+}
+.sl-markdown-content:has(h3) h2 {
+	font-size: var(--sl-text-h2);
+}
+.sl-markdown-content:has(h3) .sl-heading-wrapper.level-h3 {
+	margin-top: 1.75rem;
+}

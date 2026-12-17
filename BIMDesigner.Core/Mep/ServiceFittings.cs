@@ -182,7 +182,7 @@ public static class ServiceFittings
             var size = Nominal(pipe.SizeName(document.FindType<PipeType>(pipe.TypeId)));
             var (start, end) = pipe.Ends(document);
             var way = Unit(start, end);
-            var carries = (false, pipe.Kind, pipe.Kind == SystemKind.Heating && pipe.Return);
+            var carries = (false, pipe.Kind, pipe.Kind.HasReturn() && pipe.Return);
             var socket = 8 + 0.5 * pipe.Diameter;
             ends.Add(new End(new FittingLeg(pipe, true, way, pipe.Diameter, pipe.Diameter, true, size) { RunLength = pipe.Length, Socket = socket }, start, carries, pipe.SystemId));
             ends.Add(new End(new FittingLeg(pipe, false, Negate(way), pipe.Diameter, pipe.Diameter, true, size) { RunLength = pipe.Length, Socket = socket }, end, carries, pipe.SystemId));

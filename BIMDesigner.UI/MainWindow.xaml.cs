@@ -501,6 +501,9 @@ public partial class MainWindow : Window
         RoofSketch.FollowWalls(document);
         Dormers.FollowRoofs(document);
 
+        // The library browses the project open: one open on the last project goes with it.
+        _library?.Close();
+
         _document = document;
         _path = path;
 
@@ -865,7 +868,7 @@ public partial class MainWindow : Window
         TagOnPlacementBox.Visibility = tool is PlanTool.Door or PlanTool.Window ? Visibility.Visible : Visibility.Collapsed;
         WindowTypePicker.Visibility = tool == PlanTool.Window ? Visibility.Visible : Visibility.Collapsed;
         RoofWindowTypePicker.Visibility = tool == PlanTool.RoofWindow ? Visibility.Visible : Visibility.Collapsed;
-        ComponentTypePicker.Visibility = tool == PlanTool.Component ? Visibility.Visible : Visibility.Collapsed;
+        ComponentTypePicker.Visibility = ComponentLibraryButton.Visibility = tool == PlanTool.Component ? Visibility.Visible : Visibility.Collapsed;
         ColumnTypePicker.Visibility = ColumnOptions.Visibility =
             tool is PlanTool.Column or PlanTool.StructuralColumn ? Visibility.Visible : Visibility.Collapsed;
         if (tool is PlanTool.Column or PlanTool.StructuralColumn) LoadColumnTypes(tool == PlanTool.StructuralColumn);
@@ -3106,6 +3109,39 @@ public partial class MainWindow : Window
         ComponentTool.IsChecked = true;
         ComponentTypePicker.SelectedItem = ComponentTypePicker.Items.OfType<ComponentFamilyChoice>().FirstOrDefault(choice => choice.Type == type);
         StatusHint.Text = $"{type.Name} made and picked in the Component tool: click in the plan to put one down. Edit Type → Edit Family... changes it.";
+    }
+
+    /// <summary>The component library open, if it is: one at a time, beside the plan.</summary>
+    private ComponentLibraryWindow? _library;
+
+    private void OnComponentLibrary(object sender, RoutedEventArgs e) => ShowComponentLibrary();
+
+    /// <summary>The component library (round 242): what is placed from it picked in the Component tool, and the library closed for the click in the plan.</summary>
+    internal ComponentLibraryWindow ShowComponentLibrary()
+    {
+        if (_library is { } open)
+        {
+            open.Activate();
+            return open;
+        }
+
+        var library = new ComponentLibraryWindow(_document, _history) { Owner = this };
+        library.FamiliesChanged += (_, _) => AfterTypesChanged();
+        library.PlaceRequested += (_, type) =>
+        {
+            AfterTypesChanged();
+            ComponentTool.IsChecked = true;
+            ComponentTypePicker.SelectedItem = ComponentTypePicker.Items.OfType<ComponentFamilyChoice>().FirstOrDefault(choice => choice.Type == type);
+            Plan.ActiveComponentTypeId = type.Id;
+            library.Close();
+            Activate();
+            Plan.Focus();
+            StatusHint.Text = $"{type.Name} picked from the library: click in the plan to put one down. Space turns it first.";
+        };
+        library.Closed += (_, _) => _library = null;
+        _library = library;
+        library.Show();
+        return library;
     }
 
     private void OnActiveComponentTypeChanged(object sender, SelectionChangedEventArgs e)

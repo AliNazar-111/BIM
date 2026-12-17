@@ -2,14 +2,53 @@ using BIMDesigner.Core.Documents;
 
 namespace BIMDesigner.Core.Architecture;
 
+/// <summary>
+/// A floor spanning one way onto what carries it, checked as what it is made of: concrete on a profiled deck (round 238), precast hollowcore units
+/// (round 239). Its type and level, what it is and what of, its longest span and its depth, mm, and its checks; no checks where it could not be judged,
+/// which its limits say.
+/// </summary>
+public interface ISpanningFloorCheck
+{
+    string Name { get; }
+
+    Floor Floor { get; }
+
+    string Kind { get; }
+
+    string Of { get; }
+
+    double Span { get; }
+
+    double Depth { get; }
+
+    string Grade { get; }
+
+    string By { get; }
+
+    IReadOnlyList<StrengthCheck> Checks { get; }
+
+    string Limits { get; }
+
+    StrengthCheck? Worst { get; }
+
+    double Ratio { get; }
+
+    bool Enough { get; }
+}
+
 /// <summary>A floor on a profiled deck, checked (round 238): its type and level, its deck, its longest span between what carries it, its depths, mm, and its checks.</summary>
 public sealed record DeckCheck(string Name, Floor Floor, DeckType Deck, double Span, double Depth, double Topping, string Grade, string By, IReadOnlyList<StrengthCheck> Checks, string Limits)
+    : ISpanningFloorCheck
 {
     public StrengthCheck? Worst => Checks.Count == 0 ? null : Checks.MaxBy(check => check.Ratio);
 
     public double Ratio => Worst?.Ratio ?? 0;
 
     public bool Enough => Ratio <= 1 + 1e-9;
+
+    public string Kind => "Composite slab";
+
+    public string Of => Deck.Name;
 }
 
 /// <summary>

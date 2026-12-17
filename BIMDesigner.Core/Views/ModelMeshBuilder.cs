@@ -1512,10 +1512,19 @@ public static class ModelMeshBuilder
         var decked = slab is Floor ? Decks.In(document, type.Structure) : null;
         var filled = decked is { } found ? Decks.FillOf(type.Structure, found.Index) : null;
 
+        // Hollowcore units, side by side the way it spans, their cores open at their ends (round 239).
+        var laid = slab is Floor ? Hollowcores.In(document, type.Structure) : null;
+
         foreach (var (layer, start, end) in type.Structure.GetLayerOffsets())
         {
             // A membrane is a line with no volume: nothing to build or cut.
             if (layer.Thickness <= 0) continue;
+
+            if (laid is { } units && ReferenceEquals(layer, units.Layer))
+            {
+                AddPlanks(document, slab, units.Unit, layer, surface - start, pieces, meshes);
+                continue;
+            }
 
             if (decked is { } deckLayer && ReferenceEquals(layer, deckLayer.Layer))
             {
@@ -1542,6 +1551,36 @@ public static class ModelMeshBuilder
                 HostCuts.Build(mesh, cuts, block => block.AddExtrusion(piece, _ => surface - end, _ => surface - start, null, cut, bottomCap: !open));
             meshes.Add(mesh);
         }
+    }
+
+    /// <summary>
+    /// A floor's hollowcore units: each along the way the floor spans where it covers the unit's whole width, its concrete round its cores - open at
+    /// its ends, as a unit's are - a few millimetres in from its edges so the joints between them show. Each built lying in a frame of its own,
+    /// across it, up and along, then turned into place.
+    /// </summary>
+    private static void AddPlanks(BimDocument document, Slab slab, HollowcoreType unit, MaterialLayer layer, double top, IReadOnlyList<IReadOnlyList<Point2D>> pieces, List<Mesh3D> meshes)
+    {
+        const double joint = 5;
+        var material = document.FindMaterial(layer.MaterialId);
+        var mesh = new Mesh3D(slab.Id, slab.LevelId, MeshKind.Floor, material?.SurfaceColour ?? DefaultSurface, material?.Name ?? "Hollowcore");
+        var (along, across) = Decks.Ways(slab);
+        var bottom = top - unit.Depth;
+        var r = unit.CoreDiameter / 2;
+        foreach (var plank in Hollowcores.Planks(slab, unit, pieces))
+        {
+            var outline = new[] { new Point2D(joint, 0), new Point2D(plank.Width - joint, 0), new Point2D(plank.Width - joint, unit.Depth), new Point2D(joint, unit.Depth) };
+            var cores = unit.CoreCentres.Where(x => x - r >= joint + 10 && x + r <= plank.Width - joint - 10)
+                .Select(x => (IReadOnlyList<Point2D>)Hollowcores.Circle(x, unit.Depth / 2, r).Select(point => new Point2D(point.X, point.Y)).ToList()).ToList();
+            foreach (var (from, to) in plank.Stretches)
+            {
+                var lying = new Mesh3D(slab.Id, slab.LevelId, MeshKind.Floor, mesh.Colour, mesh.Description);
+                lying.AddExtrusion(outline, cores, 0, to - from);
+                var origin = new Point2D(0, 0) + along * from + across * plank.Across;
+                mesh.Append(lying.Mapped(point => new Point3D(origin.X + across.X * point.X + along.X * point.Z, origin.Y + across.Y * point.X + along.Y * point.Z, bottom + point.Y)));
+            }
+        }
+
+        if (!mesh.IsEmpty) meshes.Add(mesh);
     }
 
     /// <summary>

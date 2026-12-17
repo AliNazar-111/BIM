@@ -221,4 +221,43 @@ public class CalculationReportTests
         Assert.DoesNotContain("Compositeslabsonsteeldecking", string.Concat(without.Drawings().Select(Words)));
         return 0;
     });
+
+    [Fact]
+    public void AFloorOfHollowcoreUnitsHasThemWorkedOut() => OnUiThread(() =>
+    {
+        // The 6 by 7.2 m frame, the 200 mm units under 75 mm of topping spanning the 7.2 m (round 239): their own part, the decks' not there.
+        var (document, _) = HollowcoreTests.Frame();
+        var model = AnalyticalModel.Of(document);
+        var analysis = StructuralAnalysis.Run(document, model, StructuralLoading.Of(document, model));
+        var second = SecondOrderAnalysis.Run(document, analysis);
+        var members = MemberStrength.Of(document, analysis, second);
+        var floors = DeckDesign.Of(document, analysis).Cast<ISpanningFloorCheck>().Concat(HollowcoreDesign.Of(document, analysis)).ToList();
+        var report = CalculationReport.Build(document, analysis, second, members, MasonryDesign.Of(document, second), PlateDesign.Of(document, second), FoundationDesign.Of(document, analysis),
+            JointDesign.Of(document, second), FireDesign.Of(document, second, members), Robustness.Of(document, second), "1.2.3", new DateTime(2026, 12, 16), decks: floors);
+        var all = string.Concat(report.Drawings().Select(Words));
+        foreach (var said in new[] { "Hollowcorefloors", "Hollowcore200x1200", "under75mmoftopping", "7.20m", "Toptensionasthestrandsarecut", "Soffituncracked", "Shear", "BSEN1992-1-16.2.2(2)" })
+            Assert.Contains(said, all);
+        Assert.DoesNotContain("Compositeslabsonsteeldecking", all);
+        return 0;
+    });
+
+    [Fact]
+    public void AFloorOfCltPanelsHasThemWorkedOut() => OnUiThread(() =>
+    {
+        // The house's storey of CLT walls under 160 mm panels spanning 4.5 m (round 240): the floor's own part, its walls checked as CLT.
+        var (document, _, _) = CltTests.Box();
+        var model = AnalyticalModel.Of(document);
+        var analysis = StructuralAnalysis.Run(document, model, StructuralLoading.Of(document, model));
+        var second = SecondOrderAnalysis.Run(document, analysis);
+        var members = MemberStrength.Of(document, analysis, second);
+        var floors = DeckDesign.Of(document, analysis).Cast<ISpanningFloorCheck>().Concat(HollowcoreDesign.Of(document, analysis)).Concat(CltDesign.Of(document, analysis)).ToList();
+        var report = CalculationReport.Build(document, analysis, second, members, MasonryDesign.Of(document, second), PlateDesign.Of(document, second), FoundationDesign.Of(document, analysis),
+            JointDesign.Of(document, second), FireDesign.Of(document, second, members), Robustness.Of(document, second), "1.2.3", new DateTime(2026, 12, 16), decks: floors);
+        var all = string.Concat(report.Drawings().Select(Words));
+        foreach (var said in new[] { "CLTfloors", "CLT160,5layers40-20-40-20-40", "C24lamellas", "4.50m", "Rollingshear", "Unitimpulsevelocity", "Infire:bending", "BSEN1995-1-17.3.3(2),(7.4)",
+                     "Compressionwithbuckling", "In fire: compression with buckling".Replace(" ", string.Empty) })
+            Assert.Contains(said, all);
+        Assert.DoesNotContain("Hollowcorefloors", all);
+        return 0;
+    });
 }

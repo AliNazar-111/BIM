@@ -46,6 +46,7 @@ public static class CadLayers
             SystemKind.ColdWater => "P-DOMW-CWTR",
             SystemKind.HotWater => "P-DOMW-HWTR",
             SystemKind.Heating => "M-HYDR-PIPE",
+            SystemKind.ChilledWater => "M-CWTR-PIPE",
             SystemKind.Foul => "P-SANR-PIPE",
             SystemKind.Rainwater => "P-STRM-PIPE",
             SystemKind.Gas => "P-GAS",

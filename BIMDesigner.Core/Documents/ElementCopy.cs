@@ -208,7 +208,7 @@ public static class ElementCopy
 
         WallFooting strip => CarryCommon(new WallFooting { WallId = strip.WallId, Depth = strip.Depth, Eccentricity = strip.Eccentricity, Stepped = strip.Stepped, Reinforced = strip.Reinforced, Bars = strip.Bars, Fixity = strip.Fixity }, strip),
 
-        PadFooting pad => CarryCommon(new PadFooting { ColumnId = pad.ColumnId, Location = pad.Location, Rotation = pad.Rotation, Depth = pad.Depth, Reinforced = pad.Reinforced, Bars = pad.Bars, Fixity = pad.Fixity }, pad),
+        PadFooting pad => CarryCommon(new PadFooting { ColumnId = pad.ColumnId, Location = pad.Location, Rotation = pad.Rotation, Depth = pad.Depth, Reinforced = pad.Reinforced, Bars = pad.Bars, BarEnds = pad.BarEnds, Fixity = pad.Fixity }, pad),
 
         RaftFoundation raft => CarryCommon(Rafts.Copy(raft), raft),
 
@@ -425,7 +425,7 @@ public static class ElementCopy
         {
             Start = beam.Start, End = beam.End, StartOffset = beam.StartOffset, EndOffset = beam.EndOffset, EndLevelId = beam.EndLevelId,
             Justification = beam.Justification, Usage = beam.Usage, StartRelease = beam.StartRelease, EndRelease = beam.EndRelease,
-            TopBars = beam.TopBars, BottomBars = beam.BottomBars, Links = beam.Links, StartJoint = beam.StartJoint, EndJoint = beam.EndJoint
+            TopBars = beam.TopBars, BottomBars = beam.BottomBars, Links = beam.Links, TopBarEnds = beam.TopBarEnds, BottomBarEnds = beam.BottomBarEnds, StartJoint = beam.StartJoint, EndJoint = beam.EndJoint
         }, beam),
         Truss truss => CarryCommon(new Truss
         {
@@ -511,7 +511,7 @@ public static class ElementCopy
         copy.SetBoundary(original.Boundary);
         copy.SetHoles(original.Holes);
         if (copy is Floor copiedFloor && original is Floor floor)
-            (copiedFloor.SpanDirection, copiedFloor.AnalyseAs, copiedFloor.BottomBars, copiedFloor.TopBars) = (floor.SpanDirection, floor.AnalyseAs, floor.BottomBars, floor.TopBars);
+            (copiedFloor.SpanDirection, copiedFloor.AnalyseAs, copiedFloor.BottomBars, copiedFloor.TopBars, copiedFloor.TopBarEnds) = (floor.SpanDirection, floor.AnalyseAs, floor.BottomBars, floor.TopBars, floor.TopBarEnds);
 
         // A copied roof is the same roof: the edges that slope carry over, or the copy would
         // come out flat.

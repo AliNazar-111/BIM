@@ -1,0 +1,187 @@
+---
+title: BIMDesigner
+description: Building design software for Windows. Walls, floors, roofs, the structure and the services in one model, with every plan, section, schedule, sheet and IFC file read from it.
+template: splash
+hero:
+  title: Model the building once. Draw it, check it and hand it over from the same model.
+  tagline: BIMDesigner is building design software for Windows. The walls, floors and roofs, the frame and foundations, and the pipes, ducts and circuits go into one model. Every plan, section, schedule, sheet and IFC file is read from that model, and it is checked against England's Approved Documents or the US codes while you work.
+  actions:
+    - text: Download for Windows
+      link: /download/
+      icon: right-arrow
+    - text: Read the documentation
+      link: /documentation/
+      icon: open-book
+      variant: minimal
+    - text: See the features
+      link: /features/
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkButton } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import plan from '../../assets/screens/floor-plan.png';
+import frame from '../../assets/screens/trusses-3d.png';
+import analysis from '../../assets/screens/analysis.png';
+import bars from '../../assets/screens/bar-schedule.png';
+import schedule from '../../assets/screens/wall-schedule.png';
+import house from '../../assets/screens/house-3d.png';
+
+<figure class="shot">
+	<Image src={house} alt="A brick house with a slate roof in the 3D view, one of its windows selected, its properties and the project browser on the left." />
+	<figcaption>A house in the 3D view, in its materials. The window selected shows its type and sizes in Properties.</figcaption>
+</figure>
+
+<div class="stats">
+	<div><strong>650+</strong><span>tasks, each one documented</span></div>
+	<div><strong>11</strong><span>ribbon tabs, from Architecture to Collaborate</span></div>
+	<div><strong>2</strong><span>countries' rules: England and the United States</span></div>
+	<div><strong>IFC4</strong><span>and IFC2x3, written and read</span></div>
+</div>
+
+## One model, read by everything
+
+Nothing in a drawing is copied from the model. A plan, a section or a schedule asks the
+model what is there each time it is drawn, so when a wall moves, every view of it moves with
+it.
+
+<CardGrid>
+	<Card title="Architecture" icon="pencil">
+		Walls that join and mitre as they are drawn, with their layers. Curtain walls, doors and
+		windows, floors, ceilings and roofs of every shape, stairs, ramps and railings, columns,
+		rooms, kitchens and bathrooms.
+	</Card>
+	<Card title="Structure" icon="setting">
+		Beams, columns, braces, trusses and joists. Composite, hollowcore and CLT floors. Footings,
+		rafts and piles, and their bars. All of it analysed in the app and designed to the
+		Eurocodes or the US standards.
+	</Card>
+	<Card title="Building services" icon="random">
+		Water and drainage, heating, ventilation and electrics, drawn as systems and sized, then
+		clash tested against the building.
+	</Card>
+	<Card title="Drawings" icon="document">
+		Plans, sections, elevations, 3D views, schedules and sheets, dimensioned, tagged and
+		keynoted, and exported to PDF or DWG.
+	</Card>
+	<Card title="Checks" icon="approve-check">
+		Fire, escape, access, sound, ventilation, stairs and energy are checked as you work. The
+		Warnings window lists everything that is wrong in one place.
+	</Card>
+	<Card title="Handover" icon="database">
+		IFC with quantities and Uniclass codes, COBie, an asset register, a maintenance plan and
+		the operation and maintenance manual.
+	</Card>
+</CardGrid>
+
+<div class="feature-row">
+	<Image src={plan} alt="The ground floor plan of a two-storey house in the app, with the Architecture tab open." />
+	<div>
+		<p class="kicker">Plans</p>
+		### Draw the way a drawing reads
+
+		Click a wall's start and its end. Walls join and mitre where they touch, and each layer is
+		drawn in its own material at Fine detail. Type a length as you draw: `4200`, `4.2 m` or
+		`12'6"`. A project from the US template works in feet and inches throughout.
+	</div>
+</div>
+
+<div class="feature-row flip">
+	<Image src={frame} alt="A steel portal frame with trusses and braces under a roof, in the 3D view." />
+	<div>
+		<p class="kicker">Structure</p>
+		### The frame in the same model
+
+		Beams, columns, braces and trusses go into the same model as the walls, and at grid
+		intersections in one go. The roof's loads reach the frame through the trusses that carry
+		it, ready to analyse.
+	</div>
+</div>
+
+<div class="feature-row">
+	<Image src={analysis} alt="The structural analysis window: a balance of loads and reactions, with tabs for strength, sway, fire, robustness and seismic checks." />
+	<div>
+		<p class="kicker">Analysis</p>
+		### Analysed where it is drawn
+
+		Analyse works out the structure linear and elastic, its members as beams and its slabs as
+		shells. It then checks each member's strength, sway, deflection, fire resistance and
+		robustness, and in a US project the earthquake. The calculations go to a PDF for whoever
+		checks them, or the model goes to another analysis program as SAF or IFC.
+	</div>
+</div>
+
+<div class="feature-row flip">
+	<Image src={bars} alt="The bar schedule: each member's bars by mark, type and size, number, length and BS 8666 shape code." />
+	<div>
+		<p class="kicker">Reinforcement</p>
+		### Bars bent and scheduled to BS 8666
+
+		The bars in the footings, beams, columns and slabs are drawn in the model, bent to BS 8666
+		shape codes and cut in sections. The Bar Schedule lists them by mark, and IFC carries them
+		as reinforcing bars.
+	</div>
+</div>
+
+<div class="feature-row">
+	<Image src={schedule} alt="A wall schedule under the plan, with each wall's mark, type, length, height, area, volume, fire rating and cost." />
+	<div>
+		<p class="kicker">Schedules</p>
+		### Schedules that cannot go out of date
+
+		A schedule is a saved question, so it can never disagree with the model. It can sort by
+		several fields, work out calculated fields and colour rows by a rule. Place it on a sheet,
+		or export it as CSV.
+	</div>
+</div>
+
+## Checked against the rules where you work
+
+A project starts from a template for a house in England (M4(2) or M4(3)) or a house in the
+United States. Its building type then decides which rules it is checked against.
+
+<CardGrid>
+	<Card title="England">
+		The Approved Documents: A for footings, B for fire and escape, E for sound, F for
+		ventilation, G for sanitation, H for drainage, J for chimneys and flues, K for stairs and
+		guarding, L for energy (with SAP 10.3), M for access (M4(1), M4(2) and M4(3)), O for
+		overheating, Q for security, R for broadband, S for charging electric vehicles and T for
+		toilets. The structure is checked by the Eurocodes, circuits
+		by BS 7671, and hospitals by HTM 05-02.
+	</Card>
+	<Card title="United States">
+		The IRC for houses and the IBC for apartment buildings, the NEC for circuits and the
+		ADA for clear widths. Loads and earthquakes follow ASCE 7, concrete ACI 318, steel AISC 360 and timber
+		the NDS. Heating and cooling loads are worked by ASHRAE's residential method.
+	</Card>
+</CardGrid>
+
+## Works with everyone else's software
+
+<ul class="formats">
+	<li>IFC4 and IFC2x3</li>
+	<li>BCF issues</li>
+	<li>COBie</li>
+	<li>DWG and DXF</li>
+	<li>PDF drawing sets</li>
+	<li>glTF and FBX</li>
+	<li>gbXML</li>
+	<li>SAF</li>
+	<li>CSV</li>
+</ul>
+
+The app opens IFC files from other programs and links in other models and drawings. It
+clash tests against them and raises issues as BCF. The 3D model goes out to Blender,
+Twinmotion, Lumion or Unreal.
+
+## Several people on one project
+
+Share a project and each person works on their own copy of it. They borrow what they change,
+synchronise with the central model, and ask each other for what someone else is editing.
+
+<div class="cta">
+	<h2>Try it on a house of your own</h2>
+	<p>It runs on 64-bit Windows, with nothing else to install first.</p>
+	<LinkButton href="/download/" icon="right-arrow">Download</LinkButton>
+	<LinkButton href="/getting-started/first-project/" variant="secondary">Your first project</LinkButton>
+</div>

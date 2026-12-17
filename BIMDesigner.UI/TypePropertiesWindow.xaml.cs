@@ -62,12 +62,22 @@ public partial class TypePropertiesWindow : Window
         {
             Core.Architecture.MullionType mullion => _document.Walls.Count(wall => Core.Architecture.CurtainLayout.Of(_document, wall)?.Mullions.Any(m => m.Type == mullion) == true),
             Core.Architecture.DeckType deck => Core.Architecture.Decks.UsedBy(_document, deck).Count,
+            Core.Architecture.HollowcoreType unit => Core.Architecture.Hollowcores.UsedBy(_document, unit).Count,
+            Core.Architecture.CltType panel => Core.Architecture.Clts.UsedBy(_document, panel).Count,
             _ => _document.ElementsOfType(type).Count()
         };
         Hint.Text = type is Core.Architecture.DeckType used ? placed switch
         {
             0 => "No floor type is built on this deck yet: choose it as a floor type's Structural Deck.",
             _ => $"Built into {string.Join(", ", Core.Architecture.Decks.UsedBy(_document, used).Select(each => each.Name))}: a change here changes every floor of {(placed == 1 ? "that type" : "those types")}."
+        } : type is Core.Architecture.HollowcoreType laid ? placed switch
+        {
+            0 => "No floor type is laid of these units yet: choose them as a floor type's Hollowcore Units.",
+            _ => $"Laid in {string.Join(", ", Core.Architecture.Hollowcores.UsedBy(_document, laid).Select(each => each.Name))}: a change here changes every floor of {(placed == 1 ? "that type" : "those types")}."
+        } : type is Core.Architecture.CltType made ? placed switch
+        {
+            0 => "No floor or wall type is made of these panels yet: choose them as a floor or wall type's CLT Panels.",
+            _ => $"Made into {string.Join(", ", Core.Architecture.Clts.UsedBy(_document, made).Select(each => each.Name))}: a change here changes every floor and wall of {(placed == 1 ? "that type" : "those types")}."
         } : placed switch
         {
             0 => "Nothing is placed from this type yet.",
@@ -154,7 +164,9 @@ public partial class TypePropertiesWindow : Window
 
     private void OnDelete(object sender, RoutedEventArgs e)
     {
-        if (_document.ElementsOfType(_type).Any() || _type is Core.Architecture.DeckType deck && Core.Architecture.Decks.UsedBy(_document, deck).Count > 0)
+        if (_document.ElementsOfType(_type).Any() || _type is Core.Architecture.DeckType deck && Core.Architecture.Decks.UsedBy(_document, deck).Count > 0
+            || _type is Core.Architecture.HollowcoreType unit && Core.Architecture.Hollowcores.UsedBy(_document, unit).Count > 0
+            || _type is Core.Architecture.CltType panel && Core.Architecture.Clts.UsedBy(_document, panel).Count > 0)
         {
             MessageBox.Show(this, $"{_type.Name} is in use and cannot be deleted.", "Delete", MessageBoxButton.OK, MessageBoxImage.Information);
             return;

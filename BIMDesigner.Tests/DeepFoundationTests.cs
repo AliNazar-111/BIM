@@ -204,7 +204,8 @@ public class DeepFoundationTests
         var top = lines.Single(line => line.Size == "H16" && line.Each == 2);
         Assert.Equal(("00", Reinforcement.Scheduled(length - 150)), (top.Shape, top.Length));
         var links = lines.Single(line => line.Shape == "51");
-        Assert.Equal((300.0, 450.0, Reinforcement.AcrossAt(length, 200, 75)), (links.A, links.B, links.Each));
+        // The links, 450 deep by 300 wide inside 75 cover, the longer side A as BS 8666 draws a 51: 2(450 + 300 + 115) - 40 - 40 = 1650.
+        Assert.Equal((450.0, 300.0, 115.0, 1650.0, Reinforcement.AcrossAt(length, 200, 75)), (links.A, links.B, links.C, links.Length, links.Each));
 
         // A pile's cage: its bars 2 m down.
         Assert.Equal((4, 2000.0), Reinforcement.LinesOf(document, piles[0], () => "02").Single() is var cage ? (cage.Each, cage.Length) : default);

@@ -1,0 +1,18 @@
+---
+title: "For developers"
+description: "Building the app from source, how the code is put together, and the project file."
+sidebar:
+  label: "Overview"
+  order: 0
+---
+{/* generated from README.md by scripts/import-readme.mjs. Delete this line to edit the page by hand. */}
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+The app is written in C# on .NET 10 with WPF, and built and run from VS Code.
+
+<CardGrid>
+	<LinkCard title={"Building and releasing"} description={"Build and run the app from source, the tests, Smart App Control, and making the installer."} href={"/developers/building-and-releasing/"} />
+	<LinkCard title={"How the code is put together"} description={"The solution's projects, and the ideas the model is built on."} href={"/developers/code-structure/"} />
+	<LinkCard title={"The project file"} description={"What a .bimx file is, how it is read, and how undo works."} href={"/developers/project-files/"} />
+</CardGrid>

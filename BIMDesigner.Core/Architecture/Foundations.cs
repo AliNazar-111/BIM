@@ -192,6 +192,9 @@ public sealed class PadFooting : Element, IHostedElement
 
     public string Bars { get; set; } = "H12 @ 200";
 
+    /// <summary>Whether its bars are bent up at their ends, each a U (BS 8666 shape 21; round 241).</summary>
+    public BarEnds BarEnds { get; set; }
+
     /// <summary>How it holds the column on it in the analytical model: pinned, free to turn, or fixed.</summary>
     public SupportFixity Fixity { get; set; }
 
@@ -203,6 +206,12 @@ public sealed class PadFooting : Element, IHostedElement
         yield return ParameterValue.BindValidated(FootingParameters.Depth, () => Depth, v => { if (v < (type?.Thickness ?? 0) || v > 10000) return false; Depth = v; return true; });
         if (ColumnId is null) yield return ParameterValue.Bind(FootingParameters.Rotation, () => Rotation, v => Rotation = ((v % 360) + 360) % 360);
         foreach (var parameter in FootingParameters.Steel(() => Reinforced, v => Reinforced = v, () => Bars, v => Bars = v)) yield return parameter;
+        if (Reinforced)
+        {
+            yield return BarShapeParameters.Ends(BarShapeParameters.BarEnds, "Bent Up", () => BarEnds, v => BarEnds = v);
+            yield return ParameterValue.ReadOnly(BarShapeParameters.Shapes, () => Reinforcement.ShapesSaid(document, this));
+        }
+
         yield return ParameterValue.ReadOnly(FootingParameters.BelowGround, () => Math.Round(Footings.DepthBelowGround(document, this) ?? 0));
         yield return Units.Imperial
             ? ParameterValue.ReadOnly(FootingParameters.PointLoadPounds, () => ColumnId is { } id && document.FindElement(id) is Column carried ? Math.Round(Loads.OnColumn(document, carried) * Units.PoundsPerKilonewton) : 0)

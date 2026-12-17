@@ -220,6 +220,9 @@ public static partial class IfcExport
         Exporter.ComponentClass.Chamber => "IfcDistributionChamberElement",
         Exporter.ComponentClass.HeatPump or Exporter.ComponentClass.ExtractUnit => "IfcUnitaryEquipment",
         Exporter.ComponentClass.HeatRecovery => "IfcAirToAirHeatRecovery",
+        Exporter.ComponentClass.Chiller => "IfcChiller",
+        Exporter.ComponentClass.FanCoil => "IfcUnitaryEquipment",
+        Exporter.ComponentClass.CooledBeam => "IfcCooledBeam",
         Exporter.ComponentClass.AirTerminal => "IfcAirTerminal",
         Exporter.ComponentClass.Sprinkler => "IfcFireSuppressionTerminal",
         Exporter.ComponentClass.Pump => "IfcPump",
@@ -1330,6 +1333,22 @@ public static partial class IfcExport
                     ? new IfcThermalTransmittanceMeasure(type.HeatTransferCoefficient)
                     : null
             });
+
+            // A wall of CLT panels: the panel, its lay-up and how many stand along it (round 240).
+            if (Clts.In(_document, structure) is { } panelled)
+            {
+                var panel = panelled.Panel;
+                WriteSet(ifcWall, "CltPanels", new Dictionary<string, IfcValue?>
+                {
+                    ["PanelType"] = new IfcLabel(panel.Name),
+                    ["LayUp"] = new IfcLabel(panel.LayUp),
+                    ["Layers"] = new IfcCountMeasure(panel.Lamellas.Count),
+                    ["PanelThickness"] = new IfcPositiveLengthMeasure(panel.Thickness),
+                    ["PanelWidth"] = new IfcPositiveLengthMeasure(panel.Width),
+                    ["LamellaStrengthClass"] = new IfcLabel(panel.Grade),
+                    ["PanelsStanding"] = new IfcCountMeasure(Clts.WallPanels(wall.Length, panel).Count)
+                });
+            }
         }
 
         /// <summary>A wall's axis: the middle of its body from end to end, in its own frame - an arc as a run of points along it.</summary>
@@ -1441,6 +1460,46 @@ public static partial class IfcExport
                     ["RibWidthAtTop"] = new IfcPositiveLengthMeasure(decked.Deck.RibTop),
                     ["RibWidthAtBottom"] = new IfcPositiveLengthMeasure(decked.Deck.RibBottom),
                     ["SheetThickness"] = new IfcPositiveLengthMeasure(decked.Deck.Thickness),
+                    ["SpanDirection"] = new IfcPlaneAngleMeasure(Math.Atan2(along.Y, along.X))
+                });
+            }
+
+            // A floor of hollowcore units: the unit, its cores and strands, how many are laid, whether a structural topping is cast on them, and the way they span (round 239).
+            if (Hollowcores.In(_document, slab) is { } laid)
+            {
+                var (along, _) = Decks.Ways(slab);
+                var unit = laid.Unit;
+                WriteSet(product, "HollowcoreUnits", new Dictionary<string, IfcValue?>
+                {
+                    ["UnitType"] = new IfcLabel(unit.Name),
+                    ["UnitDepth"] = new IfcPositiveLengthMeasure(unit.Depth),
+                    ["UnitWidth"] = new IfcPositiveLengthMeasure(unit.Width),
+                    ["Cores"] = new IfcCountMeasure(unit.Cores),
+                    ["CoreDiameter"] = new IfcPositiveLengthMeasure(unit.CoreDiameter),
+                    ["Strands"] = new IfcCountMeasure(unit.Strands),
+                    ["StrandDiameter"] = new IfcPositiveLengthMeasure(unit.StrandDiameter),
+                    ["StrandAxisDistance"] = new IfcPositiveLengthMeasure(unit.StrandHeight),
+                    ["ConcreteGrade"] = new IfcLabel(HollowcoreDesign.GradeOf(unit.Strength)),
+                    ["UnitsLaid"] = new IfcCountMeasure(Hollowcores.Planks(slab, unit).Sum(plank => plank.Stretches.Count)),
+                    ["StructuralTopping"] = new IfcBoolean(Hollowcores.ToppingOf(_document, type.Structure, laid.Index) is not null),
+                    ["SpanDirection"] = new IfcPlaneAngleMeasure(Math.Atan2(along.Y, along.X))
+                });
+            }
+
+            // A floor of CLT panels: the panel, its lay-up, how many are laid and the way they span (round 240).
+            if (Clts.In(_document, slab) is { } panelled)
+            {
+                var (along, _) = Decks.Ways(slab);
+                var panel = panelled.Panel;
+                WriteSet(product, "CltPanels", new Dictionary<string, IfcValue?>
+                {
+                    ["PanelType"] = new IfcLabel(panel.Name),
+                    ["LayUp"] = new IfcLabel(panel.LayUp),
+                    ["Layers"] = new IfcCountMeasure(panel.Lamellas.Count),
+                    ["PanelThickness"] = new IfcPositiveLengthMeasure(panel.Thickness),
+                    ["PanelWidth"] = new IfcPositiveLengthMeasure(panel.Width),
+                    ["LamellaStrengthClass"] = new IfcLabel(panel.Grade),
+                    ["PanelsLaid"] = new IfcCountMeasure(Clts.Panels(slab, panel).Sum(plank => plank.Stretches.Count)),
                     ["SpanDirection"] = new IfcPlaneAngleMeasure(Math.Atan2(along.Y, along.X))
                 });
             }
@@ -1971,6 +2030,8 @@ public static partial class IfcExport
                             l.LayerThickness = layer.Thickness;
                             l.Name = LayerFunctions.Label(layer);
                             if (Decks.Of(_document, layer) is { } deck) l.Description = $"{deck.Name}, {(layer.DeckUsage == DeckUsage.BoundLayerAbove ? "its ribs filled by the layer over it" : "standing alone")}";
+                            if (Hollowcores.Of(_document, layer) is { } unit) l.Description = $"{unit.Name} precast prestressed hollowcore units, {unit.Cores} cores of {unit.CoreDiameter:0} mm";
+                            if (Clts.Of(_document, layer) is { } panel) l.Description = $"{panel.Name}, cross laminated timber of {panel.Grade} lamellas, {panel.LayUp} mm";
                             if (category is not null) l.Category = category;
                         }));
                     }
@@ -3156,19 +3217,27 @@ public static partial class IfcExport
 
         /// <summary>
         /// A member's bars as IfcReinforcingBar, each a circle of its diameter swept along its
-        /// centreline - a link round its four corners and closed - as parts of the member they lie in.
+        /// centreline - a link round its four corners and closed, a bent bar round its bends - as parts of the member they lie in.
+        /// Each bar of a shape - bent, or a link - is of an IfcReinforcingBarType saying its BS 8666 shape code and its bending
+        /// dimensions A to E, one type to each size, shape and set of dimensions (round 241).
         /// </summary>
         private void ExportBars(Element member, IfcProduct host, double storeyElevation, Func<IfcObjectPlacement> placement)
         {
             var bars = Reinforcement.Bars(_document, member);
             if (bars.Count == 0) return;
-            var grade = _document.ProjectInformation.ClearanceStandard.IsUs() ? "ASTM A615 Grade 60" : "B500B";
+            var us = _document.ProjectInformation.ClearanceStandard.IsUs();
+            var grade = us ? "ASTM A615 Grade 60" : "B500B";
             var parts = new List<IfcObjectDefinition>();
+            var typed = new Dictionary<(string Size, string Shape, BarDims Dims), (Xbim.Ifc4.StructuralElementsDomain.IfcReinforcingBarType Type, List<IfcObject> Bars)>();
             for (var index = 0; index < bars.Count; index++)
             {
                 var (bar, number) = (bars[index], index);
                 var points = bar.Link ? bar.Points.Append(bar.Points[0]).ToList() : bar.Points.ToList();
                 var length = points.Zip(points.Skip(1), (a, b) => Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y) + (b.Z - a.Z) * (b.Z - a.Z))).Sum();
+                var shape = bar.Link ? bar.Points.Count == 4 ? "51" : "99" : bar.Shape;
+                var dims = bar.Dims.Rounded;
+                if (bar.Link && shape == "51") (dims, length) = Reinforcement.LinkShape(bar, us);
+                else if (shape is not ("00" or "99")) length = Reinforcement.Scheduled(BarShapes.Length(shape, bar.Diameter, dims, us));
                 var line = New<IfcPolyline>(polyline =>
                 {
                     foreach (var point in points) polyline.Points.Add(Point3D(point.X, point.Y, point.Z - storeyElevation));
@@ -3200,9 +3269,38 @@ public static partial class IfcExport
                 });
                 parts.Add(made);
                 WriteQuantities(made, BaseQuantities.Bar(bar.Diameter, length));
+                if (shape == "00") continue;
+                var key = (bar.Size, shape, dims);
+                if (!typed.TryGetValue(key, out var kind))
+                {
+                    var type = New<Xbim.Ifc4.StructuralElementsDomain.IfcReinforcingBarType>(t =>
+                    {
+                        t.GlobalId = IfcGloballyUniqueId.ConvertToBase64(Derived(member.Id, $"bar type {bar.Size} {shape} {dims.A} {dims.B} {dims.C} {dims.D} {dims.E}", 0));
+                        t.Name = $"{bar.Size} shape {shape}";
+                        t.PredefinedType = bar.Link ? IfcReinforcingBarTypeEnum.LIGATURE : IfcReinforcingBarTypeEnum.MAIN;
+                        t.NominalDiameter = bar.Diameter;
+                        t.CrossSectionArea = Math.PI * bar.Diameter * bar.Diameter / 4 / 1e6;
+                        t.BarLength = Math.Round(length);
+                        t.BarSurface = IfcReinforcingBarSurfaceEnum.TEXTURED;
+                        t.BendingShapeCode = shape;
+                        foreach (var value in new[] { dims.A, dims.B, dims.C, dims.D, dims.E }.Where(value => value > 0))
+                            t.BendingParameters.Add(new IfcLengthMeasure(value));
+                    });
+                    typed[key] = kind = (type, new List<IfcObject>());
+                }
+
+                kind.Bars.Add(made);
             }
 
             Aggregate(host, parts);
+            var typing = 0;
+            foreach (var (type, members) in typed.Values)
+                New<IfcRelDefinesByType>(relation =>
+                {
+                    relation.GlobalId = IfcGloballyUniqueId.ConvertToBase64(Derived(member.Id, "bar typing", typing++));
+                    relation.RelatingType = type;
+                    relation.RelatedObjects.AddRange(members);
+                });
         }
 
         private void ExportBeam(Beam beam)
@@ -3359,7 +3457,7 @@ public static partial class IfcExport
         }
 
         /// <summary>What a component goes out of IFC as.</summary>
-        internal enum ComponentClass { Furniture, Sanitary, Appliance, Light, Heater, Outlet, Switch, Planting, Fan, Sensor, Alarm, Board, Control, Boiler, Tank, Valve, Meter, Chamber, AirValve, HeatPump, HeatRecovery, AirTerminal, ExtractUnit, Sprinkler, Gully, Pump, Transport, AudioVisual, Communications, Proxy }
+        internal enum ComponentClass { Furniture, Sanitary, Appliance, Light, Heater, Outlet, Switch, Planting, Fan, Sensor, Alarm, Board, Control, Boiler, Tank, Valve, Meter, Chamber, AirValve, HeatPump, HeatRecovery, AirTerminal, ExtractUnit, Sprinkler, Gully, Pump, Transport, AudioVisual, Communications, Chiller, FanCoil, CooledBeam, Proxy }
 
         /// <summary>
         /// What a component is in IFC: a fridge, cooker, dishwasher or washing machine an
@@ -3374,6 +3472,9 @@ public static partial class IfcExport
             ComponentForm.Radiator or ComponentForm.TowelRail or ComponentForm.UnderfloorHeating or ComponentForm.GasFire => ComponentClass.Heater,
             ComponentForm.HeatPump => ComponentClass.HeatPump,
             ComponentForm.HeatRecoveryUnit => ComponentClass.HeatRecovery,
+            ComponentForm.Chiller => ComponentClass.Chiller,
+            ComponentForm.FanCoilUnit => ComponentClass.FanCoil,
+            ComponentForm.ChilledBeam => ComponentClass.CooledBeam,
             ComponentForm.SupplyTerminal or ComponentForm.ExtractTerminal or ComponentForm.OutsideTerminal or ComponentForm.BackgroundVentilator or ComponentForm.SmokeOutlet => ComponentClass.AirTerminal,
             ComponentForm.ExtractUnit => ComponentClass.ExtractUnit,
             ComponentForm.DuctSmokeDetector => ComponentClass.Sensor,
@@ -3479,6 +3580,25 @@ public static partial class IfcExport
                 }),
                 ComponentClass.HeatRecovery => ComponentProduct<Xbim.Ifc4.HvacDomain.IfcAirToAirHeatRecovery>(component, type, meshes, unit =>
                     unit.PredefinedType = Xbim.Ifc4.Interfaces.IfcAirToAirHeatRecoveryTypeEnum.FIXEDPLATECOUNTERFLOWEXCHANGER),
+                // A chiller by how it rejects its heat; an absorption one, which IFC4 has no value for, named.
+                ComponentClass.Chiller => ComponentProduct<Xbim.Ifc4.HvacDomain.IfcChiller>(component, type, meshes, chiller =>
+                {
+                    chiller.PredefinedType = type.ChillerKind switch
+                    {
+                        ChillerKind.AirCooled => Xbim.Ifc4.Interfaces.IfcChillerTypeEnum.AIRCOOLED,
+                        ChillerKind.WaterCooled => Xbim.Ifc4.Interfaces.IfcChillerTypeEnum.WATERCOOLED,
+                        _ => Xbim.Ifc4.Interfaces.IfcChillerTypeEnum.USERDEFINED
+                    };
+                    if (type.ChillerKind == ChillerKind.Absorption) chiller.ObjectType = "Absorption chiller";
+                }),
+                // IFC4 has no fan coil of its own: a unitary equipment, named.
+                ComponentClass.FanCoil => ComponentProduct<Xbim.Ifc4.HvacDomain.IfcUnitaryEquipment>(component, type, meshes, unit =>
+                {
+                    unit.PredefinedType = Xbim.Ifc4.Interfaces.IfcUnitaryEquipmentTypeEnum.USERDEFINED;
+                    unit.ObjectType = "Fan coil unit";
+                }),
+                ComponentClass.CooledBeam => ComponentProduct<Xbim.Ifc4.HvacDomain.IfcCooledBeam>(component, type, meshes, beam =>
+                    beam.PredefinedType = type.Airflow > 0 ? Xbim.Ifc4.Interfaces.IfcCooledBeamTypeEnum.ACTIVE : Xbim.Ifc4.Interfaces.IfcCooledBeamTypeEnum.PASSIVE),
                 ComponentClass.AirTerminal => ComponentProduct<Xbim.Ifc4.HvacDomain.IfcAirTerminal>(component, type, meshes, terminal =>
                 {
                     terminal.PredefinedType = type.Form switch
@@ -3605,8 +3725,10 @@ public static partial class IfcExport
                 ComponentClass.AirValve => "Pset_ValveTypeCommon",
                 ComponentClass.Gully => "Pset_WasteTerminalTypeCommon",
                 ComponentClass.Pump => "Pset_PumpTypeCommon",
-                ComponentClass.HeatPump or ComponentClass.ExtractUnit => "Pset_UnitaryEquipmentTypeCommon",
+                ComponentClass.HeatPump or ComponentClass.ExtractUnit or ComponentClass.FanCoil => "Pset_UnitaryEquipmentTypeCommon",
                 ComponentClass.HeatRecovery => "Pset_AirToAirHeatRecoveryTypeCommon",
+                ComponentClass.Chiller => "Pset_ChillerTypeCommon",
+                ComponentClass.CooledBeam => "Pset_CooledBeamTypeCommon",
                 ComponentClass.AirTerminal => "Pset_AirTerminalTypeCommon",
                 ComponentClass.Sprinkler => "Pset_FireSuppressionTerminalTypeCommon",
                 _ => "Pset_BuildingElementProxyCommon"
@@ -3621,7 +3743,9 @@ public static partial class IfcExport
                 ["NominalDepth"] = furniture ? new IfcPositiveLengthMeasure(type.Depth) : null,
                 ["NominalHeight"] = furniture ? new IfcPositiveLengthMeasure(type.Height) : null,
                 ["IsBuiltIn"] = exported == ComponentClass.Furniture && type.Kind == BuiltInCategory.Casework ? new IfcBoolean(true) : null,
-                ["OutputCapacity"] = exported == ComponentClass.Heater && type.HeatOutput > 0 ? new IfcPowerMeasure(type.HeatOutput) : null
+                ["OutputCapacity"] = exported == ComponentClass.Heater && type.HeatOutput > 0 ? new IfcPowerMeasure(type.HeatOutput) : null,
+                ["NominalCapacity"] = exported == ComponentClass.Chiller && type.CoolingOutput > 0 ? new IfcPowerMeasure(type.CoolingOutput) : null,
+                ["NominalCoolingCapacity"] = exported == ComponentClass.CooledBeam && type.CoolingOutput > 0 ? new IfcPowerMeasure(type.CoolingOutput) : null
             });
 
             WriteSet((IfcObject)product, "Component", new Dictionary<string, IfcValue?>

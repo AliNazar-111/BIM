@@ -64,10 +64,11 @@ public class ConcreteBarsTests
         var main = bars.First(bar => !bar.Link);
         Assert.Equal(5924, Math.Sqrt(Math.Pow(main.Points[1].X - main.Points[0].X, 2) + Math.Pow(main.Points[1].Y - main.Points[0].Y, 2)), 6);
 
-        // Its schedule: the links shape 51, 440 by 240 out to out - 500 and 300 less 30 cover each side - scheduled 450 by 250.
+        // Its schedule: the links shape 51, 440 by 240 out to out - 500 and 300 less 30 cover each side - to the nearest 5 as BS 8666 has it,
+        // their hooks C the 115 an H8 link is given (Table 2), so 2(440 + 240 + 115) - 2.5 x 16 - 5 x 8 = 1510 long, scheduled up to 1525.
         var lines = Reinforcement.Schedule(document).Where(line => line.Member == Reinforcement.MemberLabel(document, beam)).ToList();
         var link = Assert.Single(lines, line => line.Shape == "51");
-        Assert.Equal((30, 450.0, 250.0), (link.Each, link.A, link.B));
+        Assert.Equal((30, 440.0, 240.0, 115.0, 1525.0), (link.Each, link.A, link.B, link.C, link.Length));
         Assert.Contains(lines, line => line is { Shape: "00", Size: "H20", Each: 3, Length: 5925 });
 
         // The column, 3 m: four bars at its corners, 30 + 8 + 8 in - 104 off its middle each way; links from 34 up to 30 below its top at 200: 15.

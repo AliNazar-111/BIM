@@ -334,6 +334,11 @@ public sealed class Beam : Element
 
     public string Links { get; set; } = string.Empty;
 
+    /// <summary>Whether its top bars are bent down at both ends into a U, and its bottom bars up (BS 8666 shape 21; round 241).</summary>
+    public BarEnds TopBarEnds { get; set; }
+
+    public BarEnds BottomBarEnds { get; set; }
+
     /// <summary>A steel beam's joint at each end as it is made - "End plate 150 x 250 x 10 S275, 6 M20 8.8 in 3 rows at 70, 90 gauge, 6 fillets"; none given where empty (round 182).</summary>
     public string StartJoint { get; set; } = string.Empty;
 
@@ -375,6 +380,9 @@ public sealed class Beam : Element
             yield return ParameterValue.BindValidated(DeepFoundationParameters.TopBars, () => TopBars, v => RaftFoundation.Spec(v, x => TopBars = x));
             yield return ParameterValue.BindValidated(DeepFoundationParameters.BottomBars, () => BottomBars, v => RaftFoundation.Spec(v, x => BottomBars = x));
             yield return ParameterValue.BindValidated(DeepFoundationParameters.Links, () => Links, v => RaftFoundation.Spec(v, x => Links = x));
+            yield return BarShapeParameters.Ends(BarShapeParameters.TopBarEnds, "Bent Down", () => TopBarEnds, v => TopBarEnds = v);
+            yield return BarShapeParameters.Ends(BarShapeParameters.BottomBarEnds, "Bent Up", () => BottomBarEnds, v => BottomBarEnds = v);
+            yield return ParameterValue.ReadOnly(BarShapeParameters.Shapes, () => Reinforcement.ShapesSaid(document, this));
         }
 
         if (Beams.TypeOf(document, this) is { Section: BeamSection.IBeam, Material: BeamMaterial.Steel })

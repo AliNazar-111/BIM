@@ -66,8 +66,8 @@ public partial class PlanView
             .OrderBy(entry => entry.Distance).FirstOrDefault();
         if (connector.Fitting is not null) return new PipeTarget(connector.Placed.At, connector.Fitting, connector.Placed.Connector, null, null);
 
-        // A heating run passes over the other side's pipes: a flow and its return run side by side and never join.
-        var pipes = OnActiveLevel<Pipe>().Where(pipe => _pipeFrom is null || _pipeKind != SystemKind.Heating || pipe.Kind != SystemKind.Heating || pipe.Return == _pipeReturn).ToList();
+        // A heating or chilled water run passes over the other side's pipes: a flow and its return run side by side and never join.
+        var pipes = OnActiveLevel<Pipe>().Where(pipe => _pipeFrom is null || !_pipeKind.HasReturn() || pipe.Kind != _pipeKind || pipe.Return == _pipeReturn).ToList();
         var end = pipes.SelectMany(pipe => new[] { (Pipe: pipe, At: pipe.Ends(Document!).Start), (Pipe: pipe, At: pipe.Ends(Document!).End) })
             .Select(entry => (entry.Pipe, entry.At, Distance: new Point2D(entry.At.X, entry.At.Y).DistanceTo(raw)))
             .Where(entry => entry.Distance <= reach).OrderBy(entry => entry.Distance).FirstOrDefault();
@@ -107,10 +107,10 @@ public partial class PlanView
 
     private static SystemKind? KindOf(PipeTarget target) => target.Connector?.Kind ?? (target.End ?? target.Along)?.Kind;
 
-    /// <summary>For the heating, whether what a click lands on is the return; null for anything else.</summary>
+    /// <summary>For the heating or the chilled water, whether what a click lands on is the return; null for anything else.</summary>
     private bool? ReturnOf(PipeTarget target) =>
         target.Fitting is { } fitting && target.Connector is { } connector ? Heating.ReturnSide(Document!, fitting, connector)
-        : (target.End ?? target.Along) is { Kind: SystemKind.Heating } pipe ? pipe.Return : null;
+        : (target.End ?? target.Along) is { } pipe && pipe.Kind.HasReturn() ? pipe.Return : null;
 
     /// <summary>
     /// A click with the Pipe tool: where a run starts, then each point it goes through, until it ends
@@ -166,7 +166,7 @@ public partial class PlanView
             if (commands.Count > 0) Apply(new CompositeCommand("Split Pipe", commands));
             HintChanged?.Invoke(this, drains
                 ? $"A {_pipeKind.Title().ToLowerInvariant()} pipe from here, {(_pipeUpstream ? "rising" : "falling")} {Core.Units.FormatFall(NewPipeFall)}: click where it goes, and end it on {(_pipeUpstream ? "a fitting" : "a stack, a drain or an outfall")}. Esc to stop."
-                : $"A {(_pipeKind == SystemKind.Heating ? _pipeReturn ? "heating return" : "heating flow" : _pipeKind.Title().ToLowerInvariant())} pipe from here: click where it goes - it runs level {Core.Units.FormatLength(_pipeHeight - level.Elevation)} up - and end it on a fitting or a pipe. Esc to stop.");
+                : $"A {(_pipeKind.HasReturn() ? $"{_pipeKind.Title().ToLowerInvariant()} {(_pipeReturn ? "return" : "flow")}" : _pipeKind.Title().ToLowerInvariant())} pipe from here: click where it goes - it runs level {Core.Units.FormatLength(_pipeHeight - level.Elevation)} up - and end it on a fitting or a pipe. Esc to stop.");
             InvalidateVisual();
             return true;
         }
@@ -177,9 +177,12 @@ public partial class PlanView
             return false;
         }
 
-        if (_pipeKind == SystemKind.Heating && ReturnOf(target) is { } other && other != _pipeReturn)
+        if (_pipeKind.HasReturn() && ReturnOf(target) is { } other && other != _pipeReturn)
         {
-            HintChanged?.Invoke(this, other ? "That is the return: this pipe is the flow, out to the radiators." : "That is the flow: this pipe is the return, back to the heat source.");
+            var chilled = _pipeKind == SystemKind.ChilledWater;
+            HintChanged?.Invoke(this, other
+                ? $"That is the return: this pipe is the flow, out to the {(chilled ? "fan coil units and chilled beams" : "radiators")}."
+                : $"That is the flow: this pipe is the return, back to the {(chilled ? "chiller" : "heat source")}.");
             return false;
         }
 
@@ -220,7 +223,7 @@ public partial class PlanView
             {
                 TypeId = _pipeTypeId == Guid.Empty ? type.Id : _pipeTypeId, LevelId = ActiveLevelId, Start = new Point2D(a.X, a.Y), End = new Point2D(b.X, b.Y),
                 StartOffset = a.Z - level.Elevation, EndOffset = b.Z - level.Elevation, Diameter = _pipeSize, Kind = _pipeKind, SystemId = _pipeSystem,
-                Return = _pipeKind == SystemKind.Heating && _pipeReturn
+                Return = _pipeKind.HasReturn() && _pipeReturn
             });
         }
 
@@ -259,6 +262,12 @@ public partial class PlanView
             else said = $" {MepSystems.WhyNotMember(Document, fitting, system)}.";
         }
 
+        // A chilled water pipe in England insulated as BS 5422 asks for the water in it: its gain within Table 10, and its face
+        // kept above the dew point (Approved Document L Volume 2, 4.23 and 4.24).
+        if (_pipeKind == SystemKind.ChilledWater && !Document.ProjectInformation.ClearanceStandard.IsUs())
+            foreach (var pipe in made)
+                pipe.Insulation = ChilledWater.Needed(pipe.Diameter, ChilledWater.WaterIn(Document, pipe)) ?? 0;
+
         commands.AddRange(made.Select(pipe => (IUndoableCommand)new AddElementCommand(Document, pipe, "Draw Pipe")));
         Apply(new CompositeCommand("Draw Pipe", commands));
         _pipeRun.AddRange(made);
@@ -285,7 +294,7 @@ public partial class PlanView
     /// The pipe type a run is drawn in: the one picked - but drainage in PVC-U, its drain type below
     /// the ground and its soil and waste type above, in the US Schedule 40 PVC DWV; gas in metal pipe,
     /// in the US Schedule 40 steel unless copper tubing is picked; and water in a water pipe, not PVC
-    /// or black steel.
+    /// or black steel - but chilled water's mains in black steel where it is picked.
     /// </summary>
     private PipeType TypeFor(PipeType picked, SystemKind kind, double height)
     {
@@ -300,7 +309,7 @@ public partial class PlanView
                 : types.FirstOrDefault(each => each.Material == PipeMaterial.Copper) ?? picked;
         }
 
-        if (picked.Material == PipeMaterial.SteelSchedule40 && !Drainage.IsDrainage(kind))
+        if (picked.Material == PipeMaterial.SteelSchedule40 && !Drainage.IsDrainage(kind) && kind != SystemKind.ChilledWater)
             return types.FirstOrDefault(each => each.Material.IsCts() == us && each.Material.Like() != PipeMaterial.PvcU) ?? picked;
         if (Drainage.IsDrainage(kind))
         {

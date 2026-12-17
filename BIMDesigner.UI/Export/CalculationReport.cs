@@ -37,10 +37,10 @@ public static class CalculationReport
 
     /// <summary>The report, from an analysis and what was worked out from it.</summary>
     public static ReportDocument Build(BimDocument document, StructuralAnalysis analysis, SecondOrderAnalysis second, IReadOnlyList<MemberCheck> members, IReadOnlyList<WallCheck> walls, IReadOnlyList<PlateCheck> plates, IReadOnlyList<FoundationCheck> footings, IReadOnlyList<JointCheck> joints, IReadOnlyList<FireCheck> fires, RobustnessResult robustness, string version, DateTime on,
-        ModalResult? modes = null, IReadOnlyList<FloorVibration>? floors = null, IReadOnlyList<DeckCheck>? decks = null)
+        ModalResult? modes = null, IReadOnlyList<FloorVibration>? floors = null, IReadOnlyList<ISpanningFloorCheck>? decks = null)
     {
         floors ??= Array.Empty<FloorVibration>();
-        decks ??= Array.Empty<DeckCheck>();
+        decks ??= Array.Empty<ISpanningFloorCheck>();
         var project = document.ProjectInformation;
         var us = project.ClearanceStandard.IsUs();
         var date = on.ToString("d MMMM yyyy", CultureInfo.CurrentCulture);
@@ -101,7 +101,9 @@ public static class CalculationReport
         Members(report, byMember, second);
         Walls(report, byWall);
         Slabs(report, byPlate);
-        CompositeSlabs(report, decks.OrderByDescending(check => check.Ratio).ToList());
+        CompositeSlabs(report, decks.OfType<DeckCheck>().OrderByDescending(check => check.Ratio).ToList());
+        HollowcoreFloors(report, decks.OfType<HollowcoreCheck>().OrderByDescending(check => check.Ratio).ToList());
+        CltFloors(report, decks.OfType<CltCheck>().OrderByDescending(check => check.Ratio).ToList());
         Joints(report, byJoint);
         Fire(report, document, fires);
         RobustnessOf(report, robustness);
@@ -658,6 +660,46 @@ public static class CalculationReport
         }
 
         foreach (var unjudged in decks.Where(check => check.Checks.Count == 0).Select(check => check.Limits).Distinct()) report.Paragraph(unjudged, ReportTone.Unmet);
+    }
+
+    /// <summary>Precast prestressed hollowcore units, as their strands are cut free, in service and at the ultimate limit state (round 239).</summary>
+    private static void HollowcoreFloors(ReportDocument report, IReadOnlyList<HollowcoreCheck> floors)
+    {
+        if (floors.Count == 0) return;
+        report.Heading("Hollowcore floors");
+        report.Paragraph("Each unit simply supported over its span, checked as its strands are cut free, in service with its prestress less its losses, and at the ultimate limit state, BS EN 1992-1-1 and BS EN 1168.");
+        report.Table(new[] { new ReportColumn("Floor", 1.3), new ReportColumn("Units", 1.3), new ReportColumn("Depth", 0.5, true), new ReportColumn("Span", 0.5, true), new ReportColumn("Of its limit", 0.6, true), new ReportColumn("Governed by", 1.5) },
+            floors.Select(check => new ReportCell[] { check.Name, check.Unit.Name, $"{F(check.Depth, "0")} mm", $"{F(check.Span / 1000, "0.00")} m", check.Checks.Count > 0 ? Share(check.Ratio) : "not checked", check.Worst?.Name ?? "-" }));
+        foreach (var check in floors.Where(check => check.Checks.Count > 0).Take(MostInFull))
+        {
+            report.Heading($"{check.Name}: {check.Unit.Name}{(check.Topping > 0 ? $" under {F(check.Topping, "0")} mm of topping" : string.Empty)}, {check.Grade}", 2);
+            NoteOn(report, check.Floor);
+            report.Paragraph($"By {check.By}.", ReportTone.Muted);
+            CheckTable(report, check.Checks);
+            report.Paragraph(check.Limits, ReportTone.Muted);
+        }
+
+        foreach (var unjudged in floors.Where(check => check.Checks.Count == 0).Select(check => check.Limits).Distinct()) report.Paragraph(unjudged, ReportTone.Unmet);
+    }
+
+    /// <summary>Cross laminated timber floors, their strength, sag, vibration and what is left of them in a fire (round 240).</summary>
+    private static void CltFloors(ReportDocument report, IReadOnlyList<CltCheck> floors)
+    {
+        if (floors.Count == 0) return;
+        report.Heading("CLT floors");
+        report.Paragraph("Each floor's panels simply supported over their span, a metre of them by the γ method of BS EN 1995-1-1 Annex B: their bending, rolling shear and sag, their vibration by 7.3.3, and what is left of them in a fire by BS EN 1995-1-2.");
+        report.Table(new[] { new ReportColumn("Floor", 1.3), new ReportColumn("Panels", 1.3), new ReportColumn("Depth", 0.5, true), new ReportColumn("Span", 0.5, true), new ReportColumn("Of its limit", 0.6, true), new ReportColumn("Governed by", 1.5) },
+            floors.Select(check => new ReportCell[] { check.Name, check.Panel.Name, $"{F(check.Depth, "0")} mm", $"{F(check.Span / 1000, "0.00")} m", check.Checks.Count > 0 ? Share(check.Ratio) : "not checked", check.Worst?.Name ?? "-" }));
+        foreach (var check in floors.Where(check => check.Checks.Count > 0).Take(MostInFull))
+        {
+            report.Heading($"{check.Name}: {check.Panel.Name}, {check.Grade}", 2);
+            NoteOn(report, check.Floor);
+            report.Paragraph($"By {check.By}.", ReportTone.Muted);
+            CheckTable(report, check.Checks);
+            report.Paragraph(check.Limits, ReportTone.Muted);
+        }
+
+        foreach (var unjudged in floors.Where(check => check.Checks.Count == 0).Select(check => check.Limits).Distinct()) report.Paragraph(unjudged, ReportTone.Unmet);
     }
 
     private static void Joints(ReportDocument report, IReadOnlyList<JointCheck> joints)

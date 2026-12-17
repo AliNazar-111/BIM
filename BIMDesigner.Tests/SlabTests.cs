@@ -89,7 +89,7 @@ public class SlabTests
     public void SlabsShareTheLayerSystemWithWalls()
     {
         var document = BimDocument.CreateDefault();
-        var floor = document.TypesOf<FloorType>().Single(t => t.Name.Contains("Screed"));
+        var floor = document.TypesOf<FloorType>().Single(t => t.Name == "Floor - Screed on Slab 250mm");
 
         // Same CompoundStructure as a wall type, so takeoff works the same way for both.
         Assert.Equal(3, floor.Structure.Layers.Count);

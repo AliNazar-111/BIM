@@ -732,7 +732,8 @@ public partial class ModelView : Border
         var halfAngle = FieldOfView / 2 * Math.PI / 180;
         var narrowest = Math.Min(halfAngle, Math.Atan(Math.Tan(halfAngle) / aspect));
 
-        _distance = Math.Max(radius / Math.Sin(narrowest) * 1.08, 1);
+        // No nearer than 100 mm: a small fitting alone - a valve, a call point - fills the view as a building does.
+        _distance = Math.Max(radius / Math.Sin(narrowest) * 1.08, 0.1);
         _hasFitted = true;
         UpdateCamera();
     }

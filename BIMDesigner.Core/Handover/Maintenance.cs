@@ -176,6 +176,24 @@ public static class MaintenanceLibrary
                     MaintenanceCategory.Inspection, Interval.Months(1), Occupier, 0.1, MaintenanceBasis.Maker, MakerSaid));
                 break;
 
+            case AssetKind.Chiller:
+                tasks.Add(Task("chiller-service", "Service the chiller", "Have the chiller serviced: its refrigerant circuit checked for leaks, its compressors, condenser and fans, the chilled water's flow, strainers and temperatures, and its controls and safety cut-outs checked.",
+                    MaintenanceCategory.Service, Interval.Years(1), us ? "a qualified HVAC technician (EPA 608 certified for the refrigerant)" : "a refrigeration engineer (F-gas certified for work on the refrigerant)", 4,
+                    MaintenanceBasis.Maker, MakerSaid + ", kept to for its warranty" + (us ? "; EPA 40 CFR 82 Subpart F for leaks" : "; leak checks as often as the F-gas Regulation sets by its refrigerant charge")));
+                break;
+
+            case AssetKind.FanCoilUnit:
+                tasks.Add(Task("fan-coil-filters", "Clean or replace the filters", "Clean or replace the unit's filter; a blocked filter cuts the air it moves and the cooling it gives.",
+                    MaintenanceCategory.Cleaning, Interval.Months(6), "a maintenance engineer", 0.25, MaintenanceBasis.Maker, MakerSaid));
+                tasks.Add(Task("fan-coil-drain", "Clean the drip tray and condensate drain", "Clean the drip tray and flush the condensate drain through, so the water off the coil runs away and does not stand.",
+                    MaintenanceCategory.Cleaning, Interval.Years(1), "a maintenance engineer", 0.5, MaintenanceBasis.Maker, MakerSaid));
+                break;
+
+            case AssetKind.ChilledBeam:
+                tasks.Add(Task("chilled-beam-coil", "Look at the coil and clean it", "Look at the beam's coil through its face and vacuum the dust off it; check there is no condensation on it, its valve works and an active beam's nozzles are clear.",
+                    MaintenanceCategory.Inspection, Interval.Years(1), "a maintenance engineer", 0.25, MaintenanceBasis.Maker, MakerSaid));
+                break;
+
             case AssetKind.HotWaterCylinder when us:
                 tasks.Add(Task("water-heater-flush", "Flush the water heater", "Drain water from the drain valve until it runs clear, flushing out the sediment.",
                     MaintenanceCategory.Cleaning, Interval.Years(1), Occupier, 0.5, MaintenanceBasis.Maker, MakerSaid));

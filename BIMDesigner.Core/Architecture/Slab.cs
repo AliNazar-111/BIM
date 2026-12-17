@@ -151,6 +151,9 @@ public sealed class Floor : Slab
 
     public string TopBars { get; set; } = string.Empty;
 
+    /// <summary>Whether its top bars are bent down at its edges - an L at one, a U where both ends are at one (BS 8666 shapes 11 and 21; round 241).</summary>
+    public BarEnds TopBarEnds { get; set; }
+
     protected override IEnumerable<ParameterValue> ExtraParameters(BimDocument document)
     {
         yield return ParameterValue.BindValidated(SlabParameters.SpanDirection,
@@ -178,6 +181,8 @@ public sealed class Floor : Slab
         {
             yield return ParameterValue.BindValidated(DeepFoundationParameters.BottomBars, () => BottomBars, v => Faced(v, x => BottomBars = x));
             yield return ParameterValue.BindValidated(DeepFoundationParameters.TopBars, () => TopBars, v => Faced(v, x => TopBars = x));
+            yield return BarShapeParameters.Ends(BarShapeParameters.TopBarEnds, "Bent Down at Edges", () => TopBarEnds, v => TopBarEnds = v);
+            yield return ParameterValue.ReadOnly(BarShapeParameters.Shapes, () => Reinforcement.ShapesSaid(document, this));
         }
     }
 

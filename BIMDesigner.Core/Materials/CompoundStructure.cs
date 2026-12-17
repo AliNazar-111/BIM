@@ -50,7 +50,7 @@ public static class LayerFunctions
     public static string Label(LayerFunction function) =>
         Labels.FirstOrDefault(entry => entry.Function == function).Label ?? function.ToString();
 
-    /// <summary>A layer's function as named: a deck layer is Revit's Structural Deck, a structure layer of its own kind (round 238).</summary>
+    /// <summary>A layer's function as named: a deck layer is Revit's Structural Deck, a structure layer of its own kind (round 238); a layer of hollowcore units a structure layer, its units named beside it (round 239).</summary>
     public static string Label(MaterialLayer layer) => layer.DeckTypeId != Guid.Empty ? "Structural Deck [1]" : Label(layer.Function);
 
     /// <summary>
@@ -123,7 +123,16 @@ public sealed class MaterialLayer
     /// <summary>A deck layer's ribs: filled by the layer over it, or standing alone.</summary>
     public DeckUsage DeckUsage { get; set; }
 
-    public MaterialLayer Clone() => new(Function, MaterialId, Thickness, Wraps) { DeckTypeId = DeckTypeId, DeckUsage = DeckUsage };
+    /// <summary>The precast units it is laid of - hollowcore planks side by side the way the floor spans, a structure layer as thick as they are deep - or none (round 239).</summary>
+    public Guid UnitTypeId { get; set; }
+
+    /// <summary>
+    /// The cross laminated timber panels it is made of - lamellas glued crosswise, its outer ones the way a floor spans or up a wall, a structure layer
+    /// as thick as the panels - or none (round 240).
+    /// </summary>
+    public Guid PanelTypeId { get; set; }
+
+    public MaterialLayer Clone() => new(Function, MaterialId, Thickness, Wraps) { DeckTypeId = DeckTypeId, DeckUsage = DeckUsage, UnitTypeId = UnitTypeId, PanelTypeId = PanelTypeId };
 }
 
 /// <summary>

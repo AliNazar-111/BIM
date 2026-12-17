@@ -263,7 +263,8 @@ public static class MasonryDesign
             var quality = panel.Material.Quality;
             if (panel.Material.Kind == AnalyticalMaterialKind.Timber)
             {
-                results.Add(TimberWallDesign.Check(document, second, panel, us));
+                // A wall of CLT panels by its own rules (round 240), a stud wall by its studs.
+                results.Add(panel.Element is Wall wall && Clts.In(document, wall) is { } clt ? CltDesign.Wall(document, second, panel, clt.Panel) : TimberWallDesign.Check(document, second, panel, us));
                 continue;
             }
 

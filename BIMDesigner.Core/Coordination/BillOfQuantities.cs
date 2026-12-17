@@ -233,10 +233,23 @@ public static class BillOfQuantities
             if (framed && WallFramings.Of(document, wall) is null)
                 take.NotMeasured.Add($"{type.Name}: its studs are not modelled - put Wall Framing on the walls to measure them as partition and wall members (16.1.1.7)");
 
+            // CLT walls: engineered or prefabricated members, wall panels, by number - panels a panel wide standing along it, the last cut - each size its
+            // own item, its lay-up and lamellas said, one over 6 m long so said (16.2.1.4, round 240).
+            var panelled = Clts.In(document, type.Structure);
+            if (panelled is { } clt)
+            {
+                var panel = clt.Panel;
+                var tall = height > 6000 ? "; length > 6m in one continuous length" : string.Empty;
+                foreach (var group in Clts.WallPanels(wall.Length, panel).GroupBy(width => Math.Round(width)))
+                    take.Add("16.2.1.4", $"Engineered or prefabricated members; wall panels, {Size(group.Key)} x {Size(Math.Round(height))}mm, {Size(panel.Thickness)}mm cross laminated timber in {panel.Lamellas.Count} layers {panel.LayUp}mm of {panel.Grade} lamellas{tall}",
+                        "nr", group.Count(), wall.Id);
+            }
+
             for (var i = 0; i < layers.Count; i++)
             {
                 var (layer, name, stuff) = layers[i];
                 var t = layer.Thickness;
+                if (panelled is { } ownPanels && ReferenceEquals(layer, ownPanels.Layer)) continue;
                 switch (stuff)
                 {
                     case Stuff.Brick or Stuff.Block or Stuff.Stone:
@@ -271,7 +284,7 @@ public static class BillOfQuantities
                         take.Add("28.7.2", $"Finish to walls; {name}, {Size(t)}mm overall thickness; over 600mm wide; to {(i < outer || (outer < 0 && layer.Function == Materials.LayerFunction.Finish1) ? "external" : "internal")} face", "m2", Net(gross, holes, 1e6), wall.Id);
                         break;
                     case Stuff.Board:
-                        take.Add("20.11.1", $"Proprietary linings to walls; {name}, {Size(t)}mm; over 300mm wide on face; nature of base: {(framed ? "timber framing" : "masonry")}", "m2", Net(gross, holes, 1e6), wall.Id);
+                        take.Add("20.11.1", $"Proprietary linings to walls; {name}, {Size(t)}mm; over 300mm wide on face; nature of base: {(framed ? "timber framing" : panelled is not null ? "cross laminated timber panels" : "masonry")}", "m2", Net(gross, holes, 1e6), wall.Id);
                         break;
                     case Stuff.Sheathing:
                         take.Add("16.4.2.3", $"Sheathing; {name}, {Size(t)}mm finished thickness; over 600mm wide; vertical", "m2", Net(gross, holes, 1e6), wall.Id);
@@ -325,11 +338,42 @@ public static class BillOfQuantities
                 take.Add("15.9.1.1", $"Extra over profiled metal decking for edge trims; {Size(type.Thickness)}mm girth to the slab's edge; straight", "m", floor.Perimeter, floor.Id);
             }
 
+            // Hollowcore units: precast concrete goods, 13.1.3.1.2, stating their thickness, their strands as their reinforcement and their span - or under a
+            // structural topping cast on them, composite concrete work, 12.1.3.1.1, the two at their combined thickness, the topping not measured again;
+            // voids of 1 m² or less not deducted (round 239).
+            var laid = Hollowcores.In(document, type.Structure);
+            var topped = laid is { } placed ? Hollowcores.ToppingOf(document, type.Structure, placed.Index) : null;
+            if (laid is { } units)
+            {
+                var unit = units.Unit;
+                var strands = $"{unit.Strands} nr {unit.StrandDiameter.ToString("0.0", CultureInfo.InvariantCulture)}mm pre-tensioned strands a unit";
+                var longest = Hollowcores.Planks(floor, unit).SelectMany(plank => plank.Stretches).Select(each => each.To - each.From).DefaultIfEmpty(0).Max();
+                var area = Net(gross, new[] { gross - net }, 1e6);
+                if (topped is { } topping)
+                    take.Add("12.1.3.1.1", $"Composite concrete work; prestressed hollowcore floor units, {Size(unit.Width)}mm wide, with an in-situ concrete structural topping; {Size(unit.Depth)}mm units and {Size(topping.Thickness)}mm topping, {Size(unit.Depth + topping.Thickness)}mm combined thickness; horizontal; reinforcement: {strands}",
+                        "m2", area, floor.Id);
+                else
+                    take.Add("13.1.3.1.2", $"Precast concrete goods; prestressed hollowcore floor units, {Size(unit.Depth)}mm thick, {Size(unit.Width)}mm wide; reinforcement: {strands}; span {(longest / 1000).ToString("0.00", CultureInfo.InvariantCulture)}m",
+                        "m2", area, floor.Id);
+            }
+
+            // CLT panels: NRM2's engineered or prefabricated members have no floor panels, so decking over 600 mm wide, its thickness, lay-up and
+            // lamellas said, 16.4.2.1; voids of 1 m² or less not deducted (round 240).
+            var panelled = Clts.In(document, type.Structure);
+            if (panelled is { } clt)
+            {
+                var panel = clt.Panel;
+                take.Add("16.4.2.1", $"Decking; cross laminated timber floor panels, {Size(panel.Thickness)}mm finished thickness, {panel.Lamellas.Count} layers {panel.LayUp}mm of {panel.Grade} lamellas, panels {Size(panel.Width)}mm wide; over 600mm wide; horizontal",
+                    "m2", Net(gross, new[] { gross - net }, 1e6), floor.Id);
+            }
+
             foreach (var layer in type.Structure.Layers)
             {
                 var name = document.FindMaterial(layer.MaterialId)?.Name ?? "Material";
                 var t = layer.Thickness;
                 if (decked is { } own && ReferenceEquals(layer, own.Layer)) continue;
+                if (laid is { } ownUnits && (ReferenceEquals(layer, ownUnits.Layer) || ReferenceEquals(layer, topped))) continue;
+                if (panelled is { } ownPanels && ReferenceEquals(layer, ownPanels.Layer)) continue;
                 switch (StuffOf(name))
                 {
                     case Stuff.Concrete when decked is { } onDeck && ReferenceEquals(layer, filled):

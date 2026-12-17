@@ -61,7 +61,7 @@ public sealed record BarSpec(int? Count, string Size, double Diameter, double? S
 }
 
 /// <summary>One line of a bar schedule (BS 8666 Table 2): the member, its bar mark, type and size, how many members, bars in each and in all, each bar's length, its shape code and dimensions.</summary>
-public sealed record BarLine(string Member, string Mark, string Size, int Members, int Each, double Length, string Shape, double A, double B = 0, double C = 0, double D = 0)
+public sealed record BarLine(string Member, string Mark, string Size, int Members, int Each, double Length, string Shape, double A, double B = 0, double C = 0, double D = 0, double E = 0)
 {
     public int Total => Members * Each;
 }
@@ -137,7 +137,13 @@ public static partial class Reinforcement
         var mark = 0;
         string Next() => (++mark).ToString("00");
 
-        foreach (var element in document.Elements)
+        // Member kind by kind, from the ground up - the footings, rafts, ground beams and piles, then the columns, beams and slabs - each kind
+        // in the order its members were put in: marks that stay as they were when the project is saved and opened again, which keeps each
+        // kind in its own list.
+        foreach (var element in document.Elements.OrderBy(element => element switch
+                 {
+                     WallFooting => 0, PadFooting => 1, RaftFoundation => 2, GroundBeam => 3, Pile => 4, Column => 5, Beam => 6, Floor => 7, _ => 8
+                 }))
             lines.AddRange(LinesOf(document, element, Next));
         return lines;
     }
@@ -147,6 +153,7 @@ public static partial class Reinforcement
     {
         var lines = new List<BarLine>();
         var cover = CoverAgainstGround;
+        var us = document.ProjectInformation.ClearanceStandard.IsUs();
         var member = Footings.MemberName(document, element);
         void Straight(BarSpec spec, int count, double length)
         {
@@ -160,9 +167,7 @@ public static partial class Reinforcement
             var (a, b) = (width - 2 * cover, depth - 2 * cover);
             if (a <= 0 || b <= 0) return;
             var count = AcrossAt(length, spacing, cover);
-            // Shape code 51: a closed link, its two sides and the hooks that close it.
-            var each = 2 * (a + b) + 20 * spec.Diameter;
-            lines.Add(new BarLine(member, mark(), spec.Size, 1, count, Scheduled(each), "51", Scheduled(a), Scheduled(b)));
+            lines.Add(Link(member, mark(), spec, a, b, us) with { Each = count });
         }
 
         void Mesh(BarSpec spec, double length, double width)
@@ -182,6 +187,10 @@ public static partial class Reinforcement
                 else if (bars.Spacing is not null) Mesh(bars, run, type.Width);
                 break;
             }
+
+            case PadFooting { Reinforced: true, BarEnds: BarEnds.Bent } pad when Lay(document, pad).Paths.Any(path => path.Shape != "00"):
+                lines.AddRange(PathLines(member, Lay(document, pad).Paths, mark, us));
+                break;
 
             case PadFooting pad when pad.Reinforced && BarSpec.Parse(pad.Bars) is { } bars && document.FindType<FootingType>(pad.TypeId) is { } type:
                 if (bars.Spacing is { } spacing)
@@ -293,12 +302,7 @@ public static partial class Reinforcement
         document.ProjectInformation.ClearanceStandard.IsUs() ? "Bar List - Foundations" : "Bar Schedule - Foundations";
 
     /// <summary>A bar's shape as a schedule names it: BS 8666's code, or in the US the bend in words.</summary>
-    public static string ShapeSaid(string code, bool us) => !us ? code : code switch
-    {
-        "00" => "Straight",
-        "51" => "Closed tie",
-        _ => code
-    };
+    public static string ShapeSaid(string code, bool us) => !us ? code : BarShapes.UsSaid(code);
 
     /// <summary>
     /// The bar schedule as a table for a sheet: member by member, each bar mark's type and size, how
@@ -315,34 +319,37 @@ public static partial class Reinforcement
             rows.Add((Schedules.ScheduleLineKind.Row, new[]
             {
                 line.Member, line.Mark, line.Size, line.Members.ToString(CultureInfo.InvariantCulture), line.Each.ToString(CultureInfo.InvariantCulture),
-                line.Total.ToString(CultureInfo.InvariantCulture), Length(line.Length), ShapeSaid(line.Shape, us), Length(line.A), Length(line.B)
+                line.Total.ToString(CultureInfo.InvariantCulture), Length(line.Length), ShapeSaid(line.Shape, us), Length(line.A), Length(line.B), Length(line.C), Length(line.D),
+                Length(line.E)
             }));
 
         foreach (var size in lines.GroupBy(line => line.Size).OrderBy(group => BarSpec.Parse($"1 {group.Key}")?.Diameter ?? 0))
             rows.Add((Schedules.ScheduleLineKind.Total, new[]
             {
                 $"{size.Key} in all", string.Empty, size.Key, string.Empty, string.Empty, size.Sum(line => line.Total).ToString(CultureInfo.InvariantCulture),
-                us ? $"{Mass(size) * 2.20462:#,0} lb" : $"{Mass(size):#,0.0} kg", string.Empty, string.Empty, string.Empty
+                us ? $"{Mass(size) * 2.20462:#,0} lb" : $"{Mass(size):#,0.0} kg", string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty
             }));
 
         foreach (var (member, fabric, area, sheets) in FabricOf(document))
             rows.Add((Schedules.ScheduleLineKind.Row, new[]
             {
-                member, string.Empty, fabric, string.Empty, string.Empty, $"{sheets} sheets", Units.OfSquareMetres(area / 1e6, "0.0"), "fabric", string.Empty, string.Empty
+                member, string.Empty, fabric, string.Empty, string.Empty, $"{sheets} sheets", Units.OfSquareMetres(area / 1e6, "0.0"), "fabric", string.Empty, string.Empty, string.Empty, string.Empty,
+                string.Empty
             }));
 
         if (rows.Count == 0)
-            rows.Add((Schedules.ScheduleLineKind.Row, new[] { "No reinforced foundations", string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty }));
+            rows.Add((Schedules.ScheduleLineKind.Row, new[] { "No reinforced foundations" }.Concat(Enumerable.Repeat(string.Empty, 12)).ToArray()));
         rows.Add((Schedules.ScheduleLineKind.GroupHeading, new[]
         {
-            us ? $"Cover {CoverAgainstGround / 25.4:0} in against the ground (ACI 318-19 Table 20.5.1.3.1). Laps {LapDiameters:0} bar diameters; bars {StockLength / 304.8:0} ft long at most."
-               : $"Cover {CoverAgainstGround:0} against the ground, {CoverOnBlinding:0} on blinding (BS EN 1992-1-1 4.4.1.3(4)). Laps {LapDiameters:0} bar diameters; bars {StockLength / 1000:0} m long at most; fabric BS 4483 in 4.8 by 2.4 m sheets lapped 200."
+            us ? $"Cover {CoverAgainstGround / 25.4:0} in against the ground (ACI 318-19 Table 20.5.1.3.1). Laps {LapDiameters:0} bar diameters; bars {StockLength / 304.8:0} ft long at most. Bent round ACI 318-19 Table 25.3.1's diameters, hooks its extensions."
+               : $"Cover {CoverAgainstGround:0} against the ground, {CoverOnBlinding:0} on blinding (BS EN 1992-1-1 4.4.1.3(4)). Laps {LapDiameters:0} bar diameters; bars {StockLength / 1000:0} m long at most; fabric BS 4483 in 4.8 by 2.4 m sheets lapped 200. " +
+                 "Bent round BS 8666's least radii, 2d to 16 mm and 3.5d over; lengths by each shape code's formula, dimensions to the nearest 5 mm and lengths up to the next 25 - the formulas BS 8666:2000 and :2005 share, to be checked against BS 8666:2020's before ordering."
         }));
 
         var headings = us
-            ? new[] { "Member", "Mark", "Size", "No. of members", "No. in each", "Total no.", "Length", "Bend", "A", "B" }
-            : new[] { "Member", "Bar mark", "Type and size", "No. of mbrs", "No. of bars in each", "Total no.", "Length of each bar (mm)", "Shape code", "A", "B" };
-        return Views.AreaPlans.Build(Title(document), headings, rows, new[] { false, false, false, true, true, true, true, false, true, true },
+            ? new[] { "Member", "Mark", "Size", "No. of members", "No. in each", "Total no.", "Length", "Bend", "A", "B", "C", "D", "E/R" }
+            : new[] { "Member", "Bar mark", "Type and size", "No. of mbrs", "No. of bars in each", "Total no.", "Length of each bar (mm)", "Shape code", "A", "B", "C", "D", "E/r" };
+        return Views.AreaPlans.Build(Title(document), headings, rows, new[] { false, false, false, true, true, true, true, false, true, true, true, true, true },
             us ? "Set out as a bar list after ACI 315; ASTM A615 Grade 60 bars." : "Set out as BS 8666:2020 Table 2 asks; bars BS 4449 grade B500, H to BS 8666.");
     }
 
@@ -356,16 +363,19 @@ public static partial class Reinforcement
     public const double CoverTop = 40;
 
     /// <summary>
-    /// A bar's centreline where it lies in a member, mm in the project: two points for a straight bar,
-    /// a link's four corners round it closed. What IFC sweeps a bar's circle along.
+    /// A bar's centreline where it lies in a member, mm in the project: two points for a straight bar, a bent one's corners rounded at its
+    /// bend, a link's four corners round it closed. What IFC sweeps a bar's circle along. Its BS 8666 shape code and dimensions with it
+    /// (round 241): a straight bar's A its length, a link's sides out to out.
     /// </summary>
-    public sealed record BarPath(IReadOnlyList<Point3D> Points, double Diameter, string Size, bool Link);
+    public sealed record BarPath(IReadOnlyList<Point3D> Points, double Diameter, string Size, bool Link, string Shape = "00", BarDims Dims = default);
 
-    /// <summary>The bars being laid in a member: their solids and each one's centreline.</summary>
-    private sealed class Cage(Mesh3D mesh)
+    /// <summary>The bars being laid in a member: their solids, each one's centreline, and why any were not bent as asked.</summary>
+    private sealed class Cage(Mesh3D mesh, bool us)
     {
         public Mesh3D Mesh { get; } = mesh;
+        public bool Us { get; } = us;
         public List<BarPath> Paths { get; } = new();
+        public List<string> Notes { get; } = new();
     }
 
     /// <summary>
@@ -378,9 +388,21 @@ public static partial class Reinforcement
     /// <summary>A member's bars one by one, each its centreline, size and whether it is a link.</summary>
     public static IReadOnlyList<BarPath> Bars(BimDocument document, Element element) => Lay(document, element).Paths;
 
+    /// <summary>
+    /// How a member's bars are bent, as its Properties say it - "6 H16 shape 21; 30 H8 shape 51" - and why any asked to be bent are not;
+    /// "Straight" where none is bent.
+    /// </summary>
+    public static string ShapesSaid(BimDocument document, Element element)
+    {
+        var cage = Lay(document, element);
+        var shapes = cage.Paths.Where(path => path.Link || path.Shape != "00").GroupBy(path => (path.Size, Shape: path.Link ? path.Points.Count == 4 ? "51" : "99" : path.Shape))
+            .Select(group => $"{group.Count()} {group.Key.Size} shape {group.Key.Shape}").ToList();
+        return string.Join("; ", (shapes.Count > 0 ? shapes : new List<string> { "Straight" }).Concat(cage.Notes));
+    }
+
     private static Cage Lay(BimDocument document, Element element)
     {
-        var steel = new Cage(new Mesh3D(element.Id, element.LevelId, MeshKind.Beam, ColourRgb.FromHex("2B2B2B"), "Reinforcement"));
+        var steel = new Cage(new Mesh3D(element.Id, element.LevelId, MeshKind.Beam, ColourRgb.FromHex("2B2B2B"), "Reinforcement"), document.ProjectInformation.ClearanceStandard.IsUs());
         var cover = CoverAgainstGround;
         switch (element)
         {
@@ -390,8 +412,10 @@ public static partial class Reinforcement
                 break;
 
             case PadFooting pad when pad.Reinforced && BarSpec.Parse(pad.Bars) is { } bars && Footings.Outline(document, pad) is { } outline
-                                     && Footings.Heights(document, pad) is var (bottom, _):
-                Grid(steel, outline, bars, bottom + cover + bars.Diameter / 2, cover, bothWays: true);
+                                     && Footings.Heights(document, pad) is var (bottom, top):
+                // Bent up at their ends, each layer's legs up to the cover under its top: a U each, shape 21.
+                if (pad.BarEnds != BarEnds.Bent || !Bent(steel, outline, bars, bottom + cover + bars.Diameter / 2, cover, top - cover, "bars", bothWays: true))
+                    Grid(steel, outline, bars, bottom + cover + bars.Diameter / 2, cover, bothWays: true);
                 break;
 
             case GroundBeam beam when Piles.Outline(document, beam) is { } outline:
@@ -478,6 +502,69 @@ public static partial class Reinforcement
         var h = diameter / 2;
         cage.Mesh.AddExtrusion(new[] { at + new Vector2D(-h, -h), at + new Vector2D(h, -h), at + new Vector2D(h, h), at + new Vector2D(-h, h) }, bottom, top);
         if (alone) cage.Paths.Add(new BarPath(new[] { new Point3D(at.X, at.Y, bottom), new Point3D(at.X, at.Y, top) }, diameter, bars.Size, Link: false));
+    }
+
+    /// <summary>
+    /// Bars in a long box as Grid lays them, each bent at both ends up or down to a height: a U, shape 21, its legs out to out from the
+    /// face of its run to its ends and its run out to out between its legs' faces, the ends a cover - or as given - in from the box's.
+    /// False, and why said, where a leg would be shorter than its size may be bent to (BS 8666's end projection P) - the bars then left
+    /// straight by the caller.
+    /// </summary>
+    private static bool Bent(Cage cage, IReadOnlyList<Point2D> box, BarSpec bars, double z, double cover, double legsTo, string what, bool bothWays = false, double? ends = null)
+    {
+        if (box.Count < 4) return false;
+        var (a, b, d) = (box[0], box[1], box[3]);
+        var (length, width) = (a.DistanceTo(b), a.DistanceTo(d));
+        if (length < 2 * cover || width < 2 * cover) return false;
+        var (along, across) = ((b - a) / length, (d - a) / width);
+        var size = bars.Diameter;
+        var end = ends ?? cover;
+        var least = BarShapes.EndProjection(size, cage.Us);
+        double Leg(double at) => legsTo > at ? legsTo - (at - size / 2) : at + size / 2 - legsTo;
+
+        // A layer: its bars along one way of the box at a height, spread across the other.
+        var layers = new List<(Point2D Origin, Vector2D Along, Vector2D Across, double Length, double Width, double Z)> { (a, along, across, length, width, z) };
+        if (bothWays) layers.Add((a, across, along, width, length, z + size));
+        if (layers.Select(layer => Leg(layer.Z)).Min() is var shortest && shortest < least)
+        {
+            cage.Notes.Add($"Its {what} are left straight: {BarShapes.ShortLegSaid(shortest, size, bars.Size, cage.Us)}.");
+            return false;
+        }
+
+        var radius = BarShapes.Radius(size, cage.Us) + size / 2;
+        foreach (var layer in layers)
+        {
+            var (legA, run) = (Leg(layer.Z), layer.Length - 2 * end);
+            if (run < 2 * radius) return false;
+            var dims = new BarDims(legA, run, legA);
+            foreach (var offset in Offsets(layer.Width, bars, cover))
+            {
+                var (from, to) = (layer.Origin + layer.Across * offset + layer.Along * (end + size / 2), layer.Origin + layer.Across * offset + layer.Along * (layer.Length - end - size / 2));
+                Shaped(cage, new[]
+                {
+                    new Point3D(from.X, from.Y, legsTo), new Point3D(from.X, from.Y, layer.Z), new Point3D(to.X, to.Y, layer.Z), new Point3D(to.X, to.Y, legsTo)
+                }, bars, radius, "21", dims);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>A bent bar along its corners, rounded at its bends: a tube of its diameter, and its centreline with its shape.</summary>
+    private static void Shaped(Cage cage, IReadOnlyList<Point3D> corners, BarSpec bars, double radius, string shape, BarDims dims)
+    {
+        var path = BarShapes.Filleted(corners, radius);
+        cage.Mesh.AddTube(path, bars.Diameter / 2, 8);
+        cage.Paths.Add(new BarPath(path, bars.Diameter, bars.Size, Link: false, shape, dims));
+    }
+
+    /// <summary>Where bars lie across a width: so many spread evenly, the first and last the cover and half a bar in; or at centres from there.</summary>
+    private static IEnumerable<double> Offsets(double width, BarSpec bars, double cover)
+    {
+        var r = bars.Diameter / 2;
+        if (bars.Count is { } n)
+            return n == 1 ? new[] { width / 2 } : Enumerable.Range(0, n).Select(i => cover + r + i * (width - 2 * (cover + r)) / (n - 1));
+        return Enumerable.Range(0, AcrossAt(width, bars.Spacing ?? width, cover + r)).Select(i => cover + r + i * (bars.Spacing ?? width));
     }
 
     /// <summary>

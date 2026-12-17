@@ -33,8 +33,9 @@ public sealed class StructuralSolver
     /// A plate that is a frame of studs, not a solid: it bends one way, up its studs, the direction they run in given by its cosines on the triangle's own axes. How stiff it is along them, as a share of the
     /// solid plate's bending stiffness, so a stiffness reduced for the analysis reduces this with it; across them and in twist it is <see cref="AcrossStuds"/> of that, what its boards and noggings give it. In its own plane, where given:
     /// up its studs, across them and in shear, each as a share of the solid plate's E t / (1 - ν²): studs end on to the load, boards across, and nails slipping in racking.
+    /// A CLT wall bends across its upright layers too, at its cross layers' stiffness: <see cref="Crosswise"/> of what it has up them (round 240).
     /// </summary>
-    public sealed record Studs(double Cos, double Sin, double Share, double Axial = 0, double Across = 0, double Shear = 0);
+    public sealed record Studs(double Cos, double Sin, double Share, double Axial = 0, double Across = 0, double Shear = 0, double Crosswise = AcrossStuds);
 
     /// <summary>What a frame of studs has across them, as a share of what it has along them.</summary>
     public const double AcrossStuds = 0.01;
@@ -261,7 +262,7 @@ public sealed class StructuralSolver
         if (shell.Framed is not { } studs) return new[,] { { solid, solid * nu, 0 }, { solid * nu, solid, 0 }, { 0, 0, solid * (1 - nu) / 2 } };
 
         var (c, s) = (studs.Cos, studs.Sin);
-        var (along, across) = (solid * studs.Share, solid * studs.Share * AcrossStuds);
+        var (along, across) = (solid * studs.Share, solid * studs.Share * studs.Crosswise);
         var turn = new[,] { { c * c, s * s, c * s }, { s * s, c * c, -c * s }, { -2 * c * s, 2 * c * s, c * c - s * s } };
         return Multiply(Transpose(turn), Multiply(new[,] { { along, 0, 0 }, { 0, across, 0 }, { 0, 0, across / 2 } }, turn));
     }

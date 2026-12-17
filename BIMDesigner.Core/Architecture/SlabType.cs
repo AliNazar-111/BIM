@@ -90,6 +90,24 @@ public abstract class SlabType : ElementType
                 v => { if (EnumText.TryParse<DeckUsage>(v, out var usage)) decked.Layer.DeckUsage = usage; }, EnumText.Choices<DeckUsage>());
         }
 
+        // A unit layer's hollowcore units, picked from the project's, the layer as thick as they are deep (round 239).
+        if (document is not null && Hollowcores.In(document, Structure) is { } laid)
+            yield return ParameterValue.BindChoice(HollowcoreTypeParameters.Units, () => laid.Unit.Name, v =>
+            {
+                if (document.TypesOf<HollowcoreType>().FirstOrDefault(unit => unit.Name == v) is not { } chosen) return;
+                laid.Layer.UnitTypeId = chosen.Id;
+                laid.Layer.Thickness = chosen.Depth;
+            }, document.TypesOf<HollowcoreType>().Select(unit => unit.Name).OrderBy(name => name).ToArray());
+
+        // A CLT layer's panels, picked from the project's, the layer as thick as they are (round 240).
+        if (document is not null && Clts.In(document, Structure) is { } clt)
+            yield return ParameterValue.BindChoice(CltTypeParameters.Panels, () => clt.Panel.Name, v =>
+            {
+                if (document.TypesOf<CltType>().FirstOrDefault(panel => panel.Name == v) is not { } chosen) return;
+                clt.Layer.PanelTypeId = chosen.Id;
+                clt.Layer.Thickness = chosen.Thickness;
+            }, document.TypesOf<CltType>().Select(panel => panel.Name).OrderBy(name => name).ToArray());
+
         if (this is FloorType floorType)
         {
             yield return ParameterValue.Bind(SlabTypeParameters.Separating, () => Separating, v => Separating = v);

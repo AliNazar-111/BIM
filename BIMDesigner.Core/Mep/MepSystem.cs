@@ -184,6 +184,28 @@ public sealed class MepSystem : Element
             });
             yield return ParameterValue.ReadOnly(MepSystemParameters.HeatLoad, () => Heating.Describe(document, this));
         }
+        if (Kind == SystemKind.ChilledWater)
+        {
+            // Kept in °C; given in °F in feet and inches - its water out between 4 and 18 °C, back warmer and at most 24.
+            var fahrenheit = Units.Imperial;
+            double Shown(double celsius) => fahrenheit ? Math.Round(celsius * 1.8 + 32) : Math.Round(celsius, 1);
+            double Kept(double shown) => fahrenheit ? (shown - 32) / 1.8 : shown;
+            yield return ParameterValue.BindValidated(fahrenheit ? MepSystemParameters.FlowTemperatureF : MepSystemParameters.FlowTemperature, () => Shown(ChilledWater.Design(document, this).Flow), (double shown) =>
+            {
+                var v = Kept(shown);
+                if (v is < 4 - 0.3 or > 18 + 0.3 || v >= ChilledWater.Design(document, this).Return) return false;
+                FlowTemperature = v;
+                return true;
+            });
+            yield return ParameterValue.BindValidated(fahrenheit ? MepSystemParameters.ReturnTemperatureF : MepSystemParameters.ReturnTemperature, () => Shown(ChilledWater.Design(document, this).Return), (double shown) =>
+            {
+                var v = Kept(shown);
+                if (v is < 6 - 0.3 or > 24 + 0.3 || v <= ChilledWater.Design(document, this).Flow) return false;
+                ReturnTemperature = v;
+                return true;
+            });
+            yield return ParameterValue.ReadOnly(MepSystemParameters.CoolingLoad, () => ChilledWater.Describe(document, this));
+        }
         if (Kind == SystemKind.HotWater)
         {
             // What it leaves its cylinder or water heater at, °C - kept in °C, given in °F in feet and inches.
@@ -254,6 +276,7 @@ public static class MepSystemParameters
     public static readonly ParameterDefinition FlowTemperatureF = new("Flow Temperature (°F)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Constraints);
     public static readonly ParameterDefinition ReturnTemperatureF = new("Return Temperature (°F)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Constraints);
     public static readonly ParameterDefinition HeatLoad = new("Heat Load", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
+    public static readonly ParameterDefinition CoolingLoad = new("Cooling Load", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
     public static readonly ParameterDefinition GasLoad = new("Gas Load", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
     public static readonly ParameterDefinition SprinklerDesign = new("Sprinkler Design", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
 

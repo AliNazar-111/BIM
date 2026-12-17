@@ -2064,6 +2064,7 @@ public static class IfcImport
             IfcDistributionSystemEnum.DOMESTICCOLDWATER or IfcDistributionSystemEnum.WATERSUPPLY => SystemKind.ColdWater,
             IfcDistributionSystemEnum.DOMESTICHOTWATER => SystemKind.HotWater,
             IfcDistributionSystemEnum.HEATING => SystemKind.Heating,
+            IfcDistributionSystemEnum.CHILLEDWATER => SystemKind.ChilledWater,
             IfcDistributionSystemEnum.DRAINAGE or IfcDistributionSystemEnum.SEWAGE or IfcDistributionSystemEnum.WASTEWATER or IfcDistributionSystemEnum.DISPOSAL => SystemKind.Foul,
             IfcDistributionSystemEnum.RAINWATER or IfcDistributionSystemEnum.STORMWATER => SystemKind.Rainwater,
             IfcDistributionSystemEnum.GAS or IfcDistributionSystemEnum.FUEL => SystemKind.Gas,
@@ -2073,9 +2074,10 @@ public static class IfcImport
             _ => KindFromName($"{system.Name} {system.LongName}".ToLowerInvariant())
         };
 
-        /// <summary>The kind a name says: "Domestic Cold Water", "LTHW Flow", "Supply Air".</summary>
+        /// <summary>The kind a name says: "Domestic Cold Water", "LTHW Flow", "CHW Return", "Supply Air".</summary>
         private static SystemKind? KindFromName(string name) =>
-            name.Contains("cold") ? SystemKind.ColdWater
+            name.Contains("chilled") || System.Text.RegularExpressions.Regex.IsMatch(name, @"\bchw\b") ? SystemKind.ChilledWater
+            : name.Contains("cold") ? SystemKind.ColdWater
             : name.Contains("hot water") || name.Contains("dhw") ? SystemKind.HotWater
             : name.Contains("heating") || name.Contains("lthw") || name.Contains("radiator") ? SystemKind.Heating
             : name.Contains("rain") || name.Contains("storm") ? SystemKind.Rainwater

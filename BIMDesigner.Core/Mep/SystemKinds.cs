@@ -18,8 +18,8 @@ public enum Discipline
 
 /// <summary>
 /// What a system carries, as IFC4's IfcDistributionSystemEnum sorts systems: cold and hot
-/// water, the heating's water, foul water, gas, air drawn out, power, and the link between
-/// smoke alarms that sets them all off.
+/// water, the heating's water, the cooling's chilled water, foul water, gas, air drawn out,
+/// power, and the link between smoke alarms that sets them all off.
 /// </summary>
 public enum SystemKind
 {
@@ -45,7 +45,10 @@ public enum SystemKind
     Switching,
 
     /// <summary>Fire sprinklers: the heads in the rooms and the pipes to them from the valve set their supply comes in by.</summary>
-    Sprinkler
+    Sprinkler,
+
+    /// <summary>Chilled water: from a chiller out to the fan coil units and chilled beams that cool the rooms, and back - its flow and return.</summary>
+    ChilledWater
 }
 
 /// <summary>What a connection is made with: a pipe, a duct, or a cable.</summary>
@@ -119,6 +122,7 @@ public static class SystemKinds
         SystemKind.OutsideAir => "Outside Air",
         SystemKind.Switching => "Switching",
         SystemKind.Sprinkler => "Fire Sprinkler",
+        SystemKind.ChilledWater => "Chilled Water",
         _ => "Fire Alarm"
     };
 
@@ -137,7 +141,7 @@ public static class SystemKinds
     public static Discipline Discipline(this SystemKind kind) => kind switch
     {
         SystemKind.ColdWater or SystemKind.HotWater or SystemKind.Foul or SystemKind.Rainwater or SystemKind.Sprinkler => Mep.Discipline.Plumbing,
-        SystemKind.Heating or SystemKind.Gas or SystemKind.ExtractAir or SystemKind.SupplyAir or SystemKind.OutsideAir => Mep.Discipline.Mechanical,
+        SystemKind.Heating or SystemKind.ChilledWater or SystemKind.Gas or SystemKind.ExtractAir or SystemKind.SupplyAir or SystemKind.OutsideAir => Mep.Discipline.Mechanical,
         _ => Mep.Discipline.Electrical
     };
 
@@ -172,6 +176,7 @@ public static class SystemKinds
         SystemKind.Rainwater => "an outfall - a soakaway, or the surface water sewer",
         SystemKind.SupplyAir or SystemKind.OutsideAir => "a heat recovery unit",
         SystemKind.Sprinkler => "a sprinkler valve set",
+        SystemKind.ChilledWater => "a chiller",
         _ => null
     };
 
@@ -187,10 +192,11 @@ public static class SystemKinds
         SystemKind.Rainwater => "a storm drain outlet - a dry well, or the storm sewer",
         SystemKind.SupplyAir or SystemKind.OutsideAir => "an air handler, an ERV or an HRV",
         SystemKind.Sprinkler => "a sprinkler riser's control valve",
+        SystemKind.ChilledWater => "a chiller",
         _ => null
     };
 
-    /// <summary>The colour the kind is drawn in on a services plan: cold water blue, hot water red, gas yellow.</summary>
+    /// <summary>The colour the kind is drawn in on a services plan: cold water blue, hot water red, gas yellow, chilled water cyan.</summary>
     public static ColourRgb Colour(this SystemKind kind) => kind switch
     {
         SystemKind.ColdWater => new ColourRgb(0x2F, 0x7F, 0xE0),
@@ -205,8 +211,12 @@ public static class SystemKinds
         SystemKind.Power => new ColourRgb(0xD0, 0x36, 0x8F),
         SystemKind.Switching => new ColourRgb(0xE8, 0x9A, 0x1C),
         SystemKind.Sprinkler => new ColourRgb(0xA8, 0x1C, 0x2C),
+        SystemKind.ChilledWater => new ColourRgb(0x12, 0xC4, 0xC9),
         _ => new ColourRgb(0xE0, 0x1F, 0x1F)
     };
+
+    /// <summary>Whether a system of the kind has a flow and a return, each pipe on one or the other: the heating's water and the chilled water.</summary>
+    public static bool HasReturn(this SystemKind kind) => kind is SystemKind.Heating or SystemKind.ChilledWater;
 
     /// <summary>The kinds a discipline's plan is of.</summary>
     public static IEnumerable<SystemKind> Of(Discipline discipline) => Enum.GetValues<SystemKind>().Where(kind => kind.Discipline() == discipline);

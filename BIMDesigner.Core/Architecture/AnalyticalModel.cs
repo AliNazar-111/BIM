@@ -385,7 +385,7 @@ public sealed class AnalyticalModel
 
     /// <summary>
     /// Whether a floor or roof is a plate: one set to be, or - left to its build-up - a floor or flat roof whose structure is concrete, but not one on a
-    /// profiled deck, which spans the way its ribs run onto what carries it (round 238).
+    /// profiled deck, which spans the way its ribs run onto what carries it (round 238), nor one of hollowcore units, which span the way they are laid (round 239).
     /// </summary>
     public static bool IsPlate(BimDocument document, Slab slab)
     {
@@ -393,7 +393,7 @@ public sealed class AnalyticalModel
         if (slab is Floor { AnalyseAs: FloorAnalysis.OneWay } or Ceiling) return false;
         if (slab is Roof roof && (roof.IsExtrusion || !roof.Surface(document).IsFlat)) return false;
         if (document.FindType<SlabType>(slab.TypeId) is not { } type) return false;
-        if (Decks.In(document, type.Structure) is not null) return false;
+        if (Decks.In(document, type.Structure) is not null || Hollowcores.In(document, type.Structure) is not null) return false;
         var core = type.Structure.Layers.Where(layer => layer.Function == LayerFunction.Structure).OrderByDescending(layer => layer.Thickness).FirstOrDefault();
         return core is not null && MaterialOf(document, document.FindMaterial(core.MaterialId)).Kind == AnalyticalMaterialKind.Concrete;
     }
@@ -1102,9 +1102,10 @@ public sealed class AnalyticalModel
                 if (onGround && rafts.Any(raft => Polygon2D.Contains(raft.Outline, slab.Centroid))) continue;
                 var type = _document.FindType<SlabType>(slab.TypeId)!;
 
-                // A floor on a deck set to be a plate: the concrete over its ribs, the ribs and sheet left out (round 238).
+                // A floor on a deck set to be a plate: the concrete over its ribs, the ribs and sheet left out (round 238). Hollowcore units set to be one: the
+                // concrete they hold, their cores left out (round 239).
                 var core = type.Structure.Layers.Where(layer => layer.Function == LayerFunction.Structure && layer.DeckTypeId == Guid.Empty).ToList();
-                var thickness = core.Count > 0 ? core.Sum(layer => layer.Thickness) : type.Thickness;
+                var thickness = core.Count > 0 ? core.Sum(layer => Hollowcores.Of(_document, layer)?.SolidThickness ?? layer.Thickness) : type.Thickness;
                 var material = MaterialOf(_document, _document.FindMaterial(core.OrderByDescending(layer => layer.Thickness).FirstOrDefault()?.MaterialId ?? Guid.Empty), AnalyticalMaterialKind.Concrete);
                 var regions = Shafts.Regions(_document, slab);
                 if (slab.Holes.Count > 0)
@@ -1324,11 +1325,26 @@ public sealed class AnalyticalModel
             return true;
         }
 
-        /// <summary>A composite slab's concrete over its deck's ribs as a diaphragm, weighing nothing as its weight is on what it bears on, and how thick it is; null for any other floor.</summary>
+        /// <summary>
+        /// A composite slab's concrete over its deck's ribs as a diaphragm, weighing nothing as its weight is on what it bears on, and how thick it is; a
+        /// hollowcore floor's structural topping, or its units themselves, their joints grouted and tied round, as so much solid concrete as they hold
+        /// (round 239); a CLT floor's panels, at the timber of their layers the lesser way (round 240); null for any other floor.
+        /// </summary>
         private (AnalyticalMaterial Material, double Thickness)? Topping(Slab slab)
         {
-            if (slab is not Floor || _document.FindType<SlabType>(slab.TypeId) is not { } type || Decks.In(_document, type.Structure) is not { } found
-                || Decks.FillOf(type.Structure, found.Index) is not { } fill || fill.Thickness <= 0) return null;
+            if (slab is not Floor || _document.FindType<SlabType>(slab.TypeId) is not { } type) return null;
+            if (Clts.In(_document, type.Structure) is { } clt)
+                return (MaterialOf(_document, _document.FindMaterial(clt.Layer.MaterialId), AnalyticalMaterialKind.Timber) with { Density = 0, Said = "CLT panels, screwed together along their joints, taken as a diaphragm" },
+                    Math.Min(clt.Panel.Along, clt.Panel.Across));
+            if (Hollowcores.In(_document, type.Structure) is { } laid)
+            {
+                if (Hollowcores.ToppingOf(_document, type.Structure, laid.Index) is { } topping)
+                    return (MaterialOf(_document, _document.FindMaterial(topping.MaterialId)) with { Density = 0, Said = "the structural topping over hollowcore units, taken as a diaphragm" }, topping.Thickness);
+                return (MaterialOf(_document, _document.FindMaterial(laid.Layer.MaterialId), AnalyticalMaterialKind.Concrete) with { Density = 0, Said = "hollowcore units, their joints grouted and tied round, taken as a diaphragm" },
+                    laid.Unit.SolidThickness);
+            }
+
+            if (Decks.In(_document, type.Structure) is not { } found || Decks.FillOf(type.Structure, found.Index) is not { } fill || fill.Thickness <= 0) return null;
             var concrete = MaterialOf(_document, _document.FindMaterial(fill.MaterialId));
             return concrete.Kind == AnalyticalMaterialKind.Concrete ? (concrete with { Density = 0, Said = "the concrete over a deck's ribs, taken as a diaphragm" }, fill.Thickness) : null;
         }

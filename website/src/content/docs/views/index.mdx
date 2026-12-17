@@ -1,0 +1,23 @@
+---
+title: "Drawings and views"
+description: "Plans, sections, elevations, 3D views, sheets, annotation and schedules."
+sidebar:
+  label: "Overview"
+  order: 0
+---
+{/* generated from README.md by scripts/import-readme.mjs. Delete this line to edit the page by hand. */}
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+Plans, sections, elevations, 3D views, sheets, annotation and schedules. The number after each topic is how many tasks it covers.
+
+<CardGrid>
+	<LinkCard title={"Plans"} description={"Scale and detail, reflected ceiling plans, where a plan is cut, crop regions and scope boxes. (5)"} href={"/views/plans/"} />
+	<LinkCard title={"3D views"} description={"Orbit, pan and zoom, cameras, section boxes, and turning to a face or a corner. (8)"} href={"/views/3d-views/"} />
+	<LinkCard title={"Sections and elevations"} description={"Sections, elevations, interior elevations and callouts. (5)"} href={"/views/sections-and-elevations/"} />
+	<LinkCard title={"View control"} description={"Detail level, view templates, filters, phases and design options. (7)"} href={"/views/view-control/"} />
+	<LinkCard title={"Sheets and printing"} description={"Sheets and the views on them, PDF and drawing sets, signing and printing. (11)"} href={"/views/sheets/"} />
+	<LinkCard title={"Annotation"} description={"Dimensions, tags, notes, detail lines, filled regions, keynotes and revisions. (21)"} href={"/views/annotation/"} />
+	<LinkCard title={"Room colours and areas"} description={"Colour schemes, area plans, BOMA and IPMS areas, and the space standard. (10)"} href={"/views/rooms-and-areas/"} />
+	<LinkCard title={"Schedules"} description={"Schedules of your own, sorted, calculated and formatted, and key schedules. (6)"} href={"/views/schedules/"} />
+</CardGrid>

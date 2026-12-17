@@ -451,7 +451,7 @@ public class SectionTests
     public void AFloorIsCutAsLayersHangingBelowItsLevel()
     {
         var document = Project();
-        var floorType = document.TypesOf<FloorType>().Single(t => t.Name.Contains("Screed"));
+        var floorType = document.TypesOf<FloorType>().Single(t => t.Name == "Floor - Screed on Slab 250mm");
 
         var floor = new Floor { TypeId = floorType.Id, LevelId = document.Levels[1].Id };
         floor.SetBoundary(new[]

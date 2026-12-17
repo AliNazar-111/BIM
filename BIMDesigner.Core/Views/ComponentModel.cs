@@ -1323,6 +1323,56 @@ public static class ComponentModel
                 Add(-halfW, halfW, -halfD, halfD, 0, h);
                 break;
 
+            case ComponentForm.Chiller:
+            {
+                // Its casing on its base rails and its control panel at the valve end; an air-cooled one's coils down its sides
+                // and its fans across its top.
+                var rail = Math.Min(120, h * 0.08);
+                Add(-halfW, halfW, -halfD, halfD, rail, h);
+                Add(-halfW, halfW, -halfD + 40, -halfD + 140, 0, rail, PartFinish.Dark);
+                Add(-halfW, halfW, halfD - 140, halfD - 40, 0, rail, PartFinish.Dark);
+                var panel = Math.Min(600, w * 0.25);
+                Add(halfW - panel, halfW - 60, halfD, halfD + 2, h * 0.3, h * 0.85, PartFinish.Dark);
+                if (type.ChillerKind == ChillerKind.AirCooled)
+                {
+                    Add(-halfW + 60, halfW - panel - 60, -halfD - 2, -halfD, rail + h * 0.15, h - 60, PartFinish.Dark);
+                    Add(-halfW + 60, halfW - panel - 60, halfD, halfD + 2, rail + h * 0.15, h - 60, PartFinish.Dark);
+                    foreach (var (at, radius) in ChillerFans(type))
+                        Add(at - radius, at + radius, -radius, radius, h, h + 40, PartFinish.Dark, PartShape.Upright);
+                }
+
+                break;
+            }
+
+            case ComponentForm.FanCoilUnit:
+            {
+                // Its casing in the ceiling void, the filter over its air in at the back, and its spigot out at the front.
+                Add(-halfW, halfW, -halfD, halfD, 0, h);
+                Add(-halfW + 40, halfW - 140, -halfD - 2, -halfD, h * 0.15, h * 0.85, PartFinish.Dark);
+                Add(-halfW + 80, halfW - 180, halfD, halfD + 60, h * 0.2, h * 0.8, PartFinish.Metal);
+                break;
+            }
+
+            case ComponentForm.ChilledBeam:
+            {
+                // Its casing above the ceiling and its face in it, in strips along it: an active beam's slots down both sides of
+                // the face and its primary air's spigot on top, a passive beam's grille over the coil in the middle.
+                var face = Math.Min(20, h * 0.1);
+                Add(-halfW, halfW, -halfD, halfD, face, h);
+                var strips = type.Airflow > 0
+                    ? new[] { -halfD, -halfD + 25, -halfD + 50, halfD - 50, halfD - 25, halfD }
+                    : new[] { -halfD, -halfD * 0.6, halfD * 0.6, halfD };
+                for (var i = 0; i + 1 < strips.Length; i++)
+                    Add(-halfW, halfW, strips[i], strips[i + 1], 0, face, (strips.Length == 6 ? i is 1 or 3 : i == 1) ? PartFinish.Dark : PartFinish.White);
+                if (type.Airflow > 0)
+                {
+                    var spigot = halfW - Math.Min(150, w * 0.15);
+                    Add(spigot - 62, spigot + 62, -62, 62, h, h + 60, PartFinish.Metal, PartShape.Upright);
+                }
+
+                break;
+            }
+
             case ComponentForm.HeatRecoveryUnit:
             {
                 // Its casing, the line of its front panel, and its four spigots on top.
@@ -2089,6 +2139,32 @@ public static class ComponentModel
                 Inside(-halfW + 50, -halfW + 50 + Math.Min(type.Height * 0.7, w * 0.55), halfD - 4, halfD);
                 break;
 
+            case ComponentForm.Chiller:
+                // Its control panel at the valve end and an air-cooled one's fans, seen from above.
+                Inside(halfW - Math.Min(600, w * 0.25), halfW - 60, -halfD + 60, halfD - 60);
+                if (type.ChillerKind == ChillerKind.AirCooled)
+                    foreach (var (at, radius) in ChillerFans(type))
+                        shapes.Add(frame.Ellipse(at - radius, at + radius, -radius, radius, 24));
+                break;
+
+            case ComponentForm.FanCoilUnit:
+                // The filter at the back and the spigot at the front.
+                Inside(-halfW + 40, halfW - 140, -halfD, -halfD + 30);
+                Inside(-halfW + 80, halfW - 180, halfD, halfD + 60);
+                break;
+
+            case ComponentForm.ChilledBeam:
+                // An active beam's slots down both sides, or a passive beam's grille.
+                if (type.Airflow > 0)
+                {
+                    Inside(-halfW + 30, halfW - 30, -halfD + 25, -halfD + 50);
+                    Inside(-halfW + 30, halfW - 30, halfD - 50, halfD - 25);
+                }
+                else
+                    Inside(-halfW + 30, halfW - 30, -halfD * 0.6, halfD * 0.6);
+
+                break;
+
             case ComponentForm.HeatRecoveryUnit:
             {
                 // Its spigots, seen from above.
@@ -2560,6 +2636,9 @@ public static class ComponentModel
         ComponentForm.AirAdmittanceValve => "AAV",
         ComponentForm.HeatPump => "HP",
         ComponentForm.HeatRecoveryUnit => "MVHR",
+        ComponentForm.Chiller => "CH",
+        ComponentForm.FanCoilUnit => "FCU",
+        ComponentForm.ChilledBeam => "CB",
         ComponentForm.SupplyTerminal => "SA",
         ComponentForm.ExtractTerminal => "EA",
         ComponentForm.OutsideTerminal => "OA",
@@ -2600,6 +2679,20 @@ public static class ComponentModel
             or ComponentForm.FireAlarmCallPoint or ComponentForm.FireAlarmSounder or ComponentForm.VisualAlarm or ComponentForm.SmokeDetector
             or ComponentForm.HeatDetector or ComponentForm.FireAlarmPanel or ComponentForm.DoorRelease
             or ComponentForm.DoorEntryPanel or ComponentForm.DoorEntryHandset or ComponentForm.FusedSpur);
+
+    /// <summary>
+    /// An air-cooled chiller's fans across its top, in a row along it short of its control panel: where each is along it and how
+    /// big it is, mm.
+    /// </summary>
+    public static IReadOnlyList<(double At, double Radius)> ChillerFans(ComponentType type)
+    {
+        var (halfW, halfD) = (type.Width / 2, type.Depth / 2);
+        var run = type.Width - Math.Min(600, type.Width * 0.25) - 60;
+        var radius = Math.Min(halfD * 0.8, 450);
+        var count = Math.Max(1, (int)Math.Floor(run / (radius * 2 + 100)));
+        var pitch = run / count;
+        return Enumerable.Range(0, count).Select(i => (-halfW + pitch * (i + 0.5), radius)).ToList();
+    }
 
     /// <summary>How far a gas fire stands out from the wall behind its hearth, mm.</summary>
     public static double FireDepth(ComponentType type) => Math.Min(150, type.Depth * 0.5);

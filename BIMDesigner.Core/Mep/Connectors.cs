@@ -33,7 +33,7 @@ public sealed record Connector(string Name, SystemKind Kind, ConnectorFlow Direc
     public ConnectorDomain Domain { get; init; } = Kind.Domain();
 
     /// <summary>Whether it can feed more than one system: a consumer unit's circuits, a boiler's heating zones.</summary>
-    public bool FeedsMany => Feeds && Kind is SystemKind.Power or SystemKind.Heating;
+    public bool FeedsMany => Feeds && Kind is SystemKind.Power or SystemKind.Heating or SystemKind.ChilledWater;
 }
 
 /// <summary>A connector where it is in the building: the point it is at and the way it points.</summary>
@@ -184,6 +184,55 @@ public static class Connectors
                     Pipe("Heating Return", SystemKind.Heating, ConnectorFlow.In, 28, Math.Min(150, halfW * 0.4), -halfD, Math.Min(250, h * 0.3), Back),
                     Cable("Power", halfW - Math.Min(80, halfW * 0.3), -halfD, h * 0.6, Back)
                 };
+
+            case ComponentForm.Chiller:
+            {
+                // Its chilled water flow out and return in at its end, low, sized for its water at a 6 K rise; its power beside them.
+                var main = ChilledWater.ConnectionSize(type.CoolingOutput);
+                var apart = Math.Min(halfD * 0.5, main * 1.5 + 50);
+                return new[]
+                {
+                    Pipe("Chilled Water Flow", SystemKind.ChilledWater, ConnectorFlow.Out, main, halfW, -apart, Math.Min(450, h * 0.3), Right) with { Feeds = true },
+                    Pipe("Chilled Water Return", SystemKind.ChilledWater, ConnectorFlow.In, main, halfW, apart, Math.Min(450, h * 0.3), Right),
+                    Cable("Power", halfW, 0, Math.Min(900, h * 0.6), Right)
+                };
+            }
+
+            case ComponentForm.FanCoilUnit:
+            {
+                // At its valve end: its chilled water flow and return - and its heating's on four pipes - its condensate under the
+                // drip tray, and its fused spur. Its air is taken in and given out through the ceiling grilles it is ducted to.
+                var low = Math.Min(60, h * 0.25);
+                var connectors = new List<Connector>
+                {
+                    Pipe("Chilled Water Flow", SystemKind.ChilledWater, ConnectorFlow.In, 15, halfW, -halfD + Math.Min(60, d * 0.15), h * 0.45, Right),
+                    Pipe("Chilled Water Return", SystemKind.ChilledWater, ConnectorFlow.Out, 15, halfW, -halfD + Math.Min(110, d * 0.25), h * 0.45, Right),
+                    Pipe("Condensate", SystemKind.Foul, ConnectorFlow.Out, 22, halfW, halfD - Math.Min(60, d * 0.15), low, Right) with { Optional = true },
+                    Cable("Power", halfW, halfD - Math.Min(120, d * 0.3), h * 0.7, Right)
+                };
+                if (type.HeatOutput > 0)
+                {
+                    connectors.Insert(2, Pipe("Heating Flow", SystemKind.Heating, ConnectorFlow.In, 15, halfW, -halfD + Math.Min(160, d * 0.35), h * 0.7, Right));
+                    connectors.Insert(3, Pipe("Heating Return", SystemKind.Heating, ConnectorFlow.Out, 15, halfW, -halfD + Math.Min(210, d * 0.45), h * 0.7, Right));
+                }
+
+                return connectors;
+            }
+
+            case ComponentForm.ChilledBeam:
+                // Its chilled water flow and return out of its top at one end; an active beam's primary air into its top at the other.
+                return type.Airflow > 0
+                    ? new[]
+                    {
+                        Pipe("Chilled Water Flow", SystemKind.ChilledWater, ConnectorFlow.In, 15, -halfW + Math.Min(80, w * 0.1), -Math.Min(40, halfD * 0.3), h, Up),
+                        Pipe("Chilled Water Return", SystemKind.ChilledWater, ConnectorFlow.Out, 15, -halfW + Math.Min(80, w * 0.1), Math.Min(40, halfD * 0.3), h, Up),
+                        Pipe("Primary Air", SystemKind.SupplyAir, ConnectorFlow.In, 125, halfW - Math.Min(150, w * 0.15), 0, h, Up) with { Optional = true }
+                    }
+                    : new[]
+                    {
+                        Pipe("Chilled Water Flow", SystemKind.ChilledWater, ConnectorFlow.In, 15, -halfW + Math.Min(80, w * 0.1), -Math.Min(40, halfD * 0.3), h, Up),
+                        Pipe("Chilled Water Return", SystemKind.ChilledWater, ConnectorFlow.Out, 15, -halfW + Math.Min(80, w * 0.1), Math.Min(40, halfD * 0.3), h, Up)
+                    };
 
             case ComponentForm.HeatRecoveryUnit:
             {

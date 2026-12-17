@@ -1256,11 +1256,14 @@
                         </HeaderedContentControl>
 
                         <HeaderedContentControl Header="Families" Style="{StaticResource RibbonPanel}">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Style="{StaticResource RibbonButton}" Tag="{StaticResource Icon.AddShapes}"
+                            <StackPanel>
+                                <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.Library}"
+                                        Content="Component Library" Click="OnComponentLibrary"
+                                        ToolTip="Browse every family - the project's, the app's own and your library's files - by category, maker and words; see each turning in 3D with its maker's data; place it, load it, or save the project's to the library"/>
+                                <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.AddShapes}"
                                         Content="New Family" Click="OnNewFamily"
                                         ToolTip="Draw a component of your own from simple solids - boxes, cylinders, discs, spheres, cones, wedges - in the family editor"/>
-                                <Button Style="{StaticResource RibbonButton}" Tag="{StaticResource Icon.Open}"
+                                <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.Open}"
                                         Content="Load 3D Model" Click="OnLoadFamilyModel"
                                         ToolTip="Make a component from a 3D model: an OBJ or STL file"/>
                             </StackPanel>
@@ -2076,6 +2079,9 @@
                 <ComboBox x:Name="ComponentTypePicker" Style="{StaticResource OptionCombo}" MinWidth="280"
                           SelectionChanged="OnActiveComponentTypeChanged"
                           Visibility="Collapsed" ToolTip="The family new components are placed from"/>
+                <Button x:Name="ComponentLibraryButton" Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.Library}"
+                        Content="Library" Click="OnComponentLibrary" Visibility="Collapsed" Margin="0,0,14,0"
+                        ToolTip="Find a family in the component library: by category, maker and words, each with a picture"/>
                 <CheckBox x:Name="TagOnPlacementBox" Content="Tag on Placement" VerticalAlignment="Center" Margin="0,0,18,0"
                           Visibility="Collapsed" Click="OnTagOnPlacementChanged"
                           ToolTip="Tag each door or window with its mark as it is placed. Space flips which side it hinges; point at the side of the wall it should open toward"/>

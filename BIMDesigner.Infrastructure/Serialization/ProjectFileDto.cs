@@ -92,6 +92,11 @@ internal sealed class ProjectFileDto
     public List<TrussTypeDto>? TrussTypes { get; set; }
     /// <summary>The profiled deck types (round 238); missing in a file saved before them.</summary>
     public List<DeckTypeDto>? DeckTypes { get; set; }
+    /// <summary>The hollowcore unit types (round 239); missing in a file saved before them.</summary>
+    public List<HollowcoreTypeDto>? HollowcoreTypes { get; set; }
+
+    /// <summary>CLT panel types (round 240); null in files from before them.</summary>
+    public List<CltTypeDto>? CltTypes { get; set; }
     public List<TrussDto>? Trusses { get; set; }
 
     /// <summary>Drafting views, and the detail lines and filled regions drawn in them and on plans; null in files from before them.</summary>
@@ -994,6 +999,7 @@ internal sealed class SlabDto
     /// <summary>Its bars, as written; missing for none (round 181).</summary>
     public string? BottomBars { get; set; }
     public string? TopBars { get; set; }
+    public string? TopBarEnds { get; set; }
 
     public Guid Id { get; set; }
 
@@ -1294,7 +1300,7 @@ internal sealed class ComponentTypeDto
     /// <summary>An access point's kind: a rodding eye, an access fitting, an inspection chamber or a manhole.</summary>
     public string? Access { get; set; }
 
-    /// <summary>A heat recovery unit's airflow, available pressure and efficiency; none in a file from before.</summary>
+    /// <summary>A heat recovery unit's airflow, available pressure and efficiency, a fan coil unit's air and a chilled beam's primary air; none in a file from before.</summary>
     public double? Airflow { get; set; }
     public double? AvailablePressure { get; set; }
     public double? HeatRecovery { get; set; }
@@ -1345,8 +1351,12 @@ internal sealed class ComponentTypeDto
     /// <summary>What it heats with: its heat output, a radiator's exponent, a floor's output and pipe spacing; none in a file from before.</summary>
     public double? HeatOutput { get; set; }
 
-    /// <summary>A heat pump's cooling capacity, W; none in a file from before, or where it only heats.</summary>
+    /// <summary>A heat pump's, chiller's, fan coil unit's or chilled beam's cooling capacity, W; none in a file from before, or where it only heats.</summary>
     public double? CoolingOutput { get; set; }
+
+    /// <summary>A chiller's seasonal energy efficiency ratio (an absorption chiller's EER) and its kind; none for anything else, or in a file from before.</summary>
+    public double? Seer { get; set; }
+    public string? ChillerKind { get; set; }
 
     /// <summary>What a gas appliance takes in as gas, W gross; none for one that burns none - or in a file from before, where a template type takes its own.</summary>
     public double? GasInput { get; set; }
@@ -1750,6 +1760,7 @@ internal sealed class PadFootingDto
 
     /// <summary>Its bars, where it is reinforced; missing for mass concrete.</summary>
     public string? Bars { get; set; }
+    public string? BarEnds { get; set; }
 
     /// <summary>False where its bars are kept but it is built plain; missing before format 4, when no bars meant plain.</summary>
     public bool? Reinforced { get; set; }
@@ -1944,6 +1955,43 @@ internal sealed class MaterialLayerDto
     /// <summary>A deck layer's deck type, and its ribs standing alone where they are not filled by the layer over it (round 238); null otherwise.</summary>
     public Guid? Deck { get; set; }
     public string? DeckUsage { get; set; }
+
+    /// <summary>A layer of hollowcore units' unit type (round 239); null otherwise.</summary>
+    public Guid? Units { get; set; }
+
+    /// <summary>A layer of CLT panels' panel type (round 240); null otherwise.</summary>
+    public Guid? Panels { get; set; }
+}
+
+/// <summary>A CLT panel's type (round 240): its layers' thicknesses from its face, mm, how wide it is made, its lamellas' class and its cross layers' rolling shear.</summary>
+internal sealed class CltTypeDto
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public List<double> Lamellas { get; set; } = new();
+    public double Width { get; set; }
+    public string Grade { get; set; } = "C24";
+    public double RollingShear { get; set; }
+    public double RollingModulus { get; set; }
+}
+
+/// <summary>A hollowcore unit's type (round 239): its sizes and cores, mm, its strands, its concrete's strengths and its prestress.</summary>
+internal sealed class HollowcoreTypeDto
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public double Depth { get; set; }
+    public double Width { get; set; }
+    public int Cores { get; set; }
+    public double CoreDiameter { get; set; }
+    public int Strands { get; set; }
+    public double StrandDiameter { get; set; }
+    public double StrandHeight { get; set; }
+    public double Strength { get; set; }
+    public double TransferStrength { get; set; }
+    public double Prestress { get; set; }
+    public double Losses { get; set; }
+    public double Bearing { get; set; }
 }
 
 /// <summary>A profiled deck's type (round 238): its ribs' depth, spacing and widths and its sheet, mm; its steel; the maker's figures where given.</summary>
@@ -3321,6 +3369,8 @@ internal sealed class BeamDto
     public string? TopBars { get; set; }
     public string? BottomBars { get; set; }
     public string? Links { get; set; }
+    public string? TopBarEnds { get; set; }
+    public string? BottomBarEnds { get; set; }
 
     /// <summary>Its steel joints at each end, as written; missing for none (round 182).</summary>
     public string? StartJoint { get; set; }

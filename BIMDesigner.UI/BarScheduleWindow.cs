@@ -19,6 +19,7 @@ internal sealed class BarScheduleWindow : System.Windows.Window
         Margin = new Thickness(16, 0, 16, 6)
     };
     private readonly TextBlock _said = new();
+    private readonly TextBlock _notes = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 0, 16, 8), Opacity = 0.8 };
     private ScheduleTable? _table;
 
     public BarScheduleWindow(MainWindow main)
@@ -35,8 +36,10 @@ internal sealed class BarScheduleWindow : System.Windows.Window
 
         var root = new DockPanel();
         root.Children.Add(DialogLook.Footer(_said, copy, close));
-        root.Children.Add(DialogLook.Intro("The bars and fabric in the reinforced footings, rafts, ground beams and piles. "
-                                           + "Each member's steel is set in its Properties; put the schedule on a sheet from Place, under its title."));
+        root.Children.Add(DialogLook.Intro("The bars and fabric in the reinforced footings, rafts, ground beams and piles, and in the concrete beams, columns and slabs, "
+                                           + "each bent bar by its shape code and dimensions. Each member's steel is set in its Properties; put the schedule on a sheet from Place, under its title."));
+        DockPanel.SetDock(_notes, Dock.Bottom);
+        root.Children.Add(_notes);
         root.Children.Add(_list);
         Content = root;
 
@@ -62,11 +65,13 @@ internal sealed class BarScheduleWindow : System.Windows.Window
                 Binding = new System.Windows.Data.Binding($"[{i}]")
             });
         _list.ItemsSource = _table.Lines.Skip(2).Where(line => line.Kind != ScheduleLineKind.GroupHeading).Select(line => line.Cells.ToArray()).ToList();
+        // The notes the schedule closes with - its cover, laps, and the radii and formulas its bars are bent to - under the rows.
+        _notes.Text = string.Join(Environment.NewLine, _table.Lines.Skip(2).Where(line => line.Kind == ScheduleLineKind.GroupHeading).Select(line => line.Cells[0]));
 
         var lines = Reinforcement.Schedule(document);
         var mass = Reinforcement.Mass(lines) + document.All<RaftFoundation>().Sum(raft => Reinforcement.FabricMass(document, raft));
         DialogLook.Say(_said, lines.Count == 0 && Reinforcement.FabricOf(document).Count == 0
-            ? "No foundation holds steel yet: set a footing's Reinforced in its Properties, or put in a raft or ground beam."
+            ? "Nothing holds steel yet: set a footing's Reinforced or a concrete beam's, column's or slab's bars in its Properties, or put in a raft or ground beam."
             : $"{lines.Count} bar mark{(lines.Count == 1 ? string.Empty : "s")}, {(document.ProjectInformation.ClearanceStandard.IsUs() ? $"{mass * 2.20462:#,0} lb" : $"{mass:#,0} kg")} of steel in all.");
     }
 

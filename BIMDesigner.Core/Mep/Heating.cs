@@ -66,13 +66,16 @@ public static class Heating
     /// </summary>
     public static bool? ReturnSide(BimDocument document, Component fitting, Connector connector)
     {
-        if (connector.Kind != SystemKind.Heating || connector.Domain != ConnectorDomain.Pipe || document.FindType<ComponentType>(fitting.TypeId) is not { } type) return null;
-        var source = Connectors.Of(type).Any(each => each.Kind == SystemKind.Heating && each.Feeds);
+        if (!connector.Kind.HasReturn() || connector.Domain != ConnectorDomain.Pipe || document.FindType<ComponentType>(fitting.TypeId) is not { } type) return null;
+        var source = Connectors.Of(type).Any(each => each.Kind == connector.Kind && each.Feeds);
         return source ? connector.Direction == ConnectorFlow.In : connector.Direction == ConnectorFlow.Out;
     }
 
-    /// <summary>Whether a fitting heats a room.</summary>
+    /// <summary>Whether a fitting of the form heats a room: a radiator, a towel rail or an underfloor loop.</summary>
     public static bool IsEmitter(ComponentForm form) => form is ComponentForm.Radiator or ComponentForm.TowelRail or ComponentForm.UnderfloorHeating;
+
+    /// <summary>Whether a fitting of the type heats a room: those, and a fan coil unit on four pipes - its heating coil's (round 243).</summary>
+    public static bool IsEmitter(ComponentType type) => IsEmitter(type.Form) || type is { Form: ComponentForm.FanCoilUnit, HeatOutput: > 0 };
 
     /// <summary>Whether a heating zone runs from a heat pump.</summary>
     public static bool FromHeatPump(BimDocument document, MepSystem system) =>
@@ -110,7 +113,7 @@ public static class Heating
         var found = document.All<Component>()
             .Where(component => component.LevelId == room.LevelId && Polygon2D.Contains(outline, component.Location))
             .Select(component => (Component: component, Type: document.FindType<ComponentType>(component.TypeId)))
-            .Where(entry => entry.Type is not null && IsEmitter(entry.Type.Form))
+            .Where(entry => entry.Type is not null && IsEmitter(entry.Type))
             .ToList();
         var floors = found.Count(entry => entry.Type!.Form == ComponentForm.UnderfloorHeating);
         var area = Polygon2D.Area(outline) / 1e6;
@@ -119,7 +122,10 @@ public static class Heating
         {
             var zone = MepSystems.MemberOf(document, entry.Component, SystemKind.Heating);
             var (flow, back) = zone is null ? (BoilerFlow, BoilerFlow - BoilerDrop) : Design(document, zone);
-            if (entry.Type!.Form != ComponentForm.UnderfloorHeating)
+            // A fan coil unit's heating coil gives its maker's output, rated at its zone's water.
+            if (entry.Type!.Form == ComponentForm.FanCoilUnit)
+                return new EmitterOutput(entry.Component, entry.Type, zone, flow, back, entry.Type.HeatOutput);
+            if (entry.Type.Form != ComponentForm.UnderfloorHeating)
                 return new EmitterOutput(entry.Component, entry.Type, zone, flow, back, RadiatorOutput(entry.Type, flow, back, temperature));
 
             var share = area / floors;
@@ -163,6 +169,7 @@ public static class Heating
         {
             ComponentForm.UnderfloorHeating => "underfloor loop",
             ComponentForm.TowelRail => "towel rail",
+            ComponentForm.FanCoilUnit => "fan coil unit",
             _ => "radiator"
         }).Select(group => $"{group.Count()} {group.Key}{(group.Count() == 1 ? string.Empty : "s")}");
         return string.Join(" and ", parts);
@@ -216,7 +223,7 @@ public static class Heating
 
     /// <summary>A zone heating rooms designed to flow over 55 °C, as Approved Document L says it; null where it is not.</summary>
     private static string? TooHot(BimDocument document, MepSystem zone) =>
-        MepSystems.MembersOf(document, zone).Any(member => document.FindType<ComponentType>(member.TypeId) is { } type && IsEmitter(type.Form)) && Design(document, zone).Flow > FlowLimit + 0.01
+        MepSystems.MembersOf(document, zone).Any(member => document.FindType<ComponentType>(member.TypeId) is { } type && IsEmitter(type)) && Design(document, zone).Flow > FlowLimit + 0.01
             ? $"it is designed to flow at {Design(document, zone).Flow:0} °C - Approved Document L (5.10) sizes a new wet heating system's pipes and emitters to run at 55 °C or lower"
             : null;
 
@@ -224,7 +231,7 @@ public static class Heating
     public static IEnumerable<MepProblem> Problems(BimDocument document)
     {
         var heatingZones = document.All<MepSystem>().Where(system => system.Kind == SystemKind.Heating).ToList();
-        var emitting = document.All<Component>().Any(component => document.FindType<ComponentType>(component.TypeId) is { } type && IsEmitter(type.Form));
+        var emitting = document.All<Component>().Any(component => document.FindType<ComponentType>(component.TypeId) is { } type && IsEmitter(type));
         if (heatingZones.Count == 0 && !emitting) yield break;
 
         var us = document.ProjectInformation.ClearanceStandard.IsUs();

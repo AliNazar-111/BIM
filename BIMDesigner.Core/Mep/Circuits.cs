@@ -350,6 +350,9 @@ public static class Circuits
         ComponentForm.Boiler => 120,
         ComponentForm.HeatPump => 3000,
         ComponentForm.HeatRecoveryUnit => 60,
+        // A chiller's compressors and fans at about a third of the cooling it gives (an EER near 3); a fan coil unit's fan.
+        ComponentForm.Chiller => type.CoolingOutput > 0 ? type.CoolingOutput / 3 : 30000,
+        ComponentForm.FanCoilUnit => 80,
         ComponentForm.ExtractUnit => 40,
         ComponentForm.HotWaterCylinder => 3000,
         ComponentForm.SmokeAlarm or ComponentForm.HeatAlarm or ComponentForm.CarbonMonoxideAlarm => 1,

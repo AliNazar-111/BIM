@@ -156,6 +156,15 @@ public sealed class WallType : ElementType
             v => { if (EnumText.TryParse<WallFunction>(v, out var f)) Function = f; },
             EnumText.Choices<WallFunction>());
         yield return ParameterValue.Bind(WallTypeParameters.FireRating, () => FireRating, v => FireRating = v);
+
+        // A CLT layer's panels, picked from the project's, the layer as thick as they are (round 240).
+        if (document is not null && Clts.In(document, Structure) is { } clt)
+            yield return ParameterValue.BindChoice(CltTypeParameters.Panels, () => clt.Panel.Name, v =>
+            {
+                if (document.TypesOf<CltType>().FirstOrDefault(panel => panel.Name == v) is not { } chosen) return;
+                clt.Layer.PanelTypeId = chosen.Id;
+                clt.Layer.Thickness = chosen.Thickness;
+            }, document.TypesOf<CltType>().Select(panel => panel.Name).OrderBy(name => name).ToArray());
         yield return ParameterValue.Bind(WallTypeParameters.AcousticRating, () => AcousticRating, v => AcousticRating = v);
         yield return ParameterValue.Bind(WallTypeParameters.Separating, () => Separating, v => Separating = v);
         // The cavity barrier choice and the Robust Detail are England's: not a US project's (2026-12-04 audit).

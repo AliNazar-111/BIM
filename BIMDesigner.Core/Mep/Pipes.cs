@@ -87,7 +87,10 @@ public static class PipeSizes
     private static readonly PipeSize[] SteelSizes =
     {
         Size("DN 15", 21.3, 16.0), Size("DN 20", 26.9, 21.6), Size("DN 25", 33.7, 27.2), Size("DN 32", 42.4, 35.9), Size("DN 40", 48.3, 41.8),
-        Size("DN 50", 60.3, 53), Size("DN 65", 76.1, 68.8)
+        Size("DN 50", 60.3, 53), Size("DN 65", 76.1, 68.8),
+
+        // On up, as a chilled water system's mains are (round 243): BS EN 10255's medium series to DN 150.
+        Size("DN 80", 88.9, 80.9), Size("DN 100", 114.3, 105.3), Size("DN 125", 139.7, 129.7), Size("DN 150", 165.1, 155.1)
     };
 
     // The US's copper tube sizes, named by their nominal inches: Type L copper (ASTM B88) and SDR 9
@@ -118,7 +121,10 @@ public static class PipeSizes
     private static readonly PipeSize[] SteelSchedule40Sizes =
     {
         Inches("1/2\"", 0.840, 0.622), Inches("3/4\"", 1.050, 0.824), Inches("1\"", 1.315, 1.049), Inches("1-1/4\"", 1.660, 1.380),
-        Inches("1-1/2\"", 1.900, 1.610), Inches("2\"", 2.375, 2.067), Inches("2-1/2\"", 2.875, 2.469), Inches("3\"", 3.500, 3.068)
+        Inches("1-1/2\"", 1.900, 1.610), Inches("2\"", 2.375, 2.067), Inches("2-1/2\"", 2.875, 2.469), Inches("3\"", 3.500, 3.068),
+
+        // On up, as a chilled water system's mains are (round 243): ASME B36.10's Schedule 40 to 6 in.
+        Inches("4\"", 4.500, 4.026), Inches("5\"", 5.563, 5.047), Inches("6\"", 6.625, 6.065)
     };
 
     /// <summary>PVC-U's sizes by their nominal bore - what Approved Document H sizes traps, branches, stacks and drains by - with their outside diameters.</summary>
@@ -399,7 +405,7 @@ public sealed class Pipe : Element
         var type = document.FindType<PipeType>(TypeId);
         yield return ParameterValue.ReadOnly(PipeParameters.SystemName, () => document.Find<MepSystem>(SystemId)?.Name ?? "<none>");
         yield return ParameterValue.ReadOnly(PipeParameters.SystemType, () => Kind.Title());
-        if (Kind == SystemKind.Heating)
+        if (Kind.HasReturn())
             yield return ParameterValue.BindChoice(PipeParameters.Circuit, () => Return ? "Return" : "Flow", v => Return = v == "Return", new[] { "Flow", "Return" });
         yield return ParameterValue.BindChoice(PipeParameters.Size, () => SizeName(type),
             v => { if (type is not null && PipeSizes.Of(type.Material).FirstOrDefault(size => size.Name == v) is { } size) Diameter = size.Outside; },
@@ -411,6 +417,8 @@ public sealed class Pipe : Element
         yield return ParameterValue.BindValidated(PipeParameters.EndOffset, () => EndOffset, v => { EndOffset = v; return true; });
         yield return ParameterValue.ReadOnly(PipeParameters.Length, () => Length);
         yield return ParameterValue.BindValidated(Units.Imperial ? PipeParameters.InsulationThickness : PipeParameters.Insulation, () => Insulation, v => { if (v is < 0 or > 200) return false; Insulation = v; return true; });
+        if (Kind == SystemKind.ChilledWater && !Architecture.ClearanceStandards.IsUs(document.ProjectInformation.ClearanceStandard))
+            yield return ParameterValue.ReadOnly(PipeParameters.InsulationGain, () => ChilledWater.DescribeInsulation(document, this));
         yield return ParameterValue.BindChoice(PipeParameters.Seal, () => Seal.Title(),
             v => { foreach (var seal in Enum.GetValues<PipeSeal>()) if (seal.Title() == v) Seal = seal; },
             Enum.GetValues<PipeSeal>().Select(seal => seal.Title()).ToArray());
@@ -462,6 +470,7 @@ public static class PipeParameters
     public static readonly ParameterDefinition Circuit = new("Flow or Return", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.IdentityData);
     public static readonly ParameterDefinition Insulation = new("Insulation (mm)", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Construction);
     public static readonly ParameterDefinition InsulationThickness = new("Insulation Thickness", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Construction);
+    public static readonly ParameterDefinition InsulationGain = new("Heat Gain (BS 5422)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
     public static readonly ParameterDefinition Protection = new("Protection", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Construction);
     public static readonly ParameterDefinition Seal = new("Fire Stopping", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Construction);
     public static readonly ParameterDefinition Supports = new("Supports", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Construction);

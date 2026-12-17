@@ -288,6 +288,9 @@ public static class MepSystems
         // Safe water in a healthcare building: TMVs, spurs, servicing valves, stored temperature (Health Technical Memorandum 04-01, round 211).
         problems.AddRange(SafeWater.Problems(document));
         problems.AddRange(Heating.Problems(document));
+
+        // The cooling: chillers' SEERs, fan coil units' fan power and the chilled water pipes' insulation (Approved Document L Volume 2, round 243).
+        problems.AddRange(ChilledWater.Problems(document));
         problems.AddRange(Ventilation.Problems(document));
         problems.AddRange(DuctNetworks.Problems(document));
         problems.AddRange(CableTrays.Problems(document));

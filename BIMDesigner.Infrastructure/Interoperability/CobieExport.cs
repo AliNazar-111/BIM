@@ -250,7 +250,7 @@ public static class CobieExport
             var links = source is not null
                 ? members.Select(member => drained ? (Up: member, Down: source) : (Up: source, Down: member)).ToList()
                 : members.Zip(members.Skip(1), (up, down) => (Up: up, Down: down)).ToList();
-            var type = source is null ? "Control" : drained ? "Flow" : system.Kind == Core.Mep.SystemKind.Heating ? "Flow" : "Supply";
+            var type = source is null ? "Control" : drained ? "Flow" : system.Kind.HasReturn() ? "Flow" : "Supply";
             foreach (var (up, down) in links)
                 connection.Add($"{system.Name}: {names[up.Id]} to {names[down.Id]}", by, on, type, "Component", names[up.Id], names[down.Id],
                     None, PortOf(up, system.Kind), PortOf(down, system.Kind), System, "IfcRelConnectsPorts", None, $"{system.Kind.Title()} from {names[up.Id]} to {names[down.Id]} on {system.Name}");
@@ -349,7 +349,7 @@ public static class CobieExport
     {
         Core.Mep.SystemKind.Foul or Core.Mep.SystemKind.Rainwater => ("EF_50", "Waste disposal functions"),
         Core.Mep.SystemKind.ColdWater or Core.Mep.SystemKind.HotWater or Core.Mep.SystemKind.Gas or Core.Mep.SystemKind.Sprinkler => ("EF_55", "Piped supply functions"),
-        Core.Mep.SystemKind.Heating => ("EF_60", "Heating, cooling and refrigeration functions"),
+        Core.Mep.SystemKind.Heating or Core.Mep.SystemKind.ChilledWater => ("EF_60", "Heating, cooling and refrigeration functions"),
         Core.Mep.SystemKind.ExtractAir or Core.Mep.SystemKind.SupplyAir or Core.Mep.SystemKind.OutsideAir => ("EF_65", "Ventilation and air conditioning functions"),
         Core.Mep.SystemKind.FireAlarm => ("EF_75", "Communications, security, safety, control and protection functions"),
         _ => ("EF_70", "Electrical power and lighting functions")

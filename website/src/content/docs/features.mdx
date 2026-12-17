@@ -1,0 +1,169 @@
+---
+title: Features
+description: Everything BIMDesigner does, area by area, with a link to the documentation for each.
+template: splash
+hero:
+  title: Features
+  tagline: Everything the app does, area by area. Each heading links to the part of the documentation that explains how to use it.
+  actions:
+    - text: Download
+      link: /download/
+      icon: right-arrow
+    - text: Every task, A to Z
+      link: /tasks/
+      variant: minimal
+---
+
+import { Image } from 'astro:assets';
+import section from '../../assets/screens/beam-section.png';
+
+## [Architecture](/architecture/)
+
+- **Walls** – straight, curved, elliptical, spline and freeform walls, built from the layers
+  of their type. They mitre, tee and butt where they meet, and lean, taper, bend partway up,
+  or take a gable, steps or a notch. Skirtings, cornices and reveals run along them. Walls can
+  be stacked from tiers of other types, framed with studs, built as log walls, split with
+  movement joints, or divided into parts.
+- **Curtain walls** – grids, panels and mullion types; doors and windows set in them;
+  corners turned in glass; shopfronts set into walls; gable ends glazed up to the roof. Their
+  mullions are checked against the wind worked out for the site.
+- **Doors and windows** – placed on a wall in the plan or in 3D, flipped, sized one by one,
+  and divided with mullions, transoms and glazing bars. Each is checked against the rules.
+- **Floors and ceilings** – sketched by picking walls or drawing lines, with holes, slab
+  edges and a span direction. Floors divide the walls that run through them and make the
+  storeys.
+- **Roofs** – by footprint or extrusion: pitched, flat, gambrel, barrel-vaulted or round.
+  Dormers go in one click or are built with walls. Eaves come with fascias, gutters, downpipes
+  and soffits. Chimneys have a fireplace on each floor. Roof windows and openings are cut
+  square to the slope, and flat roofs are laid to falls, draining to outlets.
+- **Stairs, ramps and railings** – stairs by run or by sketch, up every storey, through a
+  roof or outside. Railings and guarding are measured from the floor. Each stair and ramp is
+  checked against the regulations.
+- **Columns** – architectural columns of any section: tapered, twisted, fluted, or one of
+  the classical orders. They stand free, against a wall or built into it.
+- **Rooms, furniture and fittings** – rooms and room separators; a furniture library hosted
+  on floors, walls and slabs; kitchens and bathrooms with their planning checks; the clear
+  space each fitting needs; counts room by room.
+- **Families** – components of your own, with sketched solids and voids, parameters and
+  formulas, arcs and holes, or a 3D model loaded in.
+- **House styles** – bay windows, thatch, shutters, half-timbering, curved clay tiles and
+  split levels. In the US, ranch, colonial and modern farmhouse houses, townhouses and
+  apartment buildings, in board and batten, shingles or stucco.
+
+## [Structure](/structure/)
+
+- **Framing** – steel, concrete and timber beams and columns, braces, trusses and joists,
+  placed one by one or at grid intersections. Steel joints are objects, checked by
+  BS EN 1993-1-8 or AISC 360.
+- **Floors** – composite floors on profiled steel decks, hollowcore planks and cross
+  laminated timber.
+- **Foundations** – strip and pad footings stepped up a slope, rafts, piles and ground beams,
+  each checked against the load it carries.
+- **Reinforcement** – bars in the foundations and in concrete beams, columns and slabs, bent
+  to BS 8666 shape codes, cut in sections, listed in a bar schedule and exported as IFC
+  reinforcing bars.
+- **Analysis and design** – the analytical model with its supports, load cases and
+  combinations. Point, line and area loads; wind on cladding; roof loads carried down through
+  the trusses. The structure is analysed here, or sent to another program as SAF or IFC.
+  Members, walls, slabs and joints are checked, along with retaining walls, fire resistance,
+  vibration and robustness. In the US the app also works out the earthquake by ASCE 7 and
+  wall bracing by the IRC. The calculations, with the engineer's own notes, go to a PDF.
+
+<figure class="shot">
+	<Image src={section} alt="A section cut along a concrete beam, its bars shown, beside the floor plan." />
+	<figcaption>A section along a concrete beam: the bars are cut where they cross it, and the bottom bars bend up at the end.</figcaption>
+</figure>
+
+## [Building services](/services/)
+
+- **Systems** – fittings placed and joined into systems. The services plans are drawn from
+  them, and they go to IFC.
+- **Water and drainage** – pipes and valves drawn and sized, by England's rules or the US
+  codes. The app works out how much water a house uses. Drainage runs have long sections,
+  branch ventilating pipes and pumped drainage for basements.
+- **Heating and energy** – heat loss room by room, and a US house's heating and cooling
+  loads. Radiators give the output their BS EN 442 test gives. Homes are rated by SAP 10.3 and the
+  Future Homes Standard and checked for overheating by Approved Document O. Heating pipes,
+  gas and sprinklers are covered too.
+- **Ventilation** – heat recovery, natural ventilation with background ventilators, or
+  continuous extract. Ducts are sized and taken through fire-separating walls and floors.
+- **Electrical** – circuits and the board, sized to BS 7671 or the NEC, with three-phase
+  circuits and armoured cable. Rooms are lit from photometric data and switched, smoke alarms
+  go where the rules ask for them, and cable trays, ladders and trunking are drawn like ducts.
+- **Coordination** – clash tests, notches and holes in joists, openings and supports for the
+  services, and clear space round the electrics. Services come in from other programs' IFC,
+  and go out in COBie, gbXML, the programme and the cost plan.
+
+## [Site](/site/)
+
+- **The ground** – modelled from points, graded, raised or sunk by region, and coloured by
+  height. The app reads heights off it, and places trees, cars, people and parking bays on it.
+- **Massing and planning** – a building blocked out as a mass, then built from the mass's
+  faces. The property line, planning drawings, fire spread over the boundary, and where the
+  site is on the earth.
+
+## [Regulations and checks](/regulations/)
+
+- **One list of what is wrong** – the Warnings window gathers every check in the model.
+- **Homes** – escape and fire, flues, security, sound between homes, charging electric
+  vehicles, access to M4(1), M4(2) and M4(3), and conversions.
+- **Buildings other than homes** – offices, gyms, restaurants, shops and hotels. Escape across
+  a storey and down stairs, fire separation, firefighting shafts, cavity barriers, toilets by
+  Approved Document T, lifts, seating and hearing loops, and broadband.
+- **Healthcare** – care homes, hospitals by HTM 05-02 and nurseries. In-patient rooms and
+  critical care, medical gases, infection control, safe water, finishes, bedhead services and
+  call systems.
+
+## [Drawings and views](/views/)
+
+- **Plans** – floor and reflected ceiling plans, where the plan is cut, crop regions and
+  scope boxes.
+- **Sections and elevations** – sections, the four elevations, interior elevations and
+  callouts.
+- **3D views** – orbit and walk, cameras, section boxes, and turning to a face, edge or
+  corner.
+- **View control** – detail level, view templates, filters, phasing and design options.
+- **Annotation** – dimensions (locked, typed or EQ), tags, notes, detail lines, filled
+  regions and your own fill patterns, repeating details, drafting views, keynotes and
+  revisions with clouds.
+- **Rooms and areas** – colour schemes with their legends, area plans, BOMA 2017 and IPMS
+  areas, and the space standard.
+- **Schedules** – of anything, sorted by several fields, with calculated fields and
+  conditional formatting, plus key schedules. They go on sheets or out as CSV.
+- **Sheets** – views placed and numbered on sheets, exported to PDF one by one or as a
+  signed drawing set, or printed.
+
+## [Visualisation](/visualise/)
+
+- **Materials and rendering** – the Realistic style with each material laid at its true
+  size, painted faces, rendered views and walkthroughs. The model goes out to Blender,
+  Twinmotion, Lumion or Unreal.
+- **People and daylight** – walk through as a person and see what they see, a room's view
+  out, daylight and sunlight, and sun in gardens.
+
+## [Coordination and handover](/coordination/)
+
+- **IFC** – IFC4 and IFC2x3, written with base quantities, materials and Uniclass codes, and
+  read in from other programs.
+- **DWG, DXF and pictures** – plans and sheets out as DWG or DXF; drawings, maps and aerial
+  photographs in to work over, put where the grid says.
+- **Linked models** – models and drawings linked in, copied and monitored, and clash tested.
+- **Clashes and issues** – clashes found and grouped, issues raised and exchanged as BCF, two
+  issues of a model compared, unused types purged, and model readiness.
+- **Programme and cost** – a construction programme played in 3D, progress against it, the
+  model costed and a bill of quantities, and 4D in IFC.
+- **Handover** – project and shared parameters, classification, COBie, the asset register,
+  the maintenance plan, the operation and maintenance manual, and the Home User Guide.
+
+## [Working together](/collaboration/)
+
+- **Worksharing** – a central model with a local copy for each person, worksets, borrowing,
+  synchronising with central, reloading the latest, editing requests, and a display of who
+  has what.
+
+## [In everyday use](/getting-started/working-in-the-app/)
+
+- A light or a dark theme, views as tabs, the plan and 3D side by side or on a second
+  screen, and keyboard shortcuts of your own.
+- A recovery copy is kept every five minutes, and work lost in a crash is offered back.
+- Projects are saved as `.bimx` files, which are plain JSON.

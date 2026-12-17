@@ -840,6 +840,16 @@
         <GeometryDrawing Brush="{StaticResource Ink.Timber}" Geometry="M4,24 L28,24 L28,26 L4,26 Z"/>
     </DrawingGroup></DrawingImage.Drawing></DrawingImage>
 
+    <!-- The component library: families on a shelf, as books are. -->
+    <DrawingImage x:Key="Icon.Library"><DrawingImage.Drawing><DrawingGroup>
+        <GeometryDrawing Brush="Transparent" Geometry="{StaticResource Frame}"/>
+        <GeometryDrawing Brush="{StaticResource Ink.Blue}" Pen="{StaticResource Stroke}" Geometry="M4,8 L9,8 L9,26 L4,26 Z"/>
+        <GeometryDrawing Brush="{StaticResource Ink.Roof}" Pen="{StaticResource Stroke}" Geometry="M10,5 L15,5 L15,26 L10,26 Z"/>
+        <GeometryDrawing Brush="{StaticResource Ink.Yellow}" Pen="{StaticResource Stroke}" Geometry="M16,10 L20,10 L20,26 L16,26 Z"/>
+        <GeometryDrawing Brush="{StaticResource Ink.Timber}" Pen="{StaticResource Stroke}" Geometry="M21,11 L25,9.5 L29,24.5 L25,26 Z"/>
+        <GeometryDrawing Brush="{StaticResource Ink.WallTop}" Pen="{StaticResource Stroke}" Geometry="M2,26 L30,26 L30,29 L2,29 Z"/>
+    </DrawingGroup></DrawingImage.Drawing></DrawingImage>
+
     <DrawingImage x:Key="Icon.Render"><DrawingImage.Drawing><DrawingGroup>
         <GeometryDrawing Brush="Transparent" Geometry="{StaticResource Frame}"/>
         <GeometryDrawing Brush="{StaticResource Ink.Glass}" Pen="{StaticResource Stroke}" Geometry="M2,4 L30,4 L30,28 L2,28 Z"/>

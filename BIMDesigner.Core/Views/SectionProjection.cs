@@ -300,6 +300,20 @@ public static class SectionProjection
                 AddCut(marker, Reinforcement.Rods(document, footing), pieces);
             }
 
+            // The bars in the concrete beams, columns and slabs the line crosses, cut as a footing's are - a bar bent into a U cut along it
+            // showing its legs (round 241).
+            foreach (var member in document.Elements.Where(e => shows(e)))
+            {
+                var crossed = member switch
+                {
+                    Beam beam => !string.IsNullOrWhiteSpace(beam.TopBars + beam.BottomBars + beam.Links) && Near(marker, beam.Start, beam.Length + 500),
+                    Column column => !string.IsNullOrWhiteSpace(column.Bars + column.Links) && Near(marker, column.Location, 1000),
+                    Floor floor => !string.IsNullOrWhiteSpace(floor.TopBars + floor.BottomBars),
+                    _ => false
+                };
+                if (crossed) AddCut(marker, Reinforcement.Rods(document, member), pieces);
+            }
+
             // Roof windows the cut goes through: the frame each side, the pane between.
             foreach (var window in document.All<RoofWindow>().Where(window => shows(window)))
                 AddRoofWindow(document, marker, window, pieces);
@@ -809,6 +823,9 @@ public static class SectionProjection
         // A framed wall's core is its frame: cut through its studs, plates and noggings instead.
         var framing = WallFramings.Of(document, wall);
 
+        // A CLT layer cut square across: each layer of lamellas, the cross layers end on (round 240).
+        var panelled = Clts.In(document, structure);
+
         var layerIndex = -1;
         foreach (var (layer, start, end) in structure.GetLayerOffsets())
         {
@@ -817,6 +834,24 @@ public static class SectionProjection
             // A membrane is a line with no volume: nothing to build or cut.
             if (layer.Thickness <= 0) continue;
             if (framing is not null && (structure.CoreStartIndex < 0 || layerIndex >= structure.CoreStartIndex && layerIndex <= structure.CoreEndIndex)) continue;
+
+            if (panelled is { } clt && ReferenceEquals(layer, clt.Layer))
+            {
+                var material = document.FindMaterial(layer.MaterialId);
+                var (colour, name) = (material?.CutColour ?? DefaultCut, material?.Name ?? "Cross Laminated Timber");
+                var scale = clt.Panel.Thickness > 0 ? layer.Thickness / clt.Panel.Thickness : 1;
+                var into = start;
+                foreach (var (thickness, along) in clt.Panel.Layers)
+                {
+                    var deep = thickness * scale;
+                    if (ClipToBand(marker, bodyStart, bodyEnd, normal, half - (into + deep), half - into, out var lamellaFrom, out var lamellaTo))
+                        foreach (var (bottom, top) in solid)
+                            pieces.Add(new SectionPiece(new SectionRect(lamellaFrom, bottom, lamellaTo, top), SectionPart.WallLayer, SectionDepth.Cut, along ? colour : EndGrain(colour), name, wall.Id));
+                    into += deep;
+                }
+
+                continue;
+            }
 
             // Layers are measured from the exterior face inward; the band's signed offsets
             // from the centreline therefore run the other way.
@@ -1271,11 +1306,31 @@ public static class SectionProjection
         var decked = slab is Floor ? Decks.In(document, structure) : null;
         var filled = decked is { } found ? Decks.FillOf(structure, found.Index) : null;
 
+        // Hollowcore units: each unit and its cores as the cut finds them (round 239).
+        var laid = slab is Floor ? Hollowcores.In(document, structure) : null;
+
+        // CLT panels: each layer of lamellas (round 240).
+        var panelled = slab is Floor ? Clts.In(document, structure) : null;
+
         foreach (var (from, to) in spans)
         {
             foreach (var (layer, start, end) in structure.GetLayerOffsets())
             {
                 if (layer.Thickness <= 0) continue;
+
+                if (panelled is { } clt && ReferenceEquals(layer, clt.Layer))
+                {
+                    var (along, _) = Decks.Ways(slab);
+                    var across = Math.Abs(marker.Direction.Dot(along)) < Math.Sqrt(0.5);
+                    CutLamellas(document, clt.Panel, layer, top - start, from, to, across, SectionPart.SlabLayer, slab.Id, pieces);
+                    continue;
+                }
+
+                if (laid is { } units && ReferenceEquals(layer, units.Layer))
+                {
+                    CutPlanks(document, marker, slab, units.Unit, layer, top - start, from, to, pieces);
+                    continue;
+                }
 
                 if (decked is { } deckLayer && ReferenceEquals(layer, deckLayer.Layer))
                 {
@@ -1292,6 +1347,83 @@ public static class SectionProjection
                     material?.CutColour ?? DefaultCut,
                     material?.Name ?? layer.Function.ToString(),
                     slab.Id));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Where a cut goes through a CLT layer, from so far to so far along it, its top so high: each layer of lamellas its own band, those the cut meets end on -
+    /// the layers along the panel where it cuts across them, the cross layers where it runs along them - a shade darker (round 240).
+    /// </summary>
+    private static void CutLamellas(BimDocument document, CltType panel, MaterialLayer layer, double top, double from, double to, bool acrossThem, SectionPart part, Guid id, List<SectionPiece> pieces)
+    {
+        var material = document.FindMaterial(layer.MaterialId);
+        var (colour, name) = (material?.CutColour ?? DefaultCut, material?.Name ?? "Cross Laminated Timber");
+        var scale = panel.Thickness > 0 ? layer.Thickness / panel.Thickness : 1;
+        var at = top;
+        foreach (var (thickness, along) in panel.Layers)
+        {
+            var deep = thickness * scale;
+            pieces.Add(new SectionPiece(new SectionRect(from, at - deep, to, at), part, SectionDepth.Cut, along == acrossThem ? EndGrain(colour) : colour, name, id));
+            at -= deep;
+        }
+    }
+
+    /// <summary>Timber cut end on: a shade darker than along its grain.</summary>
+    public static ColourRgb EndGrain(ColourRgb colour) => new((byte)(colour.R * 0.82), (byte)(colour.G * 0.82), (byte)(colour.B * 0.82));
+
+    /// <summary>
+    /// Where a cut goes through a floor's hollowcore units, from so far to so far along it: across them, each unit's concrete with its cores round
+    /// holes through it, drawn out as the cut slants across them, a joint between each and the next; along them, the unit the cut runs in, cut over
+    /// and under a core where it runs through one (round 239).
+    /// </summary>
+    private static void CutPlanks(BimDocument document, SectionMarker marker, Slab slab, HollowcoreType unit, MaterialLayer layer, double top,
+        double from, double to, List<SectionPiece> pieces)
+    {
+        const double joint = 5;
+        var material = document.FindMaterial(layer.MaterialId);
+        var (colour, name) = (material?.CutColour ?? DefaultCut, material?.Name ?? "Hollowcore");
+        var (along, across) = Decks.Ways(slab);
+        var (dirU, dirV) = (marker.Direction.Dot(along), marker.Direction.Dot(across));
+        var (u0, v0) = (marker.Start.X * along.X + marker.Start.Y * along.Y, marker.Start.X * across.X + marker.Start.Y * across.Y);
+        var (bottom, middle, r) = (top - unit.Depth, top - unit.Depth / 2, unit.CoreDiameter / 2);
+        var planks = Hollowcores.Planks(slab, unit);
+
+        void Add(double a, double b, double low, double high, IReadOnlyList<IReadOnlyList<(double X, double Y)>>? cores = null)
+        {
+            var (left, right) = (Math.Max(from, Math.Min(a, b)), Math.Min(to, Math.Max(a, b)));
+            if (right - left < 1 || high - low < 1) return;
+            pieces.Add(new SectionPiece(new SectionRect(left, low, right, high), SectionPart.SlabLayer, SectionDepth.Cut, colour, name, slab.Id) { Cuts = cores });
+        }
+
+        if (Math.Abs(dirV) >= 0.05)
+        {
+            // Across the units: each one the cut crosses where it lies, its cores where they are across it.
+            double At(double v) => (v - v0) / dirV;
+            foreach (var plank in planks)
+            {
+                var u = u0 + dirU * At(plank.Across + plank.Width / 2);
+                if (!plank.Stretches.Any(stretch => u >= stretch.From - 1 && u <= stretch.To + 1)) continue;
+                var cores = unit.CoreCentres.Where(x => x - r >= joint + 10 && x + r <= plank.Width - joint - 10)
+                    .Select(x => (IReadOnlyList<(double X, double Y)>)Hollowcores.Circle(0, 0, r).Select(point => (At(plank.Across + x + point.X), middle + point.Y)).ToList()).ToList();
+                Add(At(plank.Across + joint), At(plank.Across + plank.Width - joint), bottom, top, cores);
+            }
+
+            return;
+        }
+
+        // Along the units: the one the cut runs in, how far across it, over the stretches it lies.
+        if (Math.Abs(dirU) < 1e-9 || planks.FirstOrDefault(plank => v0 >= plank.Across && v0 <= plank.Across + plank.Width) is not { Stretches: not null } within) return;
+        var off = unit.CoreCentres.Select(x => Math.Abs(v0 - within.Across - x)).DefaultIfEmpty(double.MaxValue).Min();
+        var half = off < r ? Math.Sqrt(r * r - off * off) : 0;
+        foreach (var (start, end) in within.Stretches)
+        {
+            var (a, b) = ((start - u0) / dirU, (end - u0) / dirU);
+            if (half <= 0) Add(a, b, bottom, top);
+            else
+            {
+                Add(a, b, bottom, middle - half);
+                Add(a, b, middle + half, top);
             }
         }
     }

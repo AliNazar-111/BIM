@@ -1,0 +1,158 @@
+---
+title: Your first project
+description: "From a new project to a sheet in a PDF: walls, a door, windows, a floor, a roof, a room, a 3D view, a section and a sheet."
+sidebar:
+  order: 2
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+This walks through a small house from start to finish: a new project, its walls, a door and
+windows, a floor and a roof, a look at it in 3D and in section, then a sheet exported as a
+PDF. It takes about fifteen minutes. Each step links to the full explanation.
+
+## 1. Start a new project
+
+![The New Project steps, on the first: choosing a template.](../../../assets/screens/getting-started/new-project-template.png)
+
+<Steps>
+
+1. On the home screen, click **New project**, or press `Ctrl+N` (File → **New Project**). The
+   five steps are shown across the top.
+
+2. **Template** – a house in England (the Approved Documents, an accessible and adaptable
+   M4(2) home), a wheelchair user home in England (M4(3)), or a house in the United States
+   (the IRC and the NEC). A US project works in feet and inches.
+
+3. **Project** – its name, number, client, site address and building type.
+
+4. **Site** – in England, the nearest weather station, the site's altitude and the ground.
+   In the US, the jurisdiction's winter design temperature, ground snow load and frost line
+   depth, and the ground.
+
+5. **Storeys** – how many above the ground (one to six), their height floor to floor, and
+   whether there is a basement.
+
+6. **Save** – a file name and a folder. Each step is checked before the next, and a file
+   already there is not written over.
+
+</Steps>
+
+The project opens with a level for each storey, one for the roof over them, and the
+template's types and rules.
+[More on projects](/getting-started/projects-and-files/).
+
+## 2. Draw the walls
+
+<Steps>
+
+1. Press `W` for the **Wall** tool (Architecture → **Wall**). The options bar above the plan
+   sets the **wall type**, the **level** and the **location line**.
+
+2. Click where the wall starts and where it ends. The tool keeps going, so the next click
+   draws the next wall from there. To make a wall an exact length, type it while drawing:
+   `8000`, `8 m` or `26'`.
+
+3. Go round the outline and finish back on the first wall. Corners join and mitre as they
+   meet, and each one is locked, so moving one wall later stretches the others. Closing the
+   chain turns any wall that faces into the room to face out.
+
+4. Press `Esc` or right-click to stop drawing. A second `Esc` leaves the tool.
+
+</Steps>
+
+[More on walls](/architecture/walls/).
+
+## 3. Put in a door and windows
+
+<Steps>
+
+1. Press `D` for the **Door** tool. A preview follows the cursor along the wall. Point at
+   the side the door should swing towards, press `Space` to swap the hinge side, and click
+   to place it.
+
+2. Press `N` for the **Window** tool and click a wall wherever a window should go.
+
+</Steps>
+
+New doors are marked 1, 2, 3 and so on. Tick **Tag on Placement** to tag each one as it goes
+in. [More on doors and windows](/architecture/doors-and-windows/).
+
+## 4. Lay the floor
+
+<Steps>
+
+1. Press `F2` for the **Floor** tool. It opens the floor's sketch on the green
+   **Modify | Create Floor Boundary** tab.
+
+2. With **Pick Walls**, click in the middle of the room, away from its walls. The floor
+   takes the room's whole outline at once.
+
+3. Click **Finish** ✓. If the outline does not close, the floor is refused and the lines at
+   fault turn red.
+
+</Steps>
+
+[More on floors](/architecture/floors-and-ceilings/).
+
+## 5. Add the roof
+
+<Steps>
+
+1. Press `F4` for the **Roof** tool. It opens a roof sketch on the green
+   **Modify | Create Roof Footprint** tab.
+
+2. With **Pick Walls**, hover just outside a wall and press `Tab` to take the whole chain of
+   joined walls, then click. The edges go along the walls' faces, out by the **Overhang** on
+   the options bar.
+
+3. With **Defines slope** ticked the roof starts pitched. Click **Finish** ✓. The roof sits
+   on the tops of the walls it was picked from, and follows them if they move.
+
+</Steps>
+
+[More on roofs](/architecture/roofs/).
+
+## 6. Name the room
+
+Press `R` for the **Room** tool and click inside the walls: the room takes the space they
+enclose. [More on rooms](/architecture/rooms/).
+
+## 7. Look at it in 3D
+
+Press `Ctrl+3`, or click the cube on the quick access bar. Drag to orbit, right-drag to pan
+and scroll to zoom. The view cube turns it to a face or a corner, and **Walk** walks through
+it. [More on 3D views](/views/3d-views/).
+
+## 8. Cut a section
+
+Press `C` for the **Section** tool, then click either side of the house to draw a line
+through it. The section opens below the plan, with the walls, floors and roof cut as they
+are built and the levels across it.
+[More on sections](/views/sections-and-elevations/).
+
+## 9. Put it on a sheet and make a PDF
+
+<Steps>
+
+1. View tab → **New Sheet**.
+
+2. In **Place**, pick a view – it starts on the plan of the storey you are working on – and
+   press **Add to Sheet**. Do the same for the section and the 3D view.
+
+3. Click **Export PDF** on the sheet bar, or File → **Export This Sheet to PDF**.
+
+</Steps>
+
+[More on sheets](/views/sheets/).
+
+## 10. Save
+
+Press `Ctrl+S`. While there are changes not saved, a recovery copy is kept every five minutes,
+so a crash or a power cut loses little.
+
+<Aside type="tip" title="What next">
+Open the example house from the home screen to see a finished model. Learn the parts of the
+window in [the workspace](/getting-started/workspace/), or look anything up in
+[every task, A to Z](/tasks/).
+</Aside>

@@ -2744,6 +2744,52 @@ public sealed class BimDocument
                 HeatOutput = 28_000 / Units.BtuPerHourPerWatt, CoolingOutput = 36_000 / Units.BtuPerHourPerWatt,
                 Description = "Its heating at the winter design temperature and its total cooling at the summer one, from its maker's data"
             },
+            // Cooling (round 243): an air-cooled chiller on the roof or in the yard, its chilled water out to fan coil units
+            // in the ceiling void - one cooling only, one on four pipes heating too - and to chilled beams in the ceiling, a
+            // passive one cooling by its coil alone and an active one blowing its primary air through its coil. Their cooling
+            // at 6/12 °C water (14/17 °C for the beams) from their makers' data, and the chiller's SEER to BS EN 14825.
+            new ComponentType("Chiller - Air-Cooled 100 kW", BuiltInCategory.MechanicalEquipment, ComponentForm.Chiller, 3000, 1150, 1900)
+            {
+                TypeMark = "M27", Colour = new ColourRgb(0xD8, 0xDA, 0xDC), Cost = 42000m, CoolingOutput = 100_000, Seer = 4.6, ChillerKind = ChillerKind.AirCooled,
+                Description = "Scroll compressors; its cooling at 35 °C outside and its SEER (BS EN 14825) from its maker's data"
+            },
+            new ComponentType("Fan Coil Unit - Ceiling Void 3.0 kW", BuiltInCategory.MechanicalEquipment, ComponentForm.FanCoilUnit, 1000, 600, 270)
+            {
+                TypeMark = "M28", Colour = new ColourRgb(0xB8, 0xBC, 0xC0), Cost = 1100m, CoolingOutput = 3000, Airflow = 150, SpecificFanPower = 0.3,
+                Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2500,
+                Description = "Two-pipe, cooling only; its total cooling at 6/12 °C water and 27 °C room air, its airflow and SFP at its middle speed, from its maker's data"
+            },
+            new ComponentType("Fan Coil Unit - Ceiling Void 3.0 kW, 4-Pipe", BuiltInCategory.MechanicalEquipment, ComponentForm.FanCoilUnit, 1000, 600, 270)
+            {
+                TypeMark = "M29", Colour = new ColourRgb(0xB8, 0xBC, 0xC0), Cost = 1300m, CoolingOutput = 3000, HeatOutput = 2500, Airflow = 150, SpecificFanPower = 0.3,
+                Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2500,
+                Description = "Four-pipe, a heating coil as well; its cooling at 6/12 °C water, its heating at 70/50 °C, its airflow and SFP at its middle speed, from its maker's data"
+            },
+            new ComponentType("Chilled Beam - Passive 1200, 400 W", BuiltInCategory.MechanicalEquipment, ComponentForm.ChilledBeam, 1200, 600, 300)
+            {
+                TypeMark = "M30", Colour = white, Cost = 650m, CoolingOutput = 400,
+                Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2380,
+                Description = "Its cooling at 14/17 °C water and 25 °C room air, from its maker's data"
+            },
+            new ComponentType("Chilled Beam - Active 2400, 1200 W", BuiltInCategory.MechanicalEquipment, ComponentForm.ChilledBeam, 2400, 600, 220)
+            {
+                TypeMark = "M31", Colour = white, Cost = 1400m, CoolingOutput = 1200, Airflow = 30,
+                Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2380,
+                Description = "Its cooling, the primary air's and the coil's together, at 14/17 °C water, 25 °C room air and 30 l/s of primary air, from its maker's data"
+            },
+
+            // The US's: a 30 ton air-cooled chiller and a fan coil unit rated in cfm.
+            new ComponentType("Chiller - Air-Cooled 30 ton", BuiltInCategory.MechanicalEquipment, ComponentForm.Chiller, 3000, 1150, 1900)
+            {
+                TypeMark = "M32", Colour = new ColourRgb(0xD8, 0xDA, 0xDC), Cost = 52000m, CoolingOutput = 30 * 12_000 / Units.BtuPerHourPerWatt, ChillerKind = ChillerKind.AirCooled,
+                Description = "Its cooling at AHRI 550/590 conditions from its maker's data"
+            },
+            new ComponentType("Fan Coil Unit - 400 cfm", BuiltInCategory.MechanicalEquipment, ComponentForm.FanCoilUnit, 1000, 600, 270)
+            {
+                TypeMark = "M33", Colour = new ColourRgb(0xB8, 0xBC, 0xC0), Cost = 1500m, CoolingOutput = 12_000 / Units.BtuPerHourPerWatt, Airflow = 400 * Mep.Ventilation.LitresPerCfm,
+                Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2500,
+                Description = "Horizontal, concealed; its total cooling at 44/56 °F water and its airflow at its high speed, from its maker's data"
+            },
             new ComponentType("Underfloor Heating - 16 mm at 150 in Screed", BuiltInCategory.MechanicalEquipment, ComponentForm.UnderfloorHeating, 600, 600, 20)
             {
                 TypeMark = "M12", Colour = new ColourRgb(0xE0, 0x6A, 0x4A), FloorOutput = 3.35, FloorOutputLimit = 98, PipeSpacing = 150,
@@ -3955,8 +4001,10 @@ public sealed class BimDocument
             document.AddType(type);
         }
 
-        // Profiled steel decks and the composite floors cast on them (round 238).
+        // Profiled steel decks and the composite floors cast on them (round 238); hollowcore units and the floors laid of them (round 239).
         Architecture.Decks.AddLibrary(document);
+        Architecture.Hollowcores.AddLibrary(document);
+        Architecture.Clts.AddLibrary(document);
 
         // Approved Document Q: the library's windows and roof windows made to PAS 24, as new homes' are sold; the front door and the fire
         // door - a flat's entrance - secure doorsets with a viewer and a limiter.

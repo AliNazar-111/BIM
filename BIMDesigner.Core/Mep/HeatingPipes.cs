@@ -7,7 +7,9 @@ namespace BIMDesigner.Core.Mep;
 public sealed record HeatingFlow(double Watts, double MassFlow, double Velocity, double Gradient);
 
 /// <summary>
-/// Heating pipes sized for flow and pressure drop.
+/// Heating pipes sized for flow and pressure drop - and chilled water pipes as they are (round 243), their
+/// water what the fan coil units and chilled beams beyond them cool over the system's rise, at its own
+/// mean temperature.
 ///
 /// What each pipe carries is the output of the radiators, towel rails, floors and cylinder coils
 /// beyond it at its zone's temperatures, and the water it takes is that heat over the water's
@@ -75,12 +77,16 @@ public static class HeatingPipes
         ? "within 4 ft/s and 4 ft of head a 100 ft (ASHRAE Fundamentals)"
         : "within 1.0 m/s and 300 Pa/m";
 
-    /// <summary>What a pipe of a heating zone carries; null for one not traced or carrying nothing yet.</summary>
+    /// <summary>A heating zone's or a chilled water system's flow and return, °C.</summary>
+    public static (double Flow, double Return) Design(BimDocument document, MepSystem system) =>
+        system.Kind == SystemKind.ChilledWater ? ChilledWater.Design(document, system) : Heating.Design(document, system);
+
+    /// <summary>What a pipe of a heating zone or a chilled water system carries; null for one not traced or carrying nothing yet.</summary>
     public static HeatingFlow? Of(BimDocument document, Pipe pipe, PipeNetwork network)
     {
-        if (pipe.Kind != SystemKind.Heating || !network.Loads.TryGetValue(pipe, out var carried) || carried.Heat <= 0) return null;
-        var (flow, back) = Heating.Design(document, network.System);
-        var mass = carried.Heat / (SpecificHeat * Math.Max(1, flow - back));
+        if (!pipe.Kind.HasReturn() || !network.Loads.TryGetValue(pipe, out var carried) || carried.Heat <= 0) return null;
+        var (flow, back) = Design(document, network.System);
+        var mass = carried.Heat / (SpecificHeat * Math.Max(1, Math.Abs(flow - back)));
         var bore = document.FindType<PipeType>(pipe.TypeId) is { } type ? PipeSizes.Of(type.Material).FirstOrDefault(size => Math.Abs(size.Outside - pipe.Diameter) < 0.01)?.Inside ?? pipe.Diameter * 0.85 : pipe.Diameter * 0.85;
         var (velocity, gradient) = Friction(mass, bore, document.FindType<PipeType>(pipe.TypeId)?.Material ?? PipeMaterial.Copper, (flow + back) / 2);
         return new HeatingFlow(carried.Heat, mass, velocity, gradient);
@@ -94,7 +100,7 @@ public static class HeatingPipes
     /// <summary>The size a heating pipe needs, or null for one not traced, carrying nothing, or past its material's sizes.</summary>
     public static PipeSize? Required(BimDocument document, Pipe pipe, PipeNetwork network) =>
         Of(document, pipe, network) is { } carried && document.FindType<PipeType>(pipe.TypeId) is { } type
-            ? Required(type.Material, carried.MassFlow, Heating.Design(document, network.System) is var (flow, back) ? (flow + back) / 2 : 50, document.ProjectInformation.ClearanceStandard.IsUs())
+            ? Required(type.Material, carried.MassFlow, Design(document, network.System) is var (flow, back) ? (flow + back) / 2 : 50, document.ProjectInformation.ClearanceStandard.IsUs())
             : null;
 
     /// <summary>
@@ -103,7 +109,7 @@ public static class HeatingPipes
     /// </summary>
     public static (Component? Fitting, double Pressure, double MassFlow) IndexCircuit(BimDocument document, PipeNetwork network)
     {
-        if (network.System.Kind != SystemKind.Heating) return (null, 0, 0);
+        if (!network.System.Kind.HasReturn()) return (null, 0, 0);
         var flows = network.Loads.Keys.ToDictionary(pipe => pipe, pipe => Of(document, pipe, network));
         double Along(Pipe? pipe)
         {
@@ -121,7 +127,7 @@ public static class HeatingPipes
         var most = 0.0;
         foreach (var member in MepSystems.MembersOf(document, network.System))
         {
-            var ends = Connectors.Placed(document, member).Where(placed => placed.Connector.Kind == SystemKind.Heating && !placed.Connector.Feeds)
+            var ends = Connectors.Placed(document, member).Where(placed => placed.Connector.Kind == network.System.Kind && !placed.Connector.Feeds)
                 .Select(placed => network.Loads.FirstOrDefault(entry => Distance(entry.Value.Far, placed.At) <= PipeNetworks.Touch).Key)
                 .OfType<Pipe>().Distinct();
             var pressure = ends.Sum(Along);
@@ -134,31 +140,34 @@ public static class HeatingPipes
 
     private static double Distance(Geometry.Point3D a, Geometry.Point3D b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow(a.Z - b.Z, 2));
 
-    /// <summary>What a heating pipe carries, as its Properties say it.</summary>
+    /// <summary>What a heating or chilled water pipe carries, as its Properties say it.</summary>
     public static string Describe(BimDocument document, Pipe pipe, PipeNetwork network)
     {
-        if (Of(document, pipe, network) is not { } carried) return $"{Units.Metres(network.Loads[pipe].FromSource, "0.0")} from what feeds {network.System.Name} - nothing beyond it gives heat yet";
-        var (flow, back) = Heating.Design(document, network.System);
+        var cooling = pipe.Kind == SystemKind.ChilledWater;
+        if (Of(document, pipe, network) is not { } carried)
+            return $"{Units.Metres(network.Loads[pipe].FromSource, "0.0")} from what feeds {network.System.Name} - nothing beyond it {(cooling ? "cools" : "gives heat")} yet";
+        var (flow, back) = Design(document, network.System);
         var litres = carried.MassFlow / Water((flow + back) / 2).Density * 1000 * 3600;
-        var said = $"{Units.Watts(carried.Watts, "#,0")} beyond it: {Units.LitresPerHour(litres, "0")} at {Units.MetresPerSecond(carried.Velocity, "0.00")}, losing {Units.PascalsPerMetre(carried.Gradient, "0")}";
+        var said = $"{Units.Watts(carried.Watts, "#,0")} {(cooling ? "of cooling " : string.Empty)}beyond it: {Units.LitresPerHour(litres, "0")} at {Units.MetresPerSecond(carried.Velocity, "0.00")}, losing {Units.PascalsPerMetre(carried.Gradient, "0")}";
         var type = document.FindType<PipeType>(pipe.TypeId);
         return Required(document, pipe, network) is { } size && type is not null
             ? $"{said} - {size.Name} keeps it {Within(document)}"
             : $"{said} - more than its material's sizes carry {Within(document)}";
     }
 
-    /// <summary>Heating pipes too small for what they carry.</summary>
+    /// <summary>Heating and chilled water pipes too small for what they carry.</summary>
     public static IEnumerable<MepProblem> Problems(BimDocument document, PipeNetwork network)
     {
         foreach (var pipe in network.Loads.Keys)
         {
             if (Of(document, pipe, network) is not { } carried || document.FindType<PipeType>(pipe.TypeId) is not { } type) continue;
             var required = Required(document, pipe, network);
+            var what = $"{Units.Watts(carried.Watts, "#,0")}{(pipe.Kind == SystemKind.ChilledWater ? " of cooling" : string.Empty)}";
             if (required is null)
-                yield return new MepProblem(pipe, $"it carries {Units.Watts(carried.Watts, "#,0")} - more than a {type.Name} pipe carries {Within(document)}");
+                yield return new MepProblem(pipe, $"it carries {what} - more than a {type.Name} pipe carries {Within(document)}");
             else if (pipe.Diameter < required.Outside - 0.01)
                 yield return new MepProblem(pipe,
-                    $"too small at {pipe.SizeName(type)}: it carries {Units.Watts(carried.Watts, "#,0")}, its water at {Units.MetresPerSecond(carried.Velocity, "0.00")} losing {Units.PascalsPerMetre(carried.Gradient, "0")} - {required.Name} keeps it {Within(document)}");
+                    $"too small at {pipe.SizeName(type)}: it carries {what}, its water at {Units.MetresPerSecond(carried.Velocity, "0.00")} losing {Units.PascalsPerMetre(carried.Gradient, "0")} - {required.Name} keeps it {Within(document)}");
         }
     }
 }

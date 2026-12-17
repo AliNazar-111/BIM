@@ -291,7 +291,8 @@ public static class Decks
     /// <summary>
     /// What a build-up holds a square metre, layer by layer, as layers of solid material: each layer its own thickness of its material, but a deck
     /// layer the sheet's own thickness unfolded - of the deck's material - and, bound to the layer over it, that layer's material to the depth its
-    /// ribs hold. What weighs it, measures it and sounds it reads this.
+    /// ribs hold; and a layer of hollowcore units the depth of concrete they hold, their cores left out (round 239). What weighs it, measures it and
+    /// sounds it reads this.
     /// </summary>
     public static IReadOnlyList<(MaterialLayer Layer, Guid MaterialId, double Thickness)> Amounts(BimDocument document, CompoundStructure structure)
     {
@@ -299,6 +300,12 @@ public static class Decks
         for (var i = 0; i < structure.Layers.Count; i++)
         {
             var layer = structure.Layers[i];
+            if (Hollowcores.Of(document, layer) is { } unit)
+            {
+                amounts.Add((layer, layer.MaterialId, unit.SolidThickness));
+                continue;
+            }
+
             if (Of(document, layer) is not { } deck)
             {
                 amounts.Add((layer, layer.MaterialId, layer.Thickness));
@@ -346,9 +353,10 @@ public static class Decks
             _ => false
         }).ToList();
 
-    /// <summary>The span direction a new floor is drawn with: the one given, else across its short way where its type has a deck, else none.</summary>
+    /// <summary>The span direction a new floor is drawn with: the one given, else across its short way where its type has a deck, hollowcore units or CLT panels, else none.</summary>
     public static double? SpanFor(BimDocument document, Guid typeId, IReadOnlyList<Point2D> outline, double? given) =>
-        given ?? (outline.Count >= 3 && document.FindType<SlabType>(typeId) is FloorType type && In(document, type.Structure) is not null ? ShortWay(outline) : null);
+        given ?? (outline.Count >= 3 && document.FindType<SlabType>(typeId) is FloorType type
+                  && (In(document, type.Structure) is not null || Hollowcores.In(document, type.Structure) is not null || Clts.In(document, type.Structure) is not null) ? ShortWay(outline) : null);
 
     /// <summary>
     /// Where a deck's ribs are under a floor: the first half a spacing in from its edge, the way across, then one each spacing on - each rib the
@@ -376,10 +384,10 @@ public static class Decks
         return ribs;
     }
 
-    private static double V(Point2D p, Vector2D across) => p.X * across.X + p.Y * across.Y;
+    internal static double V(Point2D p, Vector2D across) => p.X * across.X + p.Y * across.Y;
 
     /// <summary>Where a line along the ribs, so far across, is inside the floor: the stretches between its crossings of all the loops, even-odd.</summary>
-    private static List<(double From, double To)> Inside(IReadOnlyList<IReadOnlyList<Point2D>> loops, Vector2D along, Vector2D across, double v)
+    internal static List<(double From, double To)> Inside(IReadOnlyList<IReadOnlyList<Point2D>> loops, Vector2D along, Vector2D across, double v)
     {
         var crossings = new List<double>();
         foreach (var loop in loops)
@@ -399,7 +407,7 @@ public static class Decks
         return stretches;
     }
 
-    private static List<(double From, double To)> Overlap(IReadOnlyList<(double From, double To)> a, IReadOnlyList<(double From, double To)> b)
+    internal static List<(double From, double To)> Overlap(IReadOnlyList<(double From, double To)> a, IReadOnlyList<(double From, double To)> b)
     {
         var both = new List<(double, double)>();
         foreach (var x in a)

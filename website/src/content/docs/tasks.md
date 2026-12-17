@@ -1,0 +1,785 @@
+---
+title: "Every task, A to Z"
+description: "All 706 tasks in the documentation, by name."
+---
+<!-- generated from README.md by scripts/import-readme.mjs. Delete this line to edit the page by hand. -->
+
+Every task in the documentation by name, with the page it is on.
+
+## #
+
+- [3D view](/views/3d-views/#3d-view) – 3D views
+- [3D views and elevations on a sheet](/views/sheets/#3d-views-and-elevations-on-a-sheet) – Sheets and printing
+- [4D in IFC](/coordination/programme-and-cost/#4d-in-ifc) – Programme and cost
+
+## A
+
+- [A block of flats' outside walls](/regulations/homes/#a-block-of-flats-outside-walls) – Homes
+- [A colour legend on a sheet](/views/rooms-and-areas/#a-colour-legend-on-a-sheet) – Room colours and areas
+- [A column built into a wall](/architecture/columns/#a-column-built-into-a-wall) – Columns
+- [A column in a room](/architecture/columns/#a-column-in-a-room) – Columns
+- [A fireplace on each floor of one chimney](/architecture/eaves-gutters-chimneys/#a-fireplace-on-each-floor-of-one-chimney) – Eaves, gutters and chimneys
+- [A hall's narrowest width](/regulations/homes/#a-halls-narrowest-width) – Homes
+- [A lean-to's roof on its loads](/structure/analysis/#a-lean-tos-roof-on-its-loads) – Structural analysis
+- [A map round the building in 3D](/coordination/dwg-and-pictures/#a-map-round-the-building-in-3d) – DWG, DXF and pictures
+- [A picture on a sheet](/views/sheets/#a-picture-on-a-sheet) – Sheets and printing
+- [A plan on a second screen](/getting-started/working-in-the-app/#a-plan-on-a-second-screen) – Working in the app
+- [A ramp and what is round it](/architecture/ramps/#a-ramp-and-what-is-round-it) – Ramps
+- [A ramp in IFC](/architecture/ramps/#a-ramp-in-ifc) – Ramps
+- [A ribbon tab wider than the window](/getting-started/working-in-the-app/#a-ribbon-tab-wider-than-the-window) – Working in the app
+- [A room's view out](/visualise/people-and-daylight/#a-rooms-view-out) – People and daylight
+- [A schedule on a sheet](/views/schedules/#a-schedule-on-a-sheet) – Schedules
+- [A size worked out from parameters](/architecture/families/#a-size-worked-out-from-parameters) – Families
+- [A soffit](/architecture/floors-and-ceilings/#a-soffit) – Floors and ceilings
+- [A stair hung from a terrace stays there](/architecture/stairs/#a-stair-hung-from-a-terrace-stays-there) – Stairs
+- [A stair in IFC](/architecture/stairs/#a-stair-in-ifc) – Stairs
+- [A stair outside](/architecture/stairs/#a-stair-outside) – Stairs
+- [A stair through a roof](/architecture/stairs/#a-stair-through-a-roof) – Stairs
+- [A stair up every storey](/architecture/stairs/#a-stair-up-every-storey) – Stairs
+- [A thatched roof](/architecture/house-styles/#a-thatched-roof) – House styles
+- [A US colonial](/architecture/house-styles/#a-us-colonial) – House styles
+- [A US modern farmhouse](/architecture/house-styles/#a-us-modern-farmhouse) – House styles
+- [A US project's own catalogue](/getting-started/us-projects/#a-us-projects-own-catalogue) – US projects
+- [A US ranch house](/architecture/house-styles/#a-us-ranch-house) – House styles
+- [A visitable home, M4(1)](/regulations/homes/#a-visitable-home-m41) – Homes
+- [A void cutting the wall, floor or ceiling](/architecture/families/#a-void-cutting-the-wall-floor-or-ceiling) – Families
+- [A wheelchair user's storage and transfer space](/regulations/homes/#a-wheelchair-users-storage-and-transfer-space) – Homes
+- [Add a ceiling](/architecture/floors-and-ceilings/#add-a-ceiling) – Floors and ceilings
+- [Add a dormer in one click](/architecture/roofs/#add-a-dormer-in-one-click) – Roofs
+- [Add a gambrel, a barrel vault or any roof the same all along](/architecture/roofs/#add-a-gambrel-a-barrel-vault-or-any-roof-the-same-all-along) – Roofs
+- [Add a parameter](/architecture/families/#add-a-parameter) – Families
+- [Add a roof](/architecture/roofs/#add-a-roof) – Roofs
+- [Add a sweep or reveal to a wall type](/architecture/walls/#add-a-sweep-or-reveal-to-a-wall-type) – Walls
+- [Add downpipes](/architecture/eaves-gutters-chimneys/#add-downpipes) – Eaves, gutters and chimneys
+- [Alarm checks](/services/systems/#alarm-checks) – Systems and fittings
+- [Align to a line](/getting-started/selecting-and-editing/#align-to-a-line) – Selecting and editing
+- [An area schedule on a sheet](/views/rooms-and-areas/#an-area-schedule-on-a-sheet) – Room colours and areas
+- [An energy and overheating report](/services/heating-and-energy/#an-energy-and-overheating-report) – Heating and energy
+- [Analyse the structure here](/structure/analysis/#analyse-the-structure-here) – Structural analysis
+- [Anchor and splice the mullions](/architecture/curtain-walls/#anchor-and-splice-the-mullions) – Curtain walls
+- [Apartment buildings](/architecture/house-styles/#apartment-buildings) – House styles
+- [Arcs in a sketch](/architecture/families/#arcs-in-a-sketch) – Families
+- [Area plans](/views/rooms-and-areas/#area-plans) – Room colours and areas
+- [Array in a line](/getting-started/selecting-and-editing/#array-in-a-line) – Selecting and editing
+- [Audience seating, counters and hearing loops](/regulations/other-buildings/#audience-seating-counters-and-hearing-loops) – Buildings other than homes
+
+## B
+
+- [Bands of other materials in a wall type](/architecture/walls/#bands-of-other-materials-in-a-wall-type) – Walls
+- [Bars in a concrete frame](/structure/reinforcement/#bars-in-a-concrete-frame) – Reinforcement
+- [Base quantities in the IFC](/coordination/ifc/#base-quantities-in-the-ifc) – IFC
+- [Base quantities of the structure and services](/coordination/ifc/#base-quantities-of-the-structure-and-services) – IFC
+- [Basins, WCs and baths](/architecture/kitchens-and-bathrooms/#basins-wcs-and-baths) – Kitchens and bathrooms
+- [Bathroom checks](/architecture/kitchens-and-bathrooms/#bathroom-checks) – Kitchens and bathrooms
+- [Bay windows](/architecture/house-styles/#bay-windows) – House styles
+- [Bedhead services](/regulations/healthcare/#bedhead-services) – Healthcare
+- [Beds](/architecture/components/#beds) – Components
+- [Bend bars to BS 8666's shapes](/structure/reinforcement/#bend-bars-to-bs-8666s-shapes) – Reinforcement
+- [Big buildings stay quick](/getting-started/working-in-the-app/#big-buildings-stay-quick) – Working in the app
+- [Bill of quantities](/coordination/programme-and-cost/#bill-of-quantities) – Programme and cost
+- [Block out a building as a mass](/site/massing-and-planning/#block-out-a-building-as-a-mass) – Massing and planning
+- [Board and batten, shingles and stucco](/architecture/house-styles/#board-and-batten-shingles-and-stucco) – House styles
+- [Borrowing](/collaboration/worksharing/#borrowing) – Worksharing
+- [Brace a steel frame](/structure/framing/#brace-a-steel-frame) – Framing
+- [Brace a US house by the IRC](/structure/analysis/#brace-a-us-house-by-the-irc) – Structural analysis
+- [Branch ventilating pipes](/services/drainage/#branch-ventilating-pipes) – Drainage
+- [Bring the building back to a changed mass](/site/massing-and-planning/#bring-the-building-back-to-a-changed-mass) – Massing and planning
+- [Broadband in a new building](/regulations/other-buildings/#broadband-in-a-new-building) – Buildings other than homes
+- [Build a dormer from walls](/architecture/roofs/#build-a-dormer-from-walls) – Roofs
+- [Build a wall from tiers of other types](/architecture/walls/#build-a-wall-from-tiers-of-other-types) – Walls
+- [Build an eave](/architecture/eaves-gutters-chimneys/#build-an-eave) – Eaves, gutters and chimneys
+- [Build in cross laminated timber](/structure/structural-floors/#build-in-cross-laminated-timber) – Structural floors
+- [Buildings other than homes, by their own rules](/regulations/other-buildings/#buildings-other-than-homes-by-their-own-rules) – Buildings other than homes
+
+## C
+
+- [Cable trays](/services/electrical/#cable-trays) – Electrical
+- [Calculated fields](/views/schedules/#calculated-fields) – Schedules
+- [Call systems](/regulations/healthcare/#call-systems) – Healthcare
+- [Care homes](/regulations/healthcare/#care-homes) – Healthcare
+- [Carry a sweep onto more walls, or turn its ends](/architecture/walls/#carry-a-sweep-onto-more-walls-or-turn-its-ends) – Walls
+- [Cavities and cavity barriers](/regulations/other-buildings/#cavities-and-cavity-barriers) – Buildings other than homes
+- [Change a component type](/architecture/families/#change-a-component-type) – Families
+- [Change a curtain wall's grid or panels](/architecture/curtain-walls/#change-a-curtain-walls-grid-or-panels) – Curtain walls
+- [Change a dormer after it is built](/architecture/roofs/#change-a-dormer-after-it-is-built) – Roofs
+- [Change a family](/architecture/families/#change-a-family) – Families
+- [Change a floor's or ceiling's outline](/architecture/floors-and-ceilings/#change-a-floors-or-ceilings-outline) – Floors and ceilings
+- [Change a line in the sketch](/architecture/roofs/#change-a-line-in-the-sketch) – Roofs
+- [Change a roof edge](/architecture/roofs/#change-a-roof-edge) – Roofs
+- [Change a system](/services/systems/#change-a-system) – Systems and fittings
+- [Change a view's scale](/views/sheets/#change-a-views-scale) – Sheets and printing
+- [Change an eave's type](/architecture/eaves-gutters-chimneys/#change-an-eaves-type) – Eaves, gutters and chimneys
+- [Change an extruded roof's section](/architecture/roofs/#change-an-extruded-roofs-section) – Roofs
+- [Change how a corner joins](/architecture/walls/#change-how-a-corner-joins) – Walls
+- [Change how the eaves are cut](/architecture/roofs/#change-how-the-eaves-are-cut) – Roofs
+- [Change one eave's pitch or height](/architecture/roofs/#change-one-eaves-pitch-or-height) – Roofs
+- [Change one mullion](/architecture/curtain-walls/#change-one-mullion) – Curtain walls
+- [Change one roof window](/architecture/roofs/#change-one-roof-window) – Roofs
+- [Change the column while drawing it](/architecture/columns/#change-the-column-while-drawing-it) – Columns
+- [Change the type of several walls](/architecture/walls/#change-the-type-of-several-walls) – Walls
+- [Change what a column type is](/architecture/columns/#change-what-a-column-type-is) – Columns
+- [Charging electric vehicles](/regulations/homes/#charging-electric-vehicles) – Homes
+- [Check a chimney against the rules](/regulations/checking/#check-a-chimney-against-the-rules) – Checking the model
+- [Check a curtain wall against the rules](/regulations/checking/#check-a-curtain-wall-against-the-rules) – Checking the model
+- [Check a curtain wall's mullions](/architecture/curtain-walls/#check-a-curtain-walls-mullions) – Curtain walls
+- [Check a divided window](/architecture/doors-and-windows/#check-a-divided-window) – Doors and windows
+- [Check a door against the rules](/architecture/doors-and-windows/#check-a-door-against-the-rules) – Doors and windows
+- [Check a floor or roof against the rules](/regulations/checking/#check-a-floor-or-roof-against-the-rules) – Checking the model
+- [Check a new home for overheating: Approved Document O](/services/heating-and-energy/#check-a-new-home-for-overheating-approved-document-o) – Heating and energy
+- [Check a railing](/architecture/railings/#check-a-railing) – Railings and guarding
+- [Check a ramp against the regulations](/architecture/ramps/#check-a-ramp-against-the-regulations) – Ramps
+- [Check a retaining wall](/structure/analysis/#check-a-retaining-wall) – Structural analysis
+- [Check a stair against the regulations](/architecture/stairs/#check-a-stair-against-the-regulations) – Stairs
+- [Check a US project by its own rules](/getting-started/us-projects/#check-a-us-project-by-its-own-rules) – US projects
+- [Check a wall against the rules](/regulations/checking/#check-a-wall-against-the-rules) – Checking the model
+- [Check a window against the rules](/architecture/doors-and-windows/#check-a-window-against-the-rules) – Doors and windows
+- [Check an eave against the rules](/architecture/eaves-gutters-chimneys/#check-an-eave-against-the-rules) – Eaves, gutters and chimneys
+- [Check footings against the rules](/structure/foundations/#check-footings-against-the-rules) – Foundations
+- [Check gutters, downpipes and soffits against the rules](/regulations/checking/#check-gutters-downpipes-and-soffits-against-the-rules) – Checking the model
+- [Check it in a fire](/structure/analysis/#check-it-in-a-fire) – Structural analysis
+- [Check it is robust](/structure/analysis/#check-it-is-robust) – Structural analysis
+- [Check the clear space fittings need](/architecture/components/#check-the-clear-space-fittings-need) – Components
+- [Chilled water in files and IFC](/services/heating-and-energy/#chilled-water-in-files-and-ifc) – Heating and energy
+- [Chimney types](/architecture/eaves-gutters-chimneys/#chimney-types) – Eaves, gutters and chimneys
+- [Choose a fascia](/architecture/eaves-gutters-chimneys/#choose-a-fascia) – Eaves, gutters and chimneys
+- [Choose a gutter](/architecture/eaves-gutters-chimneys/#choose-a-gutter) – Eaves, gutters and chimneys
+- [Choose a soffit](/architecture/eaves-gutters-chimneys/#choose-a-soffit) – Eaves, gutters and chimneys
+- [Circuits in the US](/services/electrical/#circuits-in-the-us) – Electrical
+- [Cladding on a steel frame](/structure/analysis/#cladding-on-a-steel-frame) – Structural analysis
+- [Clash test against a linked model](/coordination/links/#clash-test-against-a-linked-model) – Linked models
+- [Clash test the services](/services/services-coordination/#clash-test-the-services) – Services coordination
+- [Classical columns](/architecture/columns/#classical-columns) – Columns
+- [Classification](/coordination/handover/#classification) – Handover
+- [Clean joins only between walls of one type](/architecture/walls/#clean-joins-only-between-walls-of-one-type) – Walls
+- [Clear spaces in an office's toilets](/regulations/other-buildings/#clear-spaces-in-an-offices-toilets) – Buildings other than homes
+- [Clearances round the electrics](/services/services-coordination/#clearances-round-the-electrics) – Services coordination
+- [Close a project](/getting-started/projects-and-files/#close-a-project) – Projects and files
+- [Cloud a change](/views/annotation/#cloud-a-change) – Annotation
+- [COBie](/coordination/handover/#cobie) – Handover
+- [COBie for the services](/services/services-coordination/#cobie-for-the-services) – Services coordination
+- [Colour the ground](/site/ground/#colour-the-ground) – The ground
+- [Colour the rooms](/views/rooms-and-areas/#colour-the-rooms) – Room colours and areas
+- [Columns move with the grid](/architecture/columns/#columns-move-with-the-grid) – Columns
+- [Compare two issues of a model](/coordination/clashes-and-issues/#compare-two-issues-of-a-model) – Clashes, issues and model health
+- [Compartment walls at the roof](/regulations/other-buildings/#compartment-walls-at-the-roof) – Buildings other than homes
+- [Compartmentation finished](/regulations/other-buildings/#compartmentation-finished) – Buildings other than homes
+- [Conditional formatting](/views/schedules/#conditional-formatting) – Schedules
+- [Conversions (material change of use)](/regulations/homes/#conversions-material-change-of-use) – Homes
+- [Cool a building with chilled water](/services/heating-and-energy/#cool-a-building-with-chilled-water) – Heating and energy
+- [Coordination Review](/coordination/links/#coordination-review) – Linked models
+- [Copy and paste](/getting-started/selecting-and-editing/#copy-and-paste) – Selecting and editing
+- [Copy/Monitor](/coordination/links/#copymonitor) – Linked models
+- [Copying, mirroring and moving levels](/architecture/stairs/#copying-mirroring-and-moving-levels) – Stairs
+- [Corridors and services through cavity barriers](/regulations/other-buildings/#corridors-and-services-through-cavity-barriers) – Buildings other than homes
+- [Cost the model](/coordination/programme-and-cost/#cost-the-model) – Programme and cost
+- [Count furniture and fittings room by room](/architecture/components/#count-furniture-and-fittings-room-by-room) – Components
+- [Crop a plan](/views/plans/#crop-a-plan) – Plans
+- [Curve or straighten a wall](/architecture/walls/#curve-or-straighten-a-wall) – Walls
+- [Curved railings](/architecture/railings/#curved-railings) – Railings and guarding
+- [Cut a chimney, flue or shaft opening](/architecture/roofs/#cut-a-chimney-flue-or-shaft-opening) – Roofs
+- [Cut a hole in a floor](/architecture/floors-and-ceilings/#cut-a-hole-in-a-floor) – Floors and ceilings
+- [Cut a hole of any shape in a roof](/architecture/roofs/#cut-a-hole-of-any-shape-in-a-roof) – Roofs
+- [Cut a hole through a wall](/architecture/walls/#cut-a-hole-through-a-wall) – Walls
+- [Cut a roof off flat](/architecture/roofs/#cut-a-roof-off-flat) – Roofs
+- [Cut a section](/views/sections-and-elevations/#cut-a-section) – Sections and elevations
+- [Cut a void](/architecture/families/#cut-a-void) – Families
+- [Cut an opening square to a roof's slope](/architecture/roofs/#cut-an-opening-square-to-a-roofs-slope) – Roofs
+- [Cut openings for the services](/services/services-coordination/#cut-openings-for-the-services) – Services coordination
+- [Cut the 3D view with a section box](/views/3d-views/#cut-the-3d-view-with-a-section-box) – 3D views
+
+## D
+
+- [Daylight and sunlight](/visualise/people-and-daylight/#daylight-and-sunlight) – People and daylight
+- [Delete](/getting-started/selecting-and-editing/#delete) – Selecting and editing
+- [Design a home's circuits](/services/electrical/#design-a-homes-circuits) – Electrical
+- [Design it for an earthquake](/structure/analysis/#design-it-for-an-earthquake) – Structural analysis
+- [Design options](/views/view-control/#design-options) – View control
+- [Detail level](/views/view-control/#detail-level) – View control
+- [Detail level by view](/views/view-control/#detail-level-by-view) – View control
+- [Dimension](/views/annotation/#dimension) – Annotation
+- [Dimension a run of walls](/views/annotation/#dimension-a-run-of-walls) – Annotation
+- [Dimension styles](/views/annotation/#dimension-styles) – Annotation
+- [Divide a window with mullions and a transom](/architecture/doors-and-windows/#divide-a-window-with-mullions-and-a-transom) – Doors and windows
+- [Does a room have the windows it needs](/architecture/doors-and-windows/#does-a-room-have-the-windows-it-needs) – Doors and windows
+- [Doors on escape routes finished](/regulations/other-buildings/#doors-on-escape-routes-finished) – Buildings other than homes
+- [Doors, corridors and lobbies in buildings other than homes](/regulations/other-buildings/#doors-corridors-and-lobbies-in-buildings-other-than-homes) – Buildings other than homes
+- [Doors, escape lighting and exit signs in buildings other than homes](/regulations/other-buildings/#doors-escape-lighting-and-exit-signs-in-buildings-other-than-homes) – Buildings other than homes
+- [Drafting views](/views/annotation/#drafting-views) – Annotation
+- [Drainage in costs and IFC](/services/drainage/#drainage-in-costs-and-ifc) – Drainage
+- [Draw a column's own section](/architecture/columns/#draw-a-columns-own-section) – Columns
+- [Draw a component of your own](/architecture/families/#draw-a-component-of-your-own) – Families
+- [Draw a curtain wall](/architecture/curtain-walls/#draw-a-curtain-wall) – Curtain walls
+- [Draw a curved wall](/architecture/walls/#draw-a-curved-wall) – Walls
+- [Draw a freehand wall](/architecture/walls/#draw-a-freehand-wall) – Walls
+- [Draw a gridline](/architecture/levels-and-grids/#draw-a-gridline) – Levels and grids
+- [Draw a round roof](/architecture/roofs/#draw-a-round-roof) – Roofs
+- [Draw a spline wall](/architecture/walls/#draw-a-spline-wall) – Walls
+- [Draw a stair down, or in 3D](/architecture/stairs/#draw-a-stair-down-or-in-3d) – Stairs
+- [Draw a wall](/architecture/walls/#draw-a-wall) – Walls
+- [Draw a wall going down](/architecture/walls/#draw-a-wall-going-down) – Walls
+- [Draw a whole shape of walls](/architecture/walls/#draw-a-whole-shape-of-walls) – Walls
+- [Draw and size ducts](/services/ventilation/#draw-and-size-ducts) – Ventilation
+- [Draw arcs other ways](/architecture/walls/#draw-arcs-other-ways) – Walls
+- [Draw detail lines](/views/annotation/#draw-detail-lines) – Annotation
+- [Draw half an ellipse](/architecture/walls/#draw-half-an-ellipse) – Walls
+- [Draw pipes](/services/water/#draw-pipes) – Water
+- [Draw the property line](/site/massing-and-planning/#draw-the-property-line) – Massing and planning
+- [Draw the services plans](/services/systems/#draw-the-services-plans) – Systems and fittings
+- [Draw to a dimension rather than by eye](/architecture/columns/#draw-to-a-dimension-rather-than-by-eye) – Columns
+- [Draw your own sweep profile](/architecture/walls/#draw-your-own-sweep-profile) – Walls
+- [Drive a solid by formulas](/architecture/families/#drive-a-solid-by-formulas) – Families
+- [Ducts through fire-separating walls and floors](/services/ventilation/#ducts-through-fire-separating-walls-and-floors) – Ventilation
+
+## E
+
+- [Each component its own values](/architecture/families/#each-component-its-own-values) – Families
+- [Edit a group](/getting-started/selecting-and-editing/#edit-a-group) – Selecting and editing
+- [Edit materials and their faces](/visualise/materials-and-rendering/#edit-materials-and-their-faces) – Materials and rendering
+- [Edit several elements at once](/getting-started/selecting-and-editing/#edit-several-elements-at-once) – Selecting and editing
+- [Edit the ground's points](/site/ground/#edit-the-grounds-points) – The ground
+- [Edit the lines of any sketch](/architecture/roofs/#edit-the-lines-of-any-sketch) – Roofs
+- [Editing requests](/collaboration/worksharing/#editing-requests) – Worksharing
+- [Electricity for escape and firefighting](/regulations/other-buildings/#electricity-for-escape-and-firefighting) – Buildings other than homes
+- [Electrics in costs, files and IFC](/services/services-coordination/#electrics-in-costs-files-and-ifc) – Services coordination
+- [Elevations](/views/sections-and-elevations/#elevations) – Sections and elevations
+- [Equal (EQ) strings](/views/annotation/#equal-eq-strings) – Annotation
+- [Escape across a storey in buildings other than homes](/regulations/other-buildings/#escape-across-a-storey-in-buildings-other-than-homes) – Buildings other than homes
+- [Escape by storey](/regulations/homes/#escape-by-storey) – Homes
+- [Escape over flat roofs](/regulations/other-buildings/#escape-over-flat-roofs) – Buildings other than homes
+- [Escape stairs finished](/regulations/other-buildings/#escape-stairs-finished) – Buildings other than homes
+- [Escape stairs in buildings other than homes](/regulations/other-buildings/#escape-stairs-in-buildings-other-than-homes) – Buildings other than homes
+- [Every part measured, made of what it is, and coded](/coordination/ifc/#every-part-measured-made-of-what-it-is-and-coded) – IFC
+- [Export a plan as DWG or DXF](/coordination/dwg-and-pictures/#export-a-plan-as-dwg-or-dxf) – DWG, DXF and pictures
+- [Export a sheet as DWG or DXF](/coordination/dwg-and-pictures/#export-a-sheet-as-dwg-or-dxf) – DWG, DXF and pictures
+- [Export a sheet as PDF](/views/sheets/#export-a-sheet-as-pdf) – Sheets and printing
+- [Export gbXML](/services/services-coordination/#export-gbxml) – Services coordination
+- [Export IFC2x3](/coordination/ifc/#export-ifc2x3) – IFC
+- [Export the model as IFC](/coordination/ifc/#export-the-model-as-ifc) – IFC
+- [Export the whole set](/views/sheets/#export-the-whole-set) – Sheets and printing
+- [External escape stairs](/regulations/other-buildings/#external-escape-stairs) – Buildings other than homes
+
+## F
+
+- [Fill a region](/views/annotation/#fill-a-region) – Annotation
+- [Fill patterns of your own](/views/annotation/#fill-patterns-of-your-own) – Annotation
+- [Final exits, lift wells, refuse stores and store rooms in buildings other than homes](/regulations/other-buildings/#final-exits-lift-wells-refuse-stores-and-store-rooms-in-buildings-other-than-homes) – Buildings other than homes
+- [Find clashes](/coordination/clashes-and-issues/#find-clashes) – Clashes, issues and model health
+- [Find what can be done to a selection](/getting-started/selecting-and-editing/#find-what-can-be-done-to-a-selection) – Selecting and editing
+- [Fire ratings said](/regulations/checking/#fire-ratings-said) – Checking the model
+- [Fire separation in a block of flats](/regulations/homes/#fire-separation-in-a-block-of-flats) – Homes
+- [Fire separation in buildings other than homes](/regulations/other-buildings/#fire-separation-in-buildings-other-than-homes) – Buildings other than homes
+- [Fire service access](/regulations/homes/#fire-service-access) – Homes
+- [Fire service access to buildings other than homes](/regulations/other-buildings/#fire-service-access-to-buildings-other-than-homes) – Buildings other than homes
+- [Fire spread over and through a building other than a home](/regulations/other-buildings/#fire-spread-over-and-through-a-building-other-than-a-home) – Buildings other than homes
+- [Fire sprinklers](/services/heating-and-energy/#fire-sprinklers) – Heating and energy
+- [Firefighting shafts](/regulations/other-buildings/#firefighting-shafts) – Buildings other than homes
+- [Fit out a kitchen](/architecture/kitchens-and-bathrooms/#fit-out-a-kitchen) – Kitchens and bathrooms
+- [Fit out an accessible toilet](/regulations/other-buildings/#fit-out-an-accessible-toilet) – Buildings other than homes
+- [Flats and houses](/views/rooms-and-areas/#flats-and-houses) – Room colours and areas
+- [Flats in a building of another use](/regulations/other-buildings/#flats-in-a-building-of-another-use) – Buildings other than homes
+- [Flights and landings](/architecture/ramps/#flights-and-landings) – Ramps
+- [Flip a component left for right](/architecture/components/#flip-a-component-left-for-right) – Components
+- [Flip a door](/architecture/doors-and-windows/#flip-a-door) – Doors and windows
+- [Flip a section](/views/sections-and-elevations/#flip-a-section) – Sections and elevations
+- [Flip a wall inside-out](/architecture/walls/#flip-a-wall-inside-out) – Walls
+- [Flip the wall you are drawing](/architecture/walls/#flip-the-wall-you-are-drawing) – Walls
+- [Floors against a curtain wall](/architecture/floors-and-ceilings/#floors-against-a-curtain-wall) – Floors and ceilings
+- [Floors and roofs stop at the walls](/architecture/floors-and-ceilings/#floors-and-roofs-stop-at-the-walls) – Floors and ceilings
+- [Floors divide the walls through them, and make storeys](/architecture/floors-and-ceilings/#floors-divide-the-walls-through-them-and-make-storeys) – Floors and ceilings
+- [Floors that make storeys](/architecture/levels-and-grids/#floors-that-make-storeys) – Levels and grids
+- [Flute a shaft](/architecture/columns/#flute-a-shaft) – Columns
+- [Frame a curtain wall type's lines](/architecture/curtain-walls/#frame-a-curtain-wall-types-lines) – Curtain walls
+- [Frame walls with studs](/architecture/walls/#frame-walls-with-studs) – Walls
+- [Frame with beams and joists](/structure/framing/#frame-with-beams-and-joists) – Framing
+- [Furniture against the walls](/architecture/components/#furniture-against-the-walls) – Components
+
+## G
+
+- [Get around the board](/architecture/columns/#get-around-the-board) – Columns
+- [Get your work back after a crash](/getting-started/projects-and-files/#get-your-work-back-after-a-crash) – Projects and files
+- [Give a column a base and a capital](/architecture/columns/#give-a-column-a-base-and-a-capital) – Columns
+- [Give a wall a gable, steps or a notch](/architecture/walls/#give-a-wall-a-gable-steps-or-a-notch) – Walls
+- [Glass in fire doors and screens, refuse stores and the way out of a stair](/regulations/homes/#glass-in-fire-doors-and-screens-refuse-stores-and-the-way-out-of-a-stair) – Homes
+- [Glass, windows and doors as guarding](/architecture/railings/#glass-windows-and-doors-as-guarding) – Railings and guarding
+- [Glaze a gable end up to the roof](/architecture/curtain-walls/#glaze-a-gable-end-up-to-the-roof) – Curtain walls
+- [Glazing bars](/architecture/doors-and-windows/#glazing-bars) – Doors and windows
+- [Grade a pad](/site/ground/#grade-a-pad) – The ground
+- [Gridlines and columns](/architecture/levels-and-grids/#gridlines-and-columns) – Levels and grids
+- [Group clashes](/coordination/clashes-and-issues/#group-clashes) – Clashes, issues and model health
+- [Guard a balcony or terrace](/architecture/railings/#guard-a-balcony-or-terrace) – Railings and guarding
+- [Guarding measured from the floor](/architecture/railings/#guarding-measured-from-the-floor) – Railings and guarding
+- [Gyms, and floors loaded by their use](/regulations/other-buildings/#gyms-and-floors-loaded-by-their-use) – Buildings other than homes
+
+## H
+
+- [Half-timbering and curved clay tiles](/architecture/house-styles/#half-timbering-and-curved-clay-tiles) – House styles
+- [Hand the asset data on](/coordination/handover/#hand-the-asset-data-on) – Handover
+- [Hand the calculations to whoever checks them](/structure/analysis/#hand-the-calculations-to-whoever-checks-them) – Structural analysis
+- [Handrail details](/architecture/stairs/#handrail-details) – Stairs
+- [Healthcare acoustics](/regulations/healthcare/#healthcare-acoustics) – Healthcare
+- [Healthcare basins and windows](/regulations/healthcare/#healthcare-basins-and-windows) – Healthcare
+- [Healthcare circulation](/regulations/healthcare/#healthcare-circulation) – Healthcare
+- [Healthcare clinical spaces](/regulations/healthcare/#healthcare-clinical-spaces) – Healthcare
+- [Healthcare finishes](/regulations/healthcare/#healthcare-finishes) – Healthcare
+- [Healthcare sanitary spaces](/regulations/healthcare/#healthcare-sanitary-spaces) – Healthcare
+- [Healthcare ventilation](/regulations/healthcare/#healthcare-ventilation) – Healthcare
+- [Healthcare WCs, baths and showers](/regulations/healthcare/#healthcare-wcs-baths-and-showers) – Healthcare
+- [Heat a room](/services/heating-and-energy/#heat-a-room) – Heating and energy
+- [Heat sources and what the rules ask of the heating](/services/heating-and-energy/#heat-sources-and-what-the-rules-ask-of-the-heating) – Heating and energy
+- [Heat with oil](/regulations/homes/#heat-with-oil) – Homes
+- [Heating in files and IFC](/services/heating-and-energy/#heating-in-files-and-ifc) – Heating and energy
+- [Hide the floors behind a curtain wall](/architecture/floors-and-ceilings/#hide-the-floors-behind-a-curtain-wall) – Floors and ceilings
+- [Hide walls by function](/architecture/walls/#hide-walls-by-function) – Walls
+- [Hold a column clear of what it meets](/architecture/columns/#hold-a-column-clear-of-what-it-meets) – Columns
+- [Holes in an extrusion](/architecture/families/#holes-in-an-extrusion) – Families
+- [Hospital critical care](/regulations/healthcare/#hospital-critical-care) – Healthcare
+- [Hospital in-patient rooms](/regulations/healthcare/#hospital-in-patient-rooms) – Healthcare
+- [Hospitals](/regulations/healthcare/#hospitals) – Healthcare
+- [Hotel bedrooms](/regulations/other-buildings/#hotel-bedrooms) – Buildings other than homes
+- [How a brick chimney is built](/architecture/eaves-gutters-chimneys/#how-a-brick-chimney-is-built) – Eaves, gutters and chimneys
+- [How a dormer sits in the house](/architecture/roofs/#how-a-dormer-sits-in-the-house) – Roofs
+- [How a storey is planned for escape](/regulations/other-buildings/#how-a-storey-is-planned-for-escape) – Buildings other than homes
+- [How each detail level draws a wall](/views/view-control/#how-each-detail-level-draws-a-wall) – View control
+- [How healthcare rooms are read](/regulations/healthcare/#how-healthcare-rooms-are-read) – Healthcare
+- [How high it stands](/architecture/eaves-gutters-chimneys/#how-high-it-stands) – Eaves, gutters and chimneys
+- [How much water the house uses](/services/water/#how-much-water-the-house-uses) – Water
+
+## I
+
+- [IFC walls, gridlines and furniture](/coordination/ifc/#ifc-walls-gridlines-and-furniture) – IFC
+- [IFC with links](/coordination/links/#ifc-with-links) – Linked models
+- [Infection control](/regulations/healthcare/#infection-control) – Healthcare
+- [Inner rooms and corridors in buildings other than homes](/regulations/other-buildings/#inner-rooms-and-corridors-in-buildings-other-than-homes) – Buildings other than homes
+- [Insulate intake and exhaust ducts](/services/ventilation/#insulate-intake-and-exhaust-ducts) – Ventilation
+- [IPMS component areas](/views/rooms-and-areas/#ipms-component-areas) – Room colours and areas
+- [Is the dwelling big enough](/regulations/checking/#is-the-dwelling-big-enough) – Checking the model
+- [Is the kitchen well laid out](/architecture/kitchens-and-bathrooms/#is-the-kitchen-well-laid-out) – Kitchens and bathrooms
+- [Its sizes](/architecture/rooms/#its-sizes) – Rooms
+
+## J
+
+- [Join a new wall to the wall it lies against](/architecture/walls/#join-a-new-wall-to-the-wall-it-lies-against) – Walls
+- [Join a roof by extrusion to another](/architecture/roofs/#join-a-roof-by-extrusion-to-another) – Roofs
+- [Join two parallel walls near each other](/architecture/walls/#join-two-parallel-walls-near-each-other) – Walls
+
+## K
+
+- [Keep a 3D view by name](/views/3d-views/#keep-a-3d-view-by-name) – 3D views
+- [Keep a door clear of the eaves](/architecture/curtain-walls/#keep-a-door-clear-of-the-eaves) – Curtain walls
+- [Keep fire from spreading over the boundary](/site/massing-and-planning/#keep-fire-from-spreading-over-the-boundary) – Massing and planning
+- [Keep walls joined at a corner when moving them](/architecture/walls/#keep-walls-joined-at-a-corner-when-moving-them) – Walls
+- [Kerbs, handrails and guarding](/architecture/ramps/#kerbs-handrails-and-guarding) – Ramps
+- [Key schedules](/views/schedules/#key-schedules) – Schedules
+- [Keynote](/views/annotation/#keynote) – Annotation
+- [Keynote legend](/views/annotation/#keynote-legend) – Annotation
+- [Kitchen planning checks](/architecture/kitchens-and-bathrooms/#kitchen-planning-checks) – Kitchens and bathrooms
+
+## L
+
+- [Label a stair](/architecture/stairs/#label-a-stair) – Stairs
+- [Lay a composite floor on a steel deck](/structure/structural-floors/#lay-a-composite-floor-on-a-steel-deck) – Structural floors
+- [Lay a flat roof's falls by hand](/architecture/roofs/#lay-a-flat-roofs-falls-by-hand) – Roofs
+- [Lay a floor](/architecture/floors-and-ceilings/#lay-a-floor) – Floors and ceilings
+- [Lay a hollowcore floor](/structure/structural-floors/#lay-a-hollowcore-floor) – Structural floors
+- [Lay the drainage](/services/drainage/#lay-the-drainage) – Drainage
+- [Lay the ground out](/site/ground/#lay-the-ground-out) – The ground
+- [Lean or taper a wall](/architecture/walls/#lean-or-taper-a-wall) – Walls
+- [Level the eaves of a roof](/architecture/roofs/#level-the-eaves-of-a-roof) – Roofs
+- [Levels that are not storeys](/architecture/levels-and-grids/#levels-that-are-not-storeys) – Levels and grids
+- [Lifts](/regulations/other-buildings/#lifts) – Buildings other than homes
+- [Light each room](/services/electrical/#light-each-room) – Electrical
+- [Light or dark theme](/getting-started/working-in-the-app/#light-or-dark-theme) – Working in the app
+- [Line a wall up with a thicker one](/architecture/walls/#line-a-wall-up-with-a-thicker-one) – Walls
+- [Line every face of a room](/architecture/walls/#line-every-face-of-a-room) – Walls
+- [Line one face of a wall](/architecture/walls/#line-one-face-of-a-wall) – Walls
+- [Link a DWG or DXF](/coordination/dwg-and-pictures/#link-a-dwg-or-dxf) – DWG, DXF and pictures
+- [Link a model](/coordination/links/#link-a-model) – Linked models
+- [Links in sections, elevations and sheets](/coordination/links/#links-in-sections-elevations-and-sheets) – Linked models
+- [Links inside a linked model](/coordination/links/#links-inside-a-linked-model) – Linked models
+- [Living and dining](/architecture/components/#living-and-dining) – Components
+- [Load a 3D model as a component](/architecture/families/#load-a-3d-model-as-a-component) – Families
+- [Load a light's photometric data](/services/electrical/#load-a-lights-photometric-data) – Electrical
+- [Load the structure and combine the loads](/structure/analysis/#load-the-structure-and-combine-the-loads) – Structural analysis
+- [Loads](/architecture/railings/#loads) – Railings and guarding
+- [Lock a dimension](/views/annotation/#lock-a-dimension) – Annotation
+- [Lock two walls lying against each other](/architecture/walls/#lock-two-walls-lying-against-each-other) – Walls
+- [Loft conversions](/architecture/stairs/#loft-conversions) – Stairs
+- [Log walls](/architecture/walls/#log-walls) – Walls
+- [Long jobs](/getting-started/working-in-the-app/#long-jobs) – Working in the app
+
+## M
+
+- [Make a building from a mass's faces](/site/massing-and-planning/#make-a-building-from-a-masss-faces) – Massing and planning
+- [Make a callout](/views/sections-and-elevations/#make-a-callout) – Sections and elevations
+- [Make a camera view](/views/3d-views/#make-a-camera-view) – 3D views
+- [Make a column taper, twist or lean](/architecture/columns/#make-a-column-taper-twist-or-lean) – Columns
+- [Make a construction programme](/coordination/programme-and-cost/#make-a-construction-programme) – Programme and cost
+- [Make a flat roof drain](/architecture/roofs/#make-a-flat-roof-drain) – Roofs
+- [Make a group](/getting-started/selecting-and-editing/#make-a-group) – Selecting and editing
+- [Make a ramp pass](/architecture/ramps/#make-a-ramp-pass) – Ramps
+- [Make a stair pass](/architecture/stairs/#make-a-stair-pass) – Stairs
+- [Make a system](/services/systems/#make-a-system) – Systems and fittings
+- [Make a type of your own](/architecture/components/#make-a-type-of-your-own) – Components
+- [Make a walkthrough](/visualise/materials-and-rendering/#make-a-walkthrough) – Materials and rendering
+- [Make a wall an exact length or height](/architecture/walls/#make-a-wall-an-exact-length-or-height) – Walls
+- [Make a wall follow the floor or roof above](/architecture/walls/#make-a-wall-follow-the-floor-or-roof-above) – Walls
+- [Make an interior elevation](/views/sections-and-elevations/#make-an-interior-elevation) – Sections and elevations
+- [Make one wall of two in line](/architecture/curtain-walls/#make-one-wall-of-two-in-line) – Curtain walls
+- [Make or edit a curtain wall type](/architecture/curtain-walls/#make-or-edit-a-curtain-wall-type) – Curtain walls
+- [Make or edit a wall type](/architecture/walls/#make-or-edit-a-wall-type) – Walls
+- [Manage levels](/architecture/levels-and-grids/#manage-levels) – Levels and grids
+- [Manage links](/coordination/links/#manage-links) – Linked models
+- [Mark glass so it is seen](/architecture/doors-and-windows/#mark-glass-so-it-is-seen) – Doors and windows
+- [Means of escape](/regulations/homes/#means-of-escape) – Homes
+- [Measure a curved wall](/views/annotation/#measure-a-curved-wall) – Annotation
+- [Measure an angle](/views/annotation/#measure-an-angle) – Annotation
+- [Medical gases](/regulations/healthcare/#medical-gases) – Healthcare
+- [Medical locations' circuits](/regulations/healthcare/#medical-locations-circuits) – Healthcare
+- [Medical locations' lighting](/regulations/healthcare/#medical-locations-lighting) – Healthcare
+- [Mirror](/getting-started/selecting-and-editing/#mirror) – Selecting and editing
+- [Mirror a curtain wall door](/architecture/curtain-walls/#mirror-a-curtain-wall-door) – Curtain walls
+- [Model Readiness](/coordination/clashes-and-issues/#model-readiness) – Clashes, issues and model health
+- [Model the ground](/site/ground/#model-the-ground) – The ground
+- [Move a component to a different host](/architecture/components/#move-a-component-to-a-different-host) – Components
+- [Move a component to a different level](/architecture/components/#move-a-component-to-a-different-level) – Components
+- [Move a door to another wall](/architecture/doors-and-windows/#move-a-door-to-another-wall) – Doors and windows
+- [Move a panel](/architecture/curtain-walls/#move-a-panel) – Curtain walls
+- [Move a roof window](/architecture/roofs/#move-a-roof-window) – Roofs
+- [Move a view on a sheet](/views/sheets/#move-a-view-on-a-sheet) – Sheets and printing
+- [Move by dragging](/getting-started/selecting-and-editing/#move-by-dragging) – Selecting and editing
+- [Mullion types](/architecture/curtain-walls/#mullion-types) – Curtain walls
+
+## N
+
+- [Name and number a room](/architecture/rooms/#name-and-number-a-room) – Rooms
+- [New sheet](/views/sheets/#new-sheet) – Sheets and printing
+- [Notches and holes in joists](/services/services-coordination/#notches-and-holes-in-joists) – Services coordination
+- [Nudge with the arrow keys](/getting-started/selecting-and-editing/#nudge-with-the-arrow-keys) – Selecting and editing
+- [Nurseries](/regulations/healthcare/#nurseries) – Healthcare
+
+## O
+
+- [Offices and banks](/regulations/other-buildings/#offices-and-banks) – Buildings other than homes
+- [Offset a wall](/getting-started/selecting-and-editing/#offset-a-wall) – Selecting and editing
+- [Open .bimx files by double-clicking](/getting-started/projects-and-files/#open-bimx-files-by-double-clicking) – Projects and files
+- [Open a curtain wall door](/architecture/curtain-walls/#open-a-curtain-wall-door) – Curtain walls
+- [Open a project](/getting-started/projects-and-files/#open-a-project) – Projects and files
+- [Open a project saved by another version](/getting-started/projects-and-files/#open-a-project-saved-by-another-version) – Projects and files
+- [Open a project with something wrong in it](/getting-started/projects-and-files/#open-a-project-with-something-wrong-in-it) – Projects and files
+- [Open an IFC file](/coordination/ifc/#open-an-ifc-file) – IFC
+- [Open an IFC file from another program](/getting-started/projects-and-files/#open-an-ifc-file-from-another-program) – Projects and files
+- [Open or shut a door or window](/architecture/doors-and-windows/#open-or-shut-a-door-or-window) – Doors and windows
+- [Open the sheet view](/views/sheets/#open-the-sheet-view) – Sheets and printing
+- [Orbit / pan / zoom in 3D](/views/3d-views/#orbit--pan--zoom-in-3d) – 3D views
+
+## P
+
+- [Paint a wall's face](/visualise/materials-and-rendering/#paint-a-walls-face) – Materials and rendering
+- [Pan](/getting-started/working-in-the-app/#pan) – Working in the app
+- [Parking bays, cars and a wheelchair user](/site/ground/#parking-bays-cars-and-a-wheelchair-user) – The ground
+- [Part rooms where there is no wall](/architecture/rooms/#part-rooms-where-there-is-no-wall) – Rooms
+- [Parts](/architecture/walls/#parts) – Walls
+- [Paste onto another storey](/getting-started/selecting-and-editing/#paste-onto-another-storey) – Selecting and editing
+- [Phasing](/views/view-control/#phasing) – View control
+- [Pick a door's design](/architecture/doors-and-windows/#pick-a-doors-design) – Doors and windows
+- [Pick a window's kind](/architecture/doors-and-windows/#pick-a-windows-kind) – Doors and windows
+- [Pick and move a link on the plan](/coordination/links/#pick-and-move-a-link-on-the-plan) – Linked models
+- [Pick how walls are drawn](/architecture/walls/#pick-how-walls-are-drawn) – Walls
+- [Pick something under something else](/getting-started/selecting-and-editing/#pick-something-under-something-else) – Selecting and editing
+- [Pick the room colours](/views/rooms-and-areas/#pick-the-room-colours) – Room colours and areas
+- [Pin an element](/getting-started/selecting-and-editing/#pin-an-element) – Selecting and editing
+- [Pipe and duct fittings](/services/systems/#pipe-and-duct-fittings) – Systems and fittings
+- [Pipe and duct supports](/services/services-coordination/#pipe-and-duct-supports) – Services coordination
+- [Pipes and ducts follow what they meet](/services/water/#pipes-and-ducts-follow-what-they-meet) – Water
+- [Pipes in schedules, costs and IFC](/services/water/#pipes-in-schedules-costs-and-ifc) – Water
+- [Place a component](/architecture/components/#place-a-component) – Components
+- [Place a component on a wall face](/architecture/components/#place-a-component-on-a-wall-face) – Components
+- [Place a door](/architecture/doors-and-windows/#place-a-door) – Doors and windows
+- [Place a fitting of the services](/services/systems/#place-a-fitting-of-the-services) – Systems and fittings
+- [Place a room](/architecture/rooms/#place-a-room) – Rooms
+- [Place a view on a sheet](/views/sheets/#place-a-view-on-a-sheet) – Sheets and printing
+- [Place a window](/architecture/doors-and-windows/#place-a-window) – Doors and windows
+- [Place loads on the structure](/structure/analysis/#place-loads-on-the-structure) – Structural analysis
+- [Place walls on lines already drawn](/architecture/walls/#place-walls-on-lines-already-drawn) – Walls
+- [Plan and 3D side by side](/getting-started/working-in-the-app/#plan-and-3d-side-by-side) – Working in the app
+- [Plan views stay quick](/getting-started/working-in-the-app/#plan-views-stay-quick) – Working in the app
+- [Planning drawings](/site/massing-and-planning/#planning-drawings) – Massing and planning
+- [Plastic rooflights](/regulations/homes/#plastic-rooflights) – Homes
+- [Play the programme in 3D](/coordination/programme-and-cost/#play-the-programme-in-3d) – Programme and cost
+- [Print](/views/sheets/#print) – Sheets and printing
+- [Project and shared parameters](/coordination/handover/#project-and-shared-parameters) – Handover
+- [Pumped drainage and basements](/services/drainage/#pumped-drainage-and-basements) – Drainage
+- [Purge Unused](/coordination/clashes-and-issues/#purge-unused) – Clashes, issues and model health
+- [Push out or sweep an outline of your own](/architecture/families/#push-out-or-sweep-an-outline-of-your-own) – Families
+- [Put a column on a wall face](/architecture/columns/#put-a-column-on-a-wall-face) – Columns
+- [Put a corner point in a wall](/architecture/walls/#put-a-corner-point-in-a-wall) – Walls
+- [Put a door in a curtain wall](/architecture/curtain-walls/#put-a-door-in-a-curtain-wall) – Curtain walls
+- [Put a dormer in an eave](/architecture/roofs/#put-a-dormer-in-an-eave) – Roofs
+- [Put a map where the grid says, crop it, link it](/coordination/dwg-and-pictures/#put-a-map-where-the-grid-says-crop-it-link-it) – DWG, DXF and pictures
+- [Put a roof window in a roof](/architecture/roofs/#put-a-roof-window-in-a-roof) – Roofs
+- [Put a room drawn by eye into an exact shape](/architecture/walls/#put-a-room-drawn-by-eye-into-an-exact-shape) – Walls
+- [Put a sweep or reveal on some walls only](/architecture/walls/#put-a-sweep-or-reveal-on-some-walls-only) – Walls
+- [Put a window in a curtain wall](/architecture/curtain-walls/#put-a-window-in-a-curtain-wall) – Curtain walls
+- [Put fascias, gutters and soffits on a roof](/architecture/eaves-gutters-chimneys/#put-fascias-gutters-and-soffits-on-a-roof) – Eaves, gutters and chimneys
+- [Put in a beam](/structure/framing/#put-in-a-beam) – Framing
+- [Put in a raft](/structure/foundations/#put-in-a-raft) – Foundations
+- [Put in a ramp](/architecture/ramps/#put-in-a-ramp) – Ramps
+- [Put in a ramp in 3D](/architecture/ramps/#put-in-a-ramp-in-3d) – Ramps
+- [Put in a shower](/architecture/kitchens-and-bathrooms/#put-in-a-shower) – Kitchens and bathrooms
+- [Put in a stair](/architecture/stairs/#put-in-a-stair) – Stairs
+- [Put in a structural column](/structure/framing/#put-in-a-structural-column) – Framing
+- [Put in a truss](/structure/framing/#put-in-a-truss) – Framing
+- [Put in cars, people and trees](/site/ground/#put-in-cars-people-and-trees) – The ground
+- [Put in footings](/structure/foundations/#put-in-footings) – Foundations
+- [Put in piles and ground beams](/structure/foundations/#put-in-piles-and-ground-beams) – Foundations
+- [Put in the services](/services/systems/#put-in-the-services) – Systems and fittings
+- [Put the ground round the building](/site/ground/#put-the-ground-round-the-building) – The ground
+- [Put up a chimney](/architecture/eaves-gutters-chimneys/#put-up-a-chimney) – Eaves, gutters and chimneys
+- [Put up a railing](/architecture/railings/#put-up-a-railing) – Railings and guarding
+
+## R
+
+- [Radial array](/getting-started/selecting-and-editing/#radial-array) – Selecting and editing
+- [Rail the edges of a floor, balcony or terrace](/architecture/railings/#rail-the-edges-of-a-floor-balcony-or-terrace) – Railings and guarding
+- [Railing details](/architecture/railings/#railing-details) – Railings and guarding
+- [Railings and stairs](/architecture/railings/#railings-and-stairs) – Railings and guarding
+- [Railings in schedules and IFC](/architecture/railings/#railings-in-schedules-and-ifc) – Railings and guarding
+- [Raise issues and exchange them as BCF](/coordination/clashes-and-issues/#raise-issues-and-exchange-them-as-bcf) – Clashes, issues and model health
+- [Raise or sink a region](/site/ground/#raise-or-sink-a-region) – The ground
+- [Ramp types](/architecture/ramps/#ramp-types) – Ramps
+- [Rate the home's energy: SAP 10.3 and the Future Homes Standard](/services/heating-and-energy/#rate-the-homes-energy-sap-103-and-the-future-homes-standard) – Heating and energy
+- [Reaction to fire](/regulations/homes/#reaction-to-fire) – Homes
+- [Read heights](/site/ground/#read-heights) – The ground
+- [Reflected ceiling plans](/views/plans/#reflected-ceiling-plans) – Plans
+- [Reglaze a whole curtain wall](/architecture/curtain-walls/#reglaze-a-whole-curtain-wall) – Curtain walls
+- [Reinforce foundations and schedule the bars](/structure/reinforcement/#reinforce-foundations-and-schedule-the-bars) – Reinforcement
+- [Reload Latest](/collaboration/worksharing/#reload-latest) – Worksharing
+- [Render the 3D view](/visualise/materials-and-rendering/#render-the-3d-view) – Materials and rendering
+- [Rentable area (BOMA 2017)](/views/rooms-and-areas/#rentable-area-boma-2017) – Room colours and areas
+- [Reopen a roof's sketch](/architecture/roofs/#reopen-a-roofs-sketch) – Roofs
+- [Repeating details](/views/annotation/#repeating-details) – Annotation
+- [Reshape a spline wall](/architecture/walls/#reshape-a-spline-wall) – Walls
+- [Reshape a stair by its handles](/architecture/stairs/#reshape-a-stair-by-its-handles) – Stairs
+- [Reshape a wall](/architecture/walls/#reshape-a-wall) – Walls
+- [Reshape a whole roof](/architecture/roofs/#reshape-a-whole-roof) – Roofs
+- [Reshape by handles](/site/ground/#reshape-by-handles) – The ground
+- [Resize a panel](/architecture/curtain-walls/#resize-a-panel) – Curtain walls
+- [Restaurants and cafes](/regulations/other-buildings/#restaurants-and-cafes) – Buildings other than homes
+- [Results in US units](/getting-started/us-projects/#results-in-us-units) – US projects
+- [Revisions](/views/annotation/#revisions) – Annotation
+- [Revisions on a sheet](/views/annotation/#revisions-on-a-sheet) – Annotation
+- [Roof coverings near the boundary](/regulations/homes/#roof-coverings-near-the-boundary) – Homes
+- [Rooms under roofs](/architecture/rooms/#rooms-under-roofs) – Rooms
+- [Rotate](/getting-started/selecting-and-editing/#rotate) – Selecting and editing
+- [Run a slab edge along a floor](/architecture/floors-and-ceilings/#run-a-slab-edge-along-a-floor) – Floors and ceilings
+
+## S
+
+- [Safe water](/regulations/healthcare/#safe-water) – Healthcare
+- [Save a project](/getting-started/projects-and-files/#save-a-project) – Projects and files
+- [Say how a column sits against a wall](/architecture/columns/#say-how-a-column-sits-against-a-wall) – Columns
+- [Say how high it goes as you place it](/architecture/columns/#say-how-high-it-goes-as-you-place-it) – Columns
+- [Say how the column meets what it is attached to](/architecture/columns/#say-how-the-column-meets-what-it-is-attached-to) – Columns
+- [Scale](/getting-started/selecting-and-editing/#scale) – Selecting and editing
+- [Schedules of your own](/views/schedules/#schedules-of-your-own) – Schedules
+- [Schedules with links](/coordination/links/#schedules-with-links) – Linked models
+- [Scope boxes](/views/plans/#scope-boxes) – Plans
+- [Security of new homes](/regulations/homes/#security-of-new-homes) – Homes
+- [See a drain's long section](/services/drainage/#see-a-drains-long-section) – Drainage
+- [See a stair](/architecture/stairs/#see-a-stair) – Stairs
+- [See and change a ramp](/architecture/ramps/#see-and-change-a-ramp) – Ramps
+- [See every system](/services/systems/#see-every-system) – Systems and fittings
+- [See everything wrong with the model](/regulations/checking/#see-everything-wrong-with-the-model) – Checking the model
+- [See how it vibrates](/structure/analysis/#see-how-it-vibrates) – Structural analysis
+- [See inside in 3D](/views/3d-views/#see-inside-in-3d) – 3D views
+- [See the analytical model](/structure/analysis/#see-the-analytical-model) – Structural analysis
+- [See the model in its materials](/visualise/materials-and-rendering/#see-the-model-in-its-materials) – Materials and rendering
+- [See the storey below](/architecture/levels-and-grids/#see-the-storey-below) – Levels and grids
+- [Select all instances of a type](/getting-started/selecting-and-editing/#select-all-instances-of-a-type) – Selecting and editing
+- [Select an element](/getting-started/selecting-and-editing/#select-an-element) – Selecting and editing
+- [Select everything on this level](/getting-started/selecting-and-editing/#select-everything-on-this-level) – Selecting and editing
+- [Select one panel](/architecture/curtain-walls/#select-one-panel) – Curtain walls
+- [Select several elements](/getting-started/selecting-and-editing/#select-several-elements) – Selecting and editing
+- [Send the structure to an analysis program](/structure/analysis/#send-the-structure-to-an-analysis-program) – Structural analysis
+- [Services checks](/services/systems/#services-checks) – Systems and fittings
+- [Services from other programs' IFC](/services/services-coordination/#services-from-other-programs-ifc) – Services coordination
+- [Services to IFC](/services/systems/#services-to-ifc) – Systems and fittings
+- [Set a door's own properties](/architecture/doors-and-windows/#set-a-doors-own-properties) – Doors and windows
+- [Set a plan's scale or detail](/views/plans/#set-a-plans-scale-or-detail) – Plans
+- [Set a shopfront into a wall](/architecture/curtain-walls/#set-a-shopfront-into-a-wall) – Curtain walls
+- [Set how high a column is](/architecture/columns/#set-how-high-a-column-is) – Columns
+- [Set how it is held](/structure/analysis/#set-how-it-is-held) – Structural analysis
+- [Set one door's own size](/architecture/doors-and-windows/#set-one-doors-own-size) – Doors and windows
+- [Set which way a floor spans](/architecture/floors-and-ceilings/#set-which-way-a-floor-spans) – Floors and ceilings
+- [Set your own keyboard shortcuts](/getting-started/working-in-the-app/#set-your-own-keyboard-shortcuts) – Working in the app
+- [Shape a stair's steps](/architecture/stairs/#shape-a-stairs-steps) – Stairs
+- [Share a project](/collaboration/worksharing/#share-a-project) – Worksharing
+- [Shops and shopping centres](/regulations/other-buildings/#shops-and-shopping-centres) – Buildings other than homes
+- [Showers, changing rooms and bathrooms for wheelchair users](/regulations/other-buildings/#showers-changing-rooms-and-bathrooms-for-wheelchair-users) – Buildings other than homes
+- [Shutters](/architecture/house-styles/#shutters) – House styles
+- [Sign the drawing set](/views/sheets/#sign-the-drawing-set) – Sheets and printing
+- [Size and insulate the chilled water](/services/heating-and-energy/#size-and-insulate-the-chilled-water) – Heating and energy
+- [Size the gas](/services/heating-and-energy/#size-the-gas) – Heating and energy
+- [Size the heating pipes](/services/heating-and-energy/#size-the-heating-pipes) – Heating and energy
+- [Size the pipes](/services/water/#size-the-pipes) – Water
+- [Size the pipes in the US](/services/water/#size-the-pipes-in-the-us) – Water
+- [Slope a roof a way no edge says](/architecture/roofs/#slope-a-roof-a-way-no-edge-says) – Roofs
+- [Sloped glazing](/architecture/roofs/#sloped-glazing) – Roofs
+- [Small premises finished](/regulations/other-buildings/#small-premises-finished) – Buildings other than homes
+- [Small shops, offices and workshops](/regulations/other-buildings/#small-shops-offices-and-workshops) – Buildings other than homes
+- [Smoke alarms where they go](/services/electrical/#smoke-alarms-where-they-go) – Electrical
+- [Smoke control in flats, and basements' smoke outlets](/regulations/homes/#smoke-control-in-flats-and-basements-smoke-outlets) – Homes
+- [Sort a schedule by several fields](/views/schedules/#sort-a-schedule-by-several-fields) – Schedules
+- [Sound between homes](/regulations/homes/#sound-between-homes) – Homes
+- [Sound between hotel rooms](/regulations/other-buildings/#sound-between-hotel-rooms) – Buildings other than homes
+- [Split a wall](/architecture/walls/#split-a-wall) – Walls
+- [Split a wall with a gap](/architecture/walls/#split-a-wall-with-a-gap) – Walls
+- [Split an area plan by hand](/views/rooms-and-areas/#split-an-area-plan-by-hand) – Room colours and areas
+- [Split levels](/architecture/house-styles/#split-levels) – House styles
+- [Split part of a face off to paint it](/visualise/materials-and-rendering/#split-part-of-a-face-off-to-paint-it) – Materials and rendering
+- [Stair handrails](/architecture/stairs/#stair-handrails) – Stairs
+- [Stair openings and headroom](/architecture/stairs/#stair-openings-and-headroom) – Stairs
+- [Stair shapes](/architecture/stairs/#stair-shapes) – Stairs
+- [Stand a column](/architecture/columns/#stand-a-column) – Columns
+- [Stand a door upright in a slanted wall](/architecture/doors-and-windows/#stand-a-door-upright-in-a-slanted-wall) – Doors and windows
+- [Stand a wall on the wall below, or take it up to the wall above](/architecture/walls/#stand-a-wall-on-the-wall-below-or-take-it-up-to-the-wall-above) – Walls
+- [Stand columns at grid intersections](/architecture/columns/#stand-columns-at-grid-intersections) – Columns
+- [Start a new project](/getting-started/projects-and-files/#start-a-new-project) – Projects and files
+- [Start BIMDesigner](/getting-started/projects-and-files/#start-bimdesigner) – Projects and files
+- [Start from a ready-made section](/architecture/columns/#start-from-a-ready-made-section) – Columns
+- [Start the slope on the inside of the walls](/architecture/roofs/#start-the-slope-on-the-inside-of-the-walls) – Roofs
+- [Starting sizes](/getting-started/us-projects/#starting-sizes) – US projects
+- [Steel joints as objects](/structure/framing/#steel-joints-as-objects) – Framing
+- [Step footings up a slope](/structure/foundations/#step-footings-up-a-slope) – Foundations
+- [Stop drawing and clear the selection](/getting-started/selecting-and-editing/#stop-drawing-and-clear-the-selection) – Selecting and editing
+- [Storage and work](/architecture/components/#storage-and-work) – Components
+- [Storeys stand on their floor](/architecture/levels-and-grids/#storeys-stand-on-their-floor) – Levels and grids
+- [Storeys, the building and the site described](/coordination/ifc/#storeys-the-building-and-the-site-described) – IFC
+- [Sun in gardens](/visualise/people-and-daylight/#sun-in-gardens) – People and daylight
+- [Switch the lights](/services/electrical/#switch-the-lights) – Electrical
+- [Switch tool](/getting-started/working-in-the-app/#switch-tool) – Working in the app
+- [Synchronize with Central](/collaboration/worksharing/#synchronize-with-central) – Worksharing
+
+## T
+
+- [Tag an element](/views/annotation/#tag-an-element) – Annotation
+- [Take a column up to what is over it](/architecture/columns/#take-a-column-up-to-what-is-over-it) – Columns
+- [Take a roof line from something already drawn](/architecture/roofs/#take-a-roof-line-from-something-already-drawn) – Roofs
+- [Take a wall's top to a level](/architecture/walls/#take-a-walls-top-to-a-level) – Walls
+- [Take out part of a grid line](/architecture/curtain-walls/#take-out-part-of-a-grid-line) – Curtain walls
+- [Take the corners off a section](/architecture/columns/#take-the-corners-off-a-section) – Columns
+- [Take the model into Blender, Twinmotion, Lumion or Unreal](/visualise/materials-and-rendering/#take-the-model-into-blender-twinmotion-lumion-or-unreal) – Materials and rendering
+- [The 3D view on a second screen](/getting-started/working-in-the-app/#the-3d-view-on-a-second-screen) – Working in the app
+- [The asset register](/coordination/handover/#the-asset-register) – Handover
+- [The board and Size Circuits](/services/electrical/#the-board-and-size-circuits) – Electrical
+- [The engineer's own notes in the calculations](/structure/analysis/#the-engineers-own-notes-in-the-calculations) – Structural analysis
+- [The fireplace](/architecture/eaves-gutters-chimneys/#the-fireplace) – Eaves, gutters and chimneys
+- [The hall in front of a door](/regulations/homes/#the-hall-in-front-of-a-door) – Homes
+- [The Home User Guide](/coordination/handover/#the-home-user-guide) – Handover
+- [The keynote table](/views/annotation/#the-keynote-table) – Annotation
+- [The maintenance plan](/coordination/handover/#the-maintenance-plan) – Handover
+- [The operation and maintenance manual](/coordination/handover/#the-operation-and-maintenance-manual) – Handover
+- [The option bar](/architecture/ramps/#the-option-bar) – Ramps
+- [The people who work there](/regulations/other-buildings/#the-people-who-work-there) – Buildings other than homes
+- [The project's own settings](/getting-started/us-projects/#the-projects-own-settings) – US projects
+- [The services in the programme and the cost plan](/services/services-coordination/#the-services-in-the-programme-and-the-cost-plan) – Services coordination
+- [The space standard by GIA](/views/rooms-and-areas/#the-space-standard-by-gia) – Room colours and areas
+- [The template's doors](/architecture/doors-and-windows/#the-templates-doors) – Doors and windows
+- [The template's railings](/architecture/railings/#the-templates-railings) – Railings and guarding
+- [The template's wall types](/architecture/walls/#the-templates-wall-types) – Walls
+- [The way into a block of flats](/regulations/homes/#the-way-into-a-block-of-flats) – Homes
+- [The way into a building other than a home](/regulations/other-buildings/#the-way-into-a-building-other-than-a-home) – Buildings other than homes
+- [Three-phase circuits and armoured cable](/services/electrical/#three-phase-circuits-and-armoured-cable) – Electrical
+- [Toilets in offices and other buildings](/regulations/other-buildings/#toilets-in-offices-and-other-buildings) – Buildings other than homes
+- [Townhouses and duplexes](/architecture/house-styles/#townhouses-and-duplexes) – House styles
+- [Track progress against the plan](/coordination/programme-and-cost/#track-progress-against-the-plan) – Programme and cost
+- [Trapezoid and polygon walls](/architecture/walls/#trapezoid-and-polygon-walls) – Walls
+- [Trees and shrubs near the building](/site/ground/#trees-and-shrubs-near-the-building) – The ground
+- [Trees, cars and people on the ground](/site/ground/#trees-cars-and-people-on-the-ground) – The ground
+- [Trim or extend a wall](/getting-started/selecting-and-editing/#trim-or-extend-a-wall) – Selecting and editing
+- [Turn a component already placed](/architecture/components/#turn-a-component-already-placed) – Components
+- [Turn a corner in glass](/architecture/curtain-walls/#turn-a-corner-in-glass) – Curtain walls
+- [Turn the 3D view to a face, edge or corner](/views/3d-views/#turn-the-3d-view-to-a-face-edge-or-corner) – 3D views
+- [Type a dimension's value](/views/annotation/#type-a-dimensions-value) – Annotation
+- [Type a length while drawing](/getting-started/working-in-the-app/#type-a-length-while-drawing) – Working in the app
+- [Type lengths in either unit](/getting-started/us-projects/#type-lengths-in-either-unit) – US projects
+- [Types coded to Uniclass from the start](/coordination/ifc/#types-coded-to-uniclass-from-the-start) – IFC
+- [Types made from the family](/architecture/families/#types-made-from-the-family) – Families
+
+## U
+
+- [Undo and redo](/getting-started/selecting-and-editing/#undo-and-redo-1) – Selecting and editing
+- [Ungroup](/getting-started/selecting-and-editing/#ungroup) – Selecting and editing
+- [US kitchens](/architecture/kitchens-and-bathrooms/#us-kitchens) – Kitchens and bathrooms
+
+## V
+
+- [Valid IFC, and the last of where it is](/coordination/ifc/#valid-ifc-and-the-last-of-where-it-is) – IFC
+- [Valves on pipes](/services/water/#valves-on-pipes) – Water
+- [Ventilate a home with heat recovery](/services/ventilation/#ventilate-a-home-with-heat-recovery) – Ventilation
+- [Ventilate by continuous extract](/services/ventilation/#ventilate-by-continuous-extract) – Ventilation
+- [Ventilate naturally, with background ventilators](/services/ventilation/#ventilate-naturally-with-background-ventilators) – Ventilation
+- [Ventilation in costs, files and IFC](/services/services-coordination/#ventilation-in-costs-files-and-ifc) – Services coordination
+- [Ventilation in the heat loss](/services/ventilation/#ventilation-in-the-heat-loss) – Ventilation
+- [View filters](/views/view-control/#view-filters) – View control
+- [View templates](/views/view-control/#view-templates) – View control
+- [Views as tabs](/getting-started/working-in-the-app/#views-as-tabs) – Working in the app
+
+## W
+
+- [Walk as a person in the model](/visualise/people-and-daylight/#walk-as-a-person-in-the-model) – People and daylight
+- [Walk as someone](/visualise/people-and-daylight/#walk-as-someone) – People and daylight
+- [Walk through the model](/visualise/materials-and-rendering/#walk-through-the-model) – Materials and rendering
+- [Wall units, tall units, a hood and an island](/architecture/kitchens-and-bathrooms/#wall-units-tall-units-a-hood-and-an-island) – Kitchens and bathrooms
+- [Walls teed into a moved wall follow it](/architecture/walls/#walls-teed-into-a-moved-wall-follow-it) – Walls
+- [Walls that carry](/structure/analysis/#walls-that-carry) – Structural analysis
+- [What a bathroom must have](/architecture/kitchens-and-bathrooms/#what-a-bathroom-must-have) – Kitchens and bathrooms
+- [What a component on a slab does](/architecture/components/#what-a-component-on-a-slab-does) – Components
+- [What a cut in the middle leaves](/architecture/columns/#what-a-cut-in-the-middle-leaves) – Columns
+- [What a person sees](/visualise/people-and-daylight/#what-a-person-sees) – People and daylight
+- [What a right-click offers](/getting-started/selecting-and-editing/#what-a-right-click-offers) – Selecting and editing
+- [What a shaft cuts](/architecture/roofs/#what-a-shaft-cuts) – Roofs
+- [What a stair is for](/architecture/stairs/#what-a-stair-is-for) – Stairs
+- [What a stair meets](/architecture/stairs/#what-a-stair-meets) – Stairs
+- [What blocks a clear space](/architecture/components/#what-blocks-a-clear-space) – Components
+- [What carries the treads](/architecture/stairs/#what-carries-the-treads) – Stairs
+- [What fittings are made of](/coordination/ifc/#what-fittings-are-made-of) – IFC
+- [What flipping shows on a shut door](/architecture/doors-and-windows/#what-flipping-shows-on-a-shut-door) – Doors and windows
+- [What is in its Properties](/architecture/stairs/#what-is-in-its-properties) – Stairs
+- [What Open does to a window](/architecture/doors-and-windows/#what-open-does-to-a-window) – Doors and windows
+- [What shows at the outside of a corner](/architecture/walls/#what-shows-at-the-outside-of-a-corner) – Walls
+- [What the drainage is checked against](/services/drainage/#what-the-drainage-is-checked-against) – Drainage
+- [What the ground is checked for](/site/ground/#what-the-ground-is-checked-for) – The ground
+- [What the option bar sets](/architecture/walls/#what-the-option-bar-sets) – Walls
+- [What the pipes are checked against](/services/water/#what-the-pipes-are-checked-against) – Water
+- [What the services are checked against](/services/systems/#what-the-services-are-checked-against) – Systems and fittings
+- [What the wall does at a column](/architecture/columns/#what-the-wall-does-at-a-column) – Columns
+- [When something goes wrong](/getting-started/working-in-the-app/#when-something-goes-wrong) – Working in the app
+- [Where a column and a wall overlap](/architecture/columns/#where-a-column-and-a-wall-overlap) – Columns
+- [Where a curtain wall meets another wall](/architecture/curtain-walls/#where-a-curtain-wall-meets-another-wall) – Curtain walls
+- [Where a flue comes out, and LPG](/regulations/homes/#where-a-flue-comes-out-and-lpg) – Homes
+- [Where a plan is cut](/views/plans/#where-a-plan-is-cut) – Plans
+- [Where a roof drain's water goes](/architecture/roofs/#where-a-roof-drains-water-goes) – Roofs
+- [Where a wall meets the side of another](/architecture/walls/#where-a-wall-meets-the-side-of-another) – Walls
+- [Where it is on the earth](/site/massing-and-planning/#where-it-is-on-the-earth) – Massing and planning
+- [Where it stands](/architecture/eaves-gutters-chimneys/#where-it-stands) – Eaves, gutters and chimneys
+- [Which end stays put](/architecture/ramps/#which-end-stays-put) – Ramps
+- [Which room a piece is in](/architecture/components/#which-room-a-piece-is-in) – Components
+- [Why a roof won't finish](/architecture/roofs/#why-a-roof-wont-finish) – Roofs
+- [Wireframe and hidden line](/views/3d-views/#wireframe-and-hidden-line) – 3D views
+- [Work in feet and inches](/getting-started/us-projects/#work-in-feet-and-inches) – US projects
+- [Work out a US house's heating and cooling loads](/services/heating-and-energy/#work-out-a-us-houses-heating-and-cooling-loads) – Heating and energy
+- [Work out the heat loss](/services/heating-and-energy/#work-out-the-heat-loss) – Heating and energy
+- [Work out the wind for the site](/architecture/curtain-walls/#work-out-the-wind-for-the-site) – Curtain walls
+- [Work over a DWG or DXF](/coordination/dwg-and-pictures/#work-over-a-dwg-or-dxf) – DWG, DXF and pictures
+- [Work over a picture: a map or an aerial photograph](/coordination/dwg-and-pictures/#work-over-a-picture-a-map-or-an-aerial-photograph) – DWG, DXF and pictures
+- [Work through clashes as issues](/coordination/clashes-and-issues/#work-through-clashes-as-issues) – Clashes, issues and model health
+- [Worksets](/collaboration/worksharing/#worksets) – Worksharing
+- [Worksharing display](/collaboration/worksharing/#worksharing-display) – Worksharing
+- [Wrap finishes into openings and round ends](/architecture/walls/#wrap-finishes-into-openings-and-round-ends) – Walls
+- [Write a note](/views/annotation/#write-a-note) – Annotation
+
+## Z
+
+- [Zoom](/getting-started/working-in-the-app/#zoom) – Working in the app
+- [Zoom to fit](/getting-started/working-in-the-app/#zoom-to-fit) – Working in the app

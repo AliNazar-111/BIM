@@ -296,7 +296,13 @@ public sealed class StructuralAnalysis
             Notes.Add($"{Model.Stiffeners.Count} meeting{(Model.Stiffeners.Count == 1 ? "" : "s")} of a cross wall that bears nothing with a wall it stiffens (BS EN 1996-1-1 5.5.1.2(4)): a line of support up the wall, taken as tied to it, as stiff as the cross wall is as a cantilever from its foot. The cross wall's own strength is not checked.");
         if (_groundNodes.Count > 0)
             Notes.Add("The ground under a raft or slab as springs at each node, its stiffness times the node's share of the area; held sideways by springs a tenth as stiff, for its friction.");
-        var (timber, decked) = (Model.Diaphragms.Count(each => each.Material.Kind != AnalyticalMaterialKind.Concrete), Model.Diaphragms.Count(each => each.Material.Kind == AnalyticalMaterialKind.Concrete));
+        var precast = Model.Diaphragms.Count(each => each.Material.Kind == AnalyticalMaterialKind.Concrete && each.Element is Slab slab && Hollowcores.In(document, slab) is not null);
+        var clt = Model.Diaphragms.Count(each => each.Element is Slab slab && Clts.In(document, slab) is not null);
+        var (timber, decked) = (Model.Diaphragms.Count(each => each.Material.Kind != AnalyticalMaterialKind.Concrete) - clt, Model.Diaphragms.Count(each => each.Material.Kind == AnalyticalMaterialKind.Concrete) - precast);
+        if (clt > 0)
+            Notes.Add($"{clt} CLT floor{(clt == 1 ? "" : "s")} as {(clt == 1 ? "a diaphragm" : "diaphragms")} across what {(clt == 1 ? "its panels bear" : "their panels bear")} on: the timber of {(clt == 1 ? "its" : "their")} layers the lesser way, the panels screwed together along their joints - weighing nothing here as {(clt == 1 ? "its" : "their")} weight is already on what {(clt == 1 ? "it spans" : "they span")} onto. {(clt == 1 ? "It holds" : "They hold")} the tops of the walls and beams under {(clt == 1 ? "it" : "them")} and {(clt == 1 ? "carries" : "carry")} the wind to the walls that run its way.");
+        if (precast > 0)
+            Notes.Add($"{precast} hollowcore floor{(precast == 1 ? "" : "s")} as {(precast == 1 ? "a diaphragm" : "diaphragms")} across what {(precast == 1 ? "its units bear" : "their units bear")} on: a structural topping where there is one, else the units' own concrete, their joints grouted and tied round - weighing nothing here as {(precast == 1 ? "its" : "their")} weight is already on what {(precast == 1 ? "it spans" : "they span")} onto. {(precast == 1 ? "It holds" : "They hold")} the tops of the beams and walls under {(precast == 1 ? "it" : "them")} and {(precast == 1 ? "carries" : "carry")} the wind to the braced bays and walls.");
         if (timber > 0)
             Notes.Add($"{timber} timber floor{(timber == 1 ? " or roof as a thin diaphragm" : "s and roofs as thin diaphragms")} across the wall tops: 18 mm at 3 GPa, taken as strapped to the walls, weighing nothing here as their weight is already on the walls. They hold the tops and carry the wind to the walls that run its way.");
         if (decked > 0)
@@ -334,6 +340,7 @@ public sealed class StructuralAnalysis
     private static StructuralSolver.Studs? StudShare(BimDocument document, AnalyticalPanel panel)
     {
         if (panel.Kind != AnalyticalPanelKind.Wall || panel.Material.Kind != AnalyticalMaterialKind.Timber) return null;
+        if (panel.Element is Wall wall && Clts.In(document, wall) is { } clt) return CltShare(panel, clt.Panel);
         var us = document.ProjectInformation.ClearanceStandard.IsUs();
         if (TimberWallDesign.FrameOf(document, panel, us) is not { } frame) return null;
         var nu = PoissonOf(panel.Material);
@@ -344,6 +351,24 @@ public sealed class StructuralAnalysis
         var board = TimberWallDesign.Board(us);
         return new StructuralSolver.Studs(0, 0, b * Math.Pow(d, 3) / 12 / frame.Spacing / (Math.Pow(t, 3) / (12 * (1 - nu * nu))),
             panel.Material.Modulus * b * d / frame.Spacing / solid, TimberWallDesign.BoardModulus * board / solid, TimberWallDesign.RackingStiffness(us) / solid);
+    }
+
+    /// <summary>
+    /// How stiff a CLT wall is, as a share of the solid plate standing for it (round 240): up it, its lengthwise layers by Annex B over its height; across it,
+    /// its cross layers; in its plane its upright and its level layers end on, and in shear 450 N/mm² over its whole thickness, its lamellas' edges unglued.
+    /// </summary>
+    private static StructuralSolver.Studs CltShare(AnalyticalPanel panel, CltType clt)
+    {
+        var nu = PoissonOf(panel.Material);
+        var t = panel.Thickness;
+        var e = panel.Material.Modulus;
+        var flat = panel.FlatOutline;
+        var height = Math.Max(1, flat.Max(p => p.Y) - flat.Min(p => p.Y));
+        var up = CltDesign.Section(clt.Layers, height, e, clt.RollingModulus)?.Stiffness ?? 0;
+        var plate = e * CltDesign.Width * Math.Pow(t, 3) / (12 * (1 - nu * nu));
+        var across = CltDesign.CrossStiffness(clt) * e / clt.TimberGrade.E0Mean;
+        var membrane = e * t / (1 - nu * nu);
+        return new StructuralSolver.Studs(0, 0, up / plate, e * clt.Along / membrane, e * clt.Across / membrane, 450 * t / membrane, up > 0 ? Math.Max(1e-3, across / up) : StructuralSolver.AcrossStuds);
     }
 
     private void Mesh(AnalyticalPanel panel, StructuralSolver.Studs? studs)

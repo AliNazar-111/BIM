@@ -44,6 +44,18 @@ public enum ApplianceFlue
     Flueless
 }
 
+/// <summary>
+/// How a chiller rejects the heat it takes out of its water, as Approved Document L Volume 2's
+/// Table 6.6 sorts chillers: to the outside air across its own condenser, to a condenser water
+/// circuit - a cooling tower or dry cooler - or by an absorption cycle driven by heat.
+/// </summary>
+public enum ChillerKind
+{
+    AirCooled,
+    WaterCooled,
+    Absorption
+}
+
 /// <summary>What a boiler burns: mains gas or LPG, or heating oil - kerosene or gas oil (Approved Document J Section 4).</summary>
 public enum ApplianceFuel
 {
@@ -410,7 +422,16 @@ public enum ComponentForm
     Safe,
 
     /// <summary>A queue barrier: two posts on their bases, the belt between them (round 174).</summary>
-    QueueBarrier
+    QueueBarrier,
+
+    /// <summary>A chiller: a packaged unit chilling the water a chilled water system takes out to its fan coil units and chilled beams, its condenser fans on top (round 243).</summary>
+    Chiller,
+
+    /// <summary>A fan coil unit in a ceiling void: a fan blowing the room's air across a chilled water coil - and a heating coil too on four pipes - and out to the room (round 243).</summary>
+    FanCoilUnit,
+
+    /// <summary>A chilled beam in or under the ceiling: a coil the room's air cools across - passive, by its own weight, or active, induced by the primary air it is given (round 243).</summary>
+    ChilledBeam
 }
 
 /// <summary>
@@ -624,8 +645,17 @@ public sealed class ComponentType : ElementType
     /// </summary>
     public double HeatOutput { get; set; }
 
-    /// <summary>How much a heat pump cools, W - its total capacity at the summer design conditions, from its maker's data. None where it only heats.</summary>
+    /// <summary>
+    /// How much it cools, W - its total capacity at the design conditions, from its maker's data: a heat pump's at the summer's, none where it
+    /// only heats; a chiller's at its chilled water's flow and return; a fan coil unit's or a chilled beam's at its system's water and the room's air.
+    /// </summary>
     public double CoolingOutput { get; set; }
+
+    /// <summary>For a chiller, its seasonal energy efficiency ratio - the cooling it gives over a year against the energy it takes, by BS EN 14825 - or, for an absorption chiller, its full-load EER; none where not known.</summary>
+    public double Seer { get; set; }
+
+    /// <summary>For a chiller, how it rejects its heat: air-cooled, water-cooled or absorption.</summary>
+    public ChillerKind ChillerKind { get; set; }
 
     /// <summary>
     /// For an appliance that burns gas, the most heat it takes in as gas, W gross - its maker's maximum
@@ -788,7 +818,7 @@ public sealed class ComponentType : ElementType
         Enclosure = Enclosure, Mesh = Mesh, ExtractRate = ExtractRate, Efficacy = Efficacy, WaterDemand = WaterDemand, StemDiameter = StemDiameter,
         HotWater = HotWater, FlowRate = FlowRate, FlushVolume = FlushVolume, PartFlushVolume = PartFlushVolume, Capacity = Capacity, WaterPerUse = WaterPerUse,
         SpaceEfficiency = SpaceEfficiency, WaterEfficiency = WaterEfficiency, StandingLoss = StandingLoss, SpecificFanPower = SpecificFanPower,
-        Access = Access, HeatOutput = HeatOutput, CoolingOutput = CoolingOutput, GasInput = GasInput, Flue = Flue, Coverage = Coverage, KFactor = KFactor, Temperature = Temperature, SupplyPressure = SupplyPressure, HeatExponent = HeatExponent, FloorOutput = FloorOutput, FloorOutputLimit = FloorOutputLimit, PipeSpacing = PipeSpacing,
+        Access = Access, HeatOutput = HeatOutput, CoolingOutput = CoolingOutput, Seer = Seer, ChillerKind = ChillerKind, GasInput = GasInput, Flue = Flue, Coverage = Coverage, KFactor = KFactor, Temperature = Temperature, SupplyPressure = SupplyPressure, HeatExponent = HeatExponent, FloorOutput = FloorOutput, FloorOutputLimit = FloorOutputLimit, PipeSpacing = PipeSpacing,
         Airflow = Airflow, AvailablePressure = AvailablePressure, HeatRecovery = HeatRecovery, PressureLoss = PressureLoss, RatedAirflow = RatedAirflow,
         ContinuousRate = ContinuousRate, VentArea = VentArea, Load = Load, Lumens = Lumens, Distribution = Distribution, Photometry = Photometry,
         Ways = Ways, SupplyRating = SupplyRating, ExternalImpedance = ExternalImpedance, SurgeProtection = SurgeProtection, Phases = Phases,
@@ -1085,6 +1115,30 @@ public sealed class ComponentType : ElementType
         if (Form == ComponentForm.HeatPump)
             yield return ParameterValue.BindScaled(ComponentTypeParameters.CoolingOutput, ComponentTypeParameters.CoolingOutputBtu, Units.BtuPerHourPerWatt, 0,
                 () => CoolingOutput, v => NotNegative(v, x => CoolingOutput = x));
+
+        // The cooling: a chiller's capacity, its kind and its seasonal efficiency; a fan coil unit's or a chilled beam's cooling, a
+        // four-pipe fan coil's heating, its air and its fan power; an active chilled beam's primary air (round 243).
+        if (Form is ComponentForm.Chiller or ComponentForm.FanCoilUnit or ComponentForm.ChilledBeam)
+            yield return ParameterValue.BindScaled(ComponentTypeParameters.TotalCooling, ComponentTypeParameters.TotalCoolingBtu, Units.BtuPerHourPerWatt, 0,
+                () => CoolingOutput, v => NotNegative(v, x => CoolingOutput = x));
+        if (Form == ComponentForm.Chiller)
+        {
+            yield return ParameterValue.BindChoice(ComponentTypeParameters.ChillerKind, () => EnumText.Humanise(ChillerKind),
+                v => { if (EnumText.TryParse<ChillerKind>(v, out var kind)) ChillerKind = kind; }, EnumText.Choices<ChillerKind>());
+            yield return ParameterValue.BindValidated(ChillerKind == ChillerKind.Absorption ? ComponentTypeParameters.Eer : ComponentTypeParameters.Seer,
+                () => Seer, v => { if (v is < 0 or > 20) return false; Seer = v; return true; });
+        }
+        if (Form == ComponentForm.FanCoilUnit)
+        {
+            yield return ParameterValue.BindScaled(ComponentTypeParameters.FanCoilHeating, ComponentTypeParameters.FanCoilHeatingBtu, Units.BtuPerHourPerWatt, 0,
+                () => HeatOutput, v => NotNegative(v, x => HeatOutput = x));
+            yield return ParameterValue.BindScaled(ComponentTypeParameters.Airflow, ComponentTypeParameters.AirflowCfm, ComponentTypeParameters.CfmPerLitreSecond, 0,
+                () => Airflow, v => NotNegative(v, x => Airflow = x));
+            yield return ParameterValue.BindValidated(ComponentTypeParameters.SpecificFanPower, () => SpecificFanPower, v => { if (v is < 0 or > 10) return false; SpecificFanPower = v; return true; });
+        }
+        if (Form == ComponentForm.ChilledBeam)
+            yield return ParameterValue.BindScaled(ComponentTypeParameters.PrimaryAir, ComponentTypeParameters.PrimaryAirCfm, ComponentTypeParameters.CfmPerLitreSecond, 0,
+                () => Airflow, v => NotNegative(v, x => Airflow = x));
         if (Form == ComponentForm.HotWaterCylinder)
         {
             yield return ParameterValue.BindScaled(ComponentTypeParameters.CoilOutput, ComponentTypeParameters.CoilOutputBtu, Units.BtuPerHourPerWatt, 0,
@@ -1466,7 +1520,7 @@ public sealed class Component : Element, IHostedElement
                 Mep.MepSystems.OpenKinds(document, this).Select(kind => Mep.SystemKinds.Title(kind)).ToList() is { Count: > 0 } open ? string.Join(", ", open) : "Nothing");
 
             // A radiator's or a floor's output at its zone's temperatures, in its room.
-            if (Mep.Heating.IsEmitter(type.Form))
+            if (Mep.Heating.IsEmitter(type))
                 yield return ParameterValue.ReadOnly(Mep.MepSystemParameters.DesignOutput, () => Mep.Heating.OutputOf(document, this) switch
                 {
                     null => "Not in a heated room",
@@ -1560,6 +1614,15 @@ public static class ComponentTypeParameters
     public static readonly ParameterDefinition HeatOutputBtu = new("Heat Output (Btu/h)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition CoolingOutput = new("Cooling Output (W, 0 = heats only)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition CoolingOutputBtu = new("Cooling Output (Btu/h, 0 = heats only)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition TotalCooling = new("Cooling Output (W)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition TotalCoolingBtu = new("Cooling Output (Btu/h)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition ChillerKind = new("Chiller Kind", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition Seer = new("SEER (0 = not known)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition Eer = new("EER at Full Load (0 = not known)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition FanCoilHeating = new("Heat Output (W, 0 = cools only)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition FanCoilHeatingBtu = new("Heat Output (Btu/h, 0 = cools only)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition PrimaryAir = new("Primary Air (l/s, 0 = passive)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition PrimaryAirCfm = new("Primary Air (cfm, 0 = passive)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition CoilOutputBtu = new("Coil Output (Btu/h)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition GasInput = new("Gas Input (kW gross)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition Flue = new("Flue (gas)", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.Construction);

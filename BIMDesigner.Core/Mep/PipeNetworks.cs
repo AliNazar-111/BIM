@@ -43,7 +43,10 @@ public sealed record PipeLoad(double Load, double Highest, double Downstream, do
     /// <summary>How many pipes meet at its near end, it among them: three or more at a junction - a tee into a stack or another branch.</summary>
     public int NearJoins { get; init; }
 
-    /// <summary>On a heating zone, the heat the radiators, floors and coils beyond it give at its temperatures, W; on a gas installation, the heat the appliances beyond it take in as gas, W gross.</summary>
+    /// <summary>
+    /// On a heating zone, the heat the radiators, floors, coils and fan coil units beyond it give at its temperatures, W; on a chilled water system,
+    /// what the fan coil units and chilled beams beyond it cool, W; on a gas installation, the heat the appliances beyond it take in as gas, W gross.
+    /// </summary>
     public double Heat { get; init; }
 }
 
@@ -229,7 +232,7 @@ public static class PipeNetworks
     /// <summary>A system's pipes traced from what feeds it: what each carries and how far everything is along them.</summary>
     public static PipeNetwork Trace(BimDocument document, MepSystem system)
     {
-        using var cache = system.Kind == SystemKind.Heating ? ModelCache.Begin(document) : null;
+        using var cache = system.Kind.HasReturn() ? ModelCache.Begin(document) : null;
 
         // A ventilating pipe carries air, not what the system does: it is no way for the water to go.
         var pipes = PipesOf(document, system).Where(pipe => !pipe.Vent).ToList();
@@ -282,7 +285,13 @@ public static class PipeNetworks
 
         foreach (var member in members)
         {
-            var heat = system.Kind == SystemKind.Heating ? HeatOf(document, member) : system.Kind == SystemKind.Gas ? GasPipes.InputOf(document, member) : 0;
+            var heat = system.Kind switch
+            {
+                SystemKind.Heating => HeatOf(document, member),
+                SystemKind.ChilledWater => document.FindType<ComponentType>(member.TypeId) is { } cooler ? ChilledWater.OutputOf(cooler) : 0,
+                SystemKind.Gas => GasPipes.InputOf(document, member),
+                _ => 0
+            };
             foreach (var placed in Connectors.Placed(document, member).Where(placed => placed.Connector.Kind == system.Kind && !placed.Connector.Feeds && placed.Connector.Domain == ConnectorDomain.Pipe))
             {
                 if (nodes.Find(placed.At) is not { } node) continue;
@@ -449,12 +458,12 @@ public static class PipeNetworks
         return units;
     }
 
-    /// <summary>The heat a fitting on a heating zone gives at its temperatures, W: a radiator's or a floor's in its room, a cylinder coil's rating.</summary>
+    /// <summary>The heat a fitting on a heating zone gives at its temperatures, W: a radiator's or a floor's in its room, a cylinder coil's or a fan coil unit's rating.</summary>
     private static double HeatOf(BimDocument document, Component member)
     {
         if (document.FindType<ComponentType>(member.TypeId) is not { } type) return 0;
-        if (type.Form == ComponentForm.HotWaterCylinder) return type.HeatOutput;
-        return Heating.IsEmitter(type.Form) ? Heating.OutputOf(document, member)?.Watts ?? 0 : 0;
+        if (type.Form is ComponentForm.HotWaterCylinder or ComponentForm.FanCoilUnit) return type.HeatOutput;
+        return Heating.IsEmitter(type) ? Heating.OutputOf(document, member)?.Watts ?? 0 : 0;
     }
 
     /// <summary>The size a pipe of a water system needs by BS EN 806-3 - or null for one not traced, not water, or past the table.</summary>
@@ -542,7 +551,7 @@ public static class PipeNetworks
         var network = Trace(document, system);
         if (!network.Loads.TryGetValue(pipe, out var carried))
             return MepSystems.SourceOf(document, system) is null ? $"{system.Name} has nothing feeding it" : $"Not joined to what feeds {system.Name}";
-        if (pipe.Kind == SystemKind.Heating) return HeatingPipes.Describe(document, pipe, network);
+        if (pipe.Kind.HasReturn()) return HeatingPipes.Describe(document, pipe, network);
         if (pipe.Kind == SystemKind.Gas) return GasPipes.Describe(document, pipe, network);
         if (pipe.Kind == SystemKind.Sprinkler) return Sprinklers.Describe(document, pipe, network);
         if (!IsWater(pipe.Kind)) return $"{Units.Metres(carried.FromSource, "0.0")} from what feeds {system.Name}";
@@ -565,14 +574,14 @@ public static class PipeNetworks
 
     /// <summary>
     /// Every water pipe sized as BS EN 806-3 asks - in the US, as the IRC's Appendix AP does - and
-    /// every heating pipe for its flow and pressure drop, every gas pipe for its appliances (BS 6891, or
+    /// every heating and chilled water pipe for its flow and pressure drop, every gas pipe for its appliances (BS 6891, or
     /// the IRC's branch length method): its new outside diameter, where it changes.
     /// </summary>
     public static IReadOnlyList<(Pipe Pipe, double Diameter)> Sized(BimDocument document, IEnumerable<MepSystem> systems)
     {
         var us = document.ProjectInformation.ClearanceStandard.IsUs();
         var sized = new List<(Pipe, double)>();
-        foreach (var system in systems.Where(system => IsWater(system.Kind) || system.Kind is SystemKind.Heating or SystemKind.Gas or SystemKind.Sprinkler))
+        foreach (var system in systems.Where(system => IsWater(system.Kind) || system.Kind.HasReturn() || system.Kind is SystemKind.Gas or SystemKind.Sprinkler))
         {
             var network = Trace(document, system);
             if (system.Kind == SystemKind.Gas)
@@ -590,7 +599,7 @@ public static class PipeNetworks
             var water = us && IsWater(system.Kind) ? UsWaterOf(document, system) : null;
             foreach (var pipe in network.Loads.Keys)
             {
-                var size = system.Kind == SystemKind.Heating ? HeatingPipes.Required(document, pipe, network)
+                var size = system.Kind.HasReturn() ? HeatingPipes.Required(document, pipe, network)
                     : water is not null ? UsRequired(document, pipe, network, water)?.Size
                     : Required(document, pipe, network)?.Size;
                 if (size is not null && Math.Abs(size.Outside - pipe.Diameter) > 0.01) sized.Add((pipe, size.Outside));
@@ -648,7 +657,7 @@ public static class PipeNetworks
                             $"too small at {pipe.SizeName(type)}: it carries {carried.FixtureUnits:0.#} water-supply fixture units - IRC Appendix AP asks {IrcWaterSizing.Name(need.Inches)} (Table AP201.1, {water.Where})");
             }
 
-            if (system.Kind == SystemKind.Heating)
+            if (system.Kind.HasReturn())
                 foreach (var problem in HeatingPipes.Problems(document, network))
                     yield return problem;
 

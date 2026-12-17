@@ -590,6 +590,8 @@ public static class FireDesign
             return panel.Material.Kind == AnalyticalMaterialKind.Concrete
                 ? ConcreteUs(panel.Name, "Wall", panel.Thickness, minutes)
                 : ByRating(panel.Name, "Wall", minutes, Doors.FireMinutes(type?.FireRating ?? string.Empty), "Give its type a Fire Rating from a listed assembly, IBC 703.3: masonry by ACI 216.1's equivalent thickness and stud walls by tested assemblies are not worked out here.", "IBC Table 601");
+        if (panel.Material.Kind == AnalyticalMaterialKind.Timber && type is not null && Doors.FireMinutes(type.FireRating) == 0 && Clts.In(document, type.Structure) is { } clt)
+            return CltDesign.WallInFire(document, second, panel, type, clt.Panel, minutes);
         if (panel.Material.Kind == AnalyticalMaterialKind.Timber && type is not null && Doors.FireMinutes(type.FireRating) == 0 && Stud(document, second, panel, type, minutes) is { } stud) return stud;
 
         if (panel.Material.Kind != AnalyticalMaterialKind.Concrete)

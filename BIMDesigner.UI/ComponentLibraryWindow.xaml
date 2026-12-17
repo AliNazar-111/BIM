@@ -1,0 +1,247 @@
+<Window x:Class="BIMDesigner.UI.ComponentLibraryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:BIMDesigner.UI.Controls"
+        Title="Component Library" Height="880" Width="1340" MinHeight="560" MinWidth="1040"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{StaticResource Bg.Window}"
+        Foreground="{StaticResource Text}"
+        FontFamily="{StaticResource UiFont}"
+        FontSize="{StaticResource UiFontSize}"
+        TextOptions.TextFormattingMode="Display"
+        UseLayoutRounding="True"
+        Closing="OnClosing">
+
+    <Window.Resources>
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Text.Muted}"/>
+            <Setter Property="FontSize" Value="{StaticResource UiFontSizeSmall}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Text.Muted}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="14,0,8,0"/>
+        </Style>
+
+        <!-- A category or a maker, with how many it would show. -->
+        <DataTemplate x:Key="FacetRow">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Foreground="{StaticResource Text.Muted}" Margin="8,0,0,0"/>
+                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </DataTemplate>
+
+        <Style x:Key="FacetList" TargetType="ListBox">
+            <Setter Property="Background" Value="{StaticResource Bg.Panel}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+            <Setter Property="Margin" Value="0,6,0,0"/>
+            <Setter Property="ItemTemplate" Value="{StaticResource FacetRow}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+        </Style>
+
+        <!-- A family on a card: lit round its edge when picked. -->
+        <Style x:Key="Card" TargetType="ListBoxItem">
+            <Setter Property="Margin" Value="0,0,10,10"/>
+            <Setter Property="Padding" Value="8"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="{StaticResource Bg.Panel}" BorderBrush="{StaticResource Line}"
+                                BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Bg.Elevated}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="Bd" Property="BorderThickness" Value="2"/>
+                                <Setter TargetName="Bd" Property="Padding" Value="7"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Bg.Elevated}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- What to find, which families, in what order -->
+        <Border DockPanel.Dock="Top" Padding="16,12" Background="{StaticResource Bg.Panel}"
+                BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Grid>
+                    <TextBox x:Name="SearchBox" Padding="8,5" TextChanged="OnSearchChanged"
+                             AutomationProperties.Name="Search the library"
+                             ToolTip="Words each family shown has in its name, category, maker, model, description or classification - a code too"/>
+                    <TextBlock x:Name="SearchHint" Text="Search by name, maker, model, description or classification code"
+                               Foreground="{StaticResource Text.Muted}" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                </Grid>
+
+                <TextBlock Grid.Column="1" Text="Show" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="ShowPicker" Grid.Column="2" Width="230" SelectionChanged="OnQueryChanged"
+                          ToolTip="Which families: all of them, the project's, the app's own it does not have, the library's files, your favourites, or those placed lately"/>
+                <TextBlock Grid.Column="3" Text="Sort by" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="SortPicker" Grid.Column="4" Width="150" SelectionChanged="OnQueryChanged"/>
+                <Button Grid.Column="5" Content="Open a Family File..." Padding="12,5" Margin="14,0,0,0" Click="OnOpenFile"
+                        ToolTip="Show a family file from anywhere in the library, to look at, load or place"/>
+            </Grid>
+        </Border>
+
+        <Border DockPanel.Dock="Bottom" Padding="16,10,16,14" Background="{StaticResource Bg.Panel}"
+                BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0"/>
+                <Button Grid.Column="1" Content="Close" Padding="18,5" IsCancel="True" Click="OnClose"/>
+            </Grid>
+        </Border>
+
+        <Grid Margin="16,12,16,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="230"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="400"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Narrowed by category and maker; where the library's files are -->
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="0.55*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <TextBlock Text="CATEGORIES" Style="{StaticResource Caption}"/>
+                <ListBox x:Name="CategoryList" Grid.Row="1" Style="{StaticResource FacetList}" SelectionChanged="OnFacetPicked"/>
+
+                <TextBlock Grid.Row="2" Text="MAKERS" Style="{StaticResource Caption}" Margin="0,14,0,0"/>
+                <ListBox x:Name="MakerList" Grid.Row="3" Style="{StaticResource FacetList}" SelectionChanged="OnFacetPicked"/>
+
+                <TextBlock Grid.Row="4" Text="LIBRARY FOLDERS" Style="{StaticResource Caption}" Margin="0,14,0,0"/>
+                <StackPanel Grid.Row="5">
+                    <ListBox x:Name="FolderList" Style="{StaticResource FacetList}" MaxHeight="110" ItemTemplate="{x:Null}"
+                             ToolTip="Where the library looks for family files, the folders in them too. Families are saved into the first"/>
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="Add Folder..." Padding="10,4" Margin="0,0,6,6" Click="OnAddFolder"
+                                ToolTip="Look in another folder too: a shared drive, a maker's downloads"/>
+                        <Button x:Name="RemoveFolderButton" Content="Remove" Padding="10,4" Margin="0,0,6,6" Click="OnRemoveFolder"
+                                ToolTip="Stop looking in the folder picked. Nothing in it is deleted"/>
+                        <Button Content="Look Again" Padding="10,4" Margin="0,0,6,6" Click="OnLookAgain"
+                                ToolTip="Read the folders again, for files put in them since"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Grid>
+
+            <!-- The families found, on cards -->
+            <DockPanel Grid.Column="2">
+                <TextBlock x:Name="CountText" DockPanel.Dock="Top" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+                <ListBox x:Name="CardList" ItemContainerStyle="{StaticResource Card}"
+                         Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         SelectionChanged="OnCardPicked" MouseDoubleClick="OnCardDoubleClick"
+                         AutomationProperties.Name="Families">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Width="160" ToolTip="{Binding Name}">
+                                <Grid Height="112">
+                                    <Border Background="{StaticResource Bg.Field}" CornerRadius="4"/>
+                                    <Image Source="{Binding Picture}" Stretch="Uniform" Margin="1"/>
+                                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5" Padding="5,1"
+                                            CornerRadius="3" Background="{Binding BadgeBrush}">
+                                        <TextBlock Text="{Binding Badge}" FontSize="10.5" Foreground="White"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding Star}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                               Margin="0,3,7,0" FontSize="15" Foreground="#F2B33D"/>
+                                </Grid>
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="38"
+                                           TextTrimming="CharacterEllipsis" Margin="0,7,0,1"/>
+                                <TextBlock Text="{Binding Category}" Foreground="{StaticResource Text.Muted}"
+                                           FontSize="{StaticResource UiFontSizeSmall}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Maker}" Foreground="{StaticResource Text.Muted}"
+                                           FontSize="{StaticResource UiFontSizeSmall}" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <!-- The family picked: as a maker's page has it -->
+            <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="DetailPanel" Margin="0,0,6,0">
+                    <Border Height="260" CornerRadius="4" ClipToBounds="True" BorderBrush="{StaticResource Line}" BorderThickness="1">
+                        <controls:ModelView x:Name="Preview"/>
+                    </Border>
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button Content="3D" Padding="10,3" Margin="0,0,6,0" Click="OnLookFrom"/>
+                        <Button Content="Front" Padding="10,3" Margin="0,0,6,0" Click="OnLookFrom"/>
+                        <Button Content="Side" Padding="10,3" Margin="0,0,6,0" Click="OnLookFrom"/>
+                        <Button Content="Top" Padding="10,3" Margin="0,0,10,0" Click="OnLookFrom"/>
+                        <TextBlock Text="Drag to turn it." Foreground="{StaticResource Text.Muted}" VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <DockPanel Margin="0,14,0,0">
+                        <Button x:Name="FavouriteButton" DockPanel.Dock="Right" Padding="10,4" VerticalAlignment="Top" Margin="10,2,0,0"
+                                Click="OnFavourite" ToolTip="Keep it among your favourites, in every project"/>
+                        <TextBlock x:Name="NameText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    </DockPanel>
+                    <TextBlock x:Name="KindText" Foreground="{StaticResource Text.Muted}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="WhereText" Foreground="{StaticResource Text.Muted}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="ClashText" Foreground="#E8B46A" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+
+                    <WrapPanel Margin="0,12,0,4">
+                        <Button x:Name="PlaceButton" Content="Place" Style="{StaticResource Start.Primary}" Margin="0,0,8,8" Click="OnPlace"
+                                ToolTip="Pick it in the Component tool, loading it into the project first if it is not in it, and click in the plan to put one down"/>
+                        <Button x:Name="LoadButton" Content="Load into Project" Padding="12,5" Margin="0,0,8,8" Click="OnLoad"
+                                ToolTip="Bring it into the project, to place later"/>
+                        <Button x:Name="ReplaceButton" Content="Replace the Project's" Padding="12,5" Margin="0,0,8,8" Click="OnReplace"
+                                ToolTip="Put it in the place of the project's family of its name: what was placed from that one is built from this"/>
+                        <Button x:Name="CopyButton" Content="Load as a Copy" Padding="12,5" Margin="0,0,8,8" Click="OnLoadCopy"
+                                ToolTip="Bring it in beside the project's family of its name, under a name of its own"/>
+                        <Button x:Name="SaveButton" Content="Save to Library" Padding="12,5" Margin="0,0,8,8" Click="OnSaveToLibrary"
+                                ToolTip="Keep it as a family file in the first library folder, in a folder of its category, to load into any project"/>
+                        <Button x:Name="ExportButton" Content="Save to File..." Padding="12,5" Margin="0,0,8,8" Click="OnSaveToFile"
+                                ToolTip="Keep it as a family file anywhere: to send to someone, or for a library of your own"/>
+                    </WrapPanel>
+
+                    <StackPanel x:Name="FactsPanel"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- The pictures on the cards are drawn here, out of sight. -->
+            <Canvas Width="0" Height="0" ClipToBounds="True" HorizontalAlignment="Left" VerticalAlignment="Top">
+                <controls:ModelView x:Name="Painter" Width="320" Height="224"/>
+            </Canvas>
+        </Grid>
+    </DockPanel>
+</Window>

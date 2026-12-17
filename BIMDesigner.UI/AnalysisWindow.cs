@@ -31,8 +31,8 @@ internal sealed class AnalysisWindow : System.Windows.Window
     private readonly TextBlock _slabSaid = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
     private IReadOnlyList<PlateCheck> _plateChecks = Array.Empty<PlateCheck>();
 
-    /// <summary>The floors on profiled decks, checked as composite slabs (round 238), listed in the Slabs tab after the plates.</summary>
-    private IReadOnlyList<DeckCheck> _deckChecks = Array.Empty<DeckCheck>();
+    /// <summary>The floors spanning one way, checked as what they are: on profiled decks as composite slabs (round 238), of hollowcore units (round 239); listed in the Slabs tab after the plates.</summary>
+    private IReadOnlyList<ISpanningFloorCheck> _deckChecks = Array.Empty<ISpanningFloorCheck>();
     private readonly DataGrid _joints = Grid(), _jointDetail = Grid();
     private readonly TabItem _jointsTab = new() { Header = "Joints" };
     private readonly TextBlock _jointSaid = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
@@ -288,7 +288,7 @@ internal sealed class AnalysisWindow : System.Windows.Window
         _fireTab.Header = "Fire (working)";
         _robustnessTab.Header = "Robustness (working)";
         _plateChecks = Array.Empty<PlateCheck>();
-        _deckChecks = Array.Empty<DeckCheck>();
+        _deckChecks = Array.Empty<ISpanningFloorCheck>();
         _jointChecks = Array.Empty<JointCheck>();
         _joints.ItemsSource = null;
         _jointDetail.ItemsSource = null;
@@ -313,12 +313,13 @@ internal sealed class AnalysisWindow : System.Windows.Window
             var members = MemberStrength.Of(document, analysis, worked);
             var joints = JointDesign.Of(document, worked);
             var fires = FireDesign.Of(document, worked, members, joints);
-            return (Second: worked, Checks: members, Walls: MasonryDesign.Of(document, worked), Plates: PlateDesign.Of(document, worked), Footings: FoundationDesign.Of(document, analysis), Joints: joints, Fires: fires, Robustness: Robustness.Of(document, worked), Decks: DeckDesign.Of(document, analysis));
+            return (Second: worked, Checks: members, Walls: MasonryDesign.Of(document, worked), Plates: PlateDesign.Of(document, worked), Footings: FoundationDesign.Of(document, analysis), Joints: joints, Fires: fires, Robustness: Robustness.Of(document, worked),
+                Decks: (IReadOnlyList<ISpanningFloorCheck>)DeckDesign.Of(document, analysis).Cast<ISpanningFloorCheck>().Concat(HollowcoreDesign.Of(document, analysis)).Concat(CltDesign.Of(document, analysis)).ToList());
         }).ContinueWith(done => Dispatcher.BeginInvoke(() => StrengthWorkedOut(done, run)), TaskScheduler.Default);
     }
 
     /// <summary>Back on the window's own thread: what was worked out shown, or why it could not be.</summary>
-    private void StrengthWorkedOut(Task<(SecondOrderAnalysis Second, IReadOnlyList<MemberCheck> Checks, IReadOnlyList<WallCheck> Walls, IReadOnlyList<PlateCheck> Plates, IReadOnlyList<FoundationCheck> Footings, IReadOnlyList<JointCheck> Joints, IReadOnlyList<FireCheck> Fires, RobustnessResult Robustness, IReadOnlyList<DeckCheck> Decks)> done, int run)
+    private void StrengthWorkedOut(Task<(SecondOrderAnalysis Second, IReadOnlyList<MemberCheck> Checks, IReadOnlyList<WallCheck> Walls, IReadOnlyList<PlateCheck> Plates, IReadOnlyList<FoundationCheck> Footings, IReadOnlyList<JointCheck> Joints, IReadOnlyList<FireCheck> Fires, RobustnessResult Robustness, IReadOnlyList<ISpanningFloorCheck> Decks)> done, int run)
     {
         if (run != _strengthRun || !IsLoaded) return;
         if (done.Exception is { } failed)
@@ -759,11 +760,13 @@ internal sealed class AnalysisWindow : System.Windows.Window
 
     private void ShowSlabs()
     {
-        // The plates, then the floors on decks - each its deck and its span where a plate has its steel, the headings saying which where there are both.
+        // The plates, then the floors spanning one way - each its deck or units and its span where a plate has its steel, the headings saying which where there are both.
         var c = CultureInfo.CurrentCulture;
         var (plates, decks) = (_plateChecks.Count > 0, _deckChecks.Count > 0);
-        var headings = plates && decks ? new[] { "Plate or floor", "Kind", "Thickness", "Grade", "Bottom, mm²/m (x, y), or deck", "Top, mm²/m (x, y), or span", "Of its limit", "Governed by" }
-            : decks ? new[] { "Floor", "Kind", "Thickness", "Grade", "Deck", "Span", "Of its limit", "Governed by" }
+        var words = _deckChecks.Select(check => check switch { DeckCheck => "deck", HollowcoreCheck => "units", _ => "panels" }).Distinct().ToList();
+        var of = words.Count <= 1 ? words.FirstOrDefault() ?? "deck" : $"{string.Join(", ", words.Take(words.Count - 1))} or {words[^1]}";
+        var headings = plates && decks ? new[] { "Plate or floor", "Kind", "Thickness", "Grade", $"Bottom, mm²/m (x, y), or {of}", "Top, mm²/m (x, y), or span", "Of its limit", "Governed by" }
+            : decks ? new[] { "Floor", "Kind", "Thickness", "Grade", char.ToUpperInvariant(of[0]) + of[1..], "Span", "Of its limit", "Governed by" }
             : new[] { "Plate", "Kind", "Thickness", "Grade", "Bottom, mm²/m (x, y)", "Top, mm²/m (x, y)", "Of its limit", "Governed by" };
         Fill(_slabs, headings, _plateChecks.Select(check => new[]
         {
@@ -771,7 +774,7 @@ internal sealed class AnalysisWindow : System.Windows.Window
             check.Checks.Count > 0 ? $"{Steel(check.TopX)}, {Steel(check.TopY)}" : "-", check.Checks.Count > 0 ? Share(check.Ratio) : "not checked", check.Worst?.Name ?? "-"
         }).Concat(_deckChecks.Select(check => new[]
         {
-            check.Name, "Composite slab", $"{check.Depth.ToString("0", c)} mm", check.Grade, check.Deck.Name,
+            check.Name, check.Kind, $"{check.Depth.ToString("0", c)} mm", check.Grade, check.Of,
             Core.Units.Metres(check.Span, "0.00"), check.Checks.Count > 0 ? Share(check.Ratio) : "not checked", check.Worst?.Name ?? "-"
         })));
         var over = _plateChecks.Count(check => !check.Enough) + _deckChecks.Count(check => !check.Enough);
@@ -780,7 +783,7 @@ internal sealed class AnalysisWindow : System.Windows.Window
         ShowSlab();
     }
 
-    /// <summary>The checks of the plate or composite slab picked.</summary>
+    /// <summary>The checks of the plate or one-way floor picked.</summary>
     private void ShowSlab()
     {
         var index = _slabs.SelectedIndex;

@@ -629,6 +629,7 @@ public static partial class IfcExport
             SystemKind.ColdWater => IfcDistributionSystemEnum.DOMESTICCOLDWATER,
             SystemKind.HotWater => IfcDistributionSystemEnum.DOMESTICHOTWATER,
             SystemKind.Heating => IfcDistributionSystemEnum.HEATING,
+            SystemKind.ChilledWater => IfcDistributionSystemEnum.CHILLEDWATER,
             SystemKind.Foul => IfcDistributionSystemEnum.DRAINAGE,
             SystemKind.Rainwater => IfcDistributionSystemEnum.RAINWATER,
             SystemKind.Gas => IfcDistributionSystemEnum.GAS,

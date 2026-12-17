@@ -303,7 +303,7 @@ public class ScheduleTests
         var document = BimDocument.CreateDefault();
         var levelId = document.Levels.First().Id;
         var exterior = document.TypesOf<WallType>().Single(t => t.Name.Contains("Brick on Block"));
-        var floorType = document.TypesOf<FloorType>().Single(t => t.Name.Contains("Screed"));
+        var floorType = document.TypesOf<FloorType>().Single(t => t.Name == "Floor - Screed on Slab 250mm");
 
         AddWall(document, exterior, levelId, 5000);
 
