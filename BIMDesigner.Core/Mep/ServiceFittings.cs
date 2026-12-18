@@ -236,6 +236,7 @@ public static class ServiceFittings
         var us = document.ProjectInformation.ClearanceStandard.IsUs();
         List<Point3D>? connectors = null;
         List<Point2D>? accesses = null;
+        HashSet<Guid>? square = null;
         var fittings = new List<ServiceFitting>();
         foreach (var node in nodes)
         {
@@ -254,7 +255,8 @@ public static class ServiceFittings
                 if (accesses.Any(point => point.DistanceTo(new Point2D(legs[0].At.X, legs[0].At.Y)) <= PipeNetworks.Reach)) continue;
             }
 
-            if (Shape(legs, us) is { } fitting) fittings.Add(fitting);
+            square ??= document.All<MepSystem>().Where(system => system.Entries == StackEntries.Square).Select(system => system.Id).ToHashSet();
+            if (Shape(legs, us, square) is { } fitting) fittings.Add(fitting);
         }
 
         return fittings;
@@ -323,7 +325,7 @@ public static class ServiceFittings
 
     // ---- shaping ----------------------------------------------------------------------------------
 
-    private static ServiceFitting? Shape(IReadOnlyList<End> ends, bool us)
+    private static ServiceFitting? Shape(IReadOnlyList<End> ends, bool us, IReadOnlySet<Guid> square)
     {
         var first = ends[0];
         var ducted = first.Carries.Duct;
@@ -414,7 +416,8 @@ public static class ServiceFittings
                 {
                     var run = Math.Max(legs[pair.I].Width, legs[pair.J].Width);
                     var stack = Math.Abs(legs[pair.I].Away.Z) > 0.9 && Math.Abs(legs[pair.J].Away.Z) > 0.9;
-                    sweep = stack && branch.Width >= 75 && Math.Abs(branch.Width - run) < 1 ? StackSweep
+                    sweep = stack && first.SystemId is { } system && square.Contains(system) ? 0
+                        : stack && branch.Width >= 75 && Math.Abs(branch.Width - run) < 1 ? StackSweep
                         : Math.Abs(branch.Width - run) <= 0.25 * run ? Sweep : 0;
                 }
             }

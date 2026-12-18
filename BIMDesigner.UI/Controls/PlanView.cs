@@ -540,6 +540,8 @@ public partial class PlanView : FrameworkElement
           (element is ShaftOpening shaft && Document is not null && Shafts.ShownOn(Document, shaft, ActiveLevelId)) ||
           (element is Downpipe pipe && Document is not null && DownpipeShownHere(pipe)) ||
           (element is Chimney chimney && Document is not null && Chimneys.ShownOn(Document, chimney, ActiveLevelId)) ||
+          // A stack, a riser or any upright run on every storey it stands in.
+          (element is Core.Mep.Pipe or Core.Mep.Duct or Core.Mep.ElectricalRun && Document is not null && Core.Mep.Risers.ShownOn(Document, element, ActiveLevelId)) ||
           // A scope box on every plan it reaches up through.
           (element is ScopeBox box && Document is not null && ScopeBoxes.Spans(Document, box, ActiveLevelId))) &&
          _shows(element));

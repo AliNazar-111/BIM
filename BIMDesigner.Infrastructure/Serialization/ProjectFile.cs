@@ -1499,6 +1499,7 @@ public static partial class ProjectFile
             CableLength = system.Kind == SystemKind.Power && system.CableLength > 0 ? system.CableLength : null,
             Phase = system.Kind == SystemKind.Power && system.Phase is >= 1 and <= MepSystem.AllPhases ? system.Phase : null,
             FireResisting = system.FireResisting ? true : null,
+            Entries = system.Kind == SystemKind.Foul && system.Entries != StackEntries.Swept ? system.Entries.ToString() : null,
             Mark = system.Mark, Comments = system.Comments
         }).ToList();
         dto.Systems = systems.Count > 0 ? systems : null;
@@ -3725,7 +3726,8 @@ public static partial class ProjectFile
                 Grouped = saved.Grouped is >= 1 and <= 100 ? saved.Grouped.Value : 1,
                 CableLength = saved.CableLength is > 0 and < 100000 ? saved.CableLength.Value : 0,
                 Phase = saved.Phase is >= 1 and <= MepSystem.AllPhases ? saved.Phase.Value : 0,
-                FireResisting = saved.FireResisting ?? false
+                FireResisting = saved.FireResisting ?? false,
+                Entries = ParseEnum(saved.Entries, StackEntries.Swept)
             };
             foreach (var id in (saved.Members ?? new List<Guid>()).Distinct())
                 if (document.Find<Component>(id) is { } member && MepSystems.WhyNotMember(document, member, system) is null) system.Members.Add(id);

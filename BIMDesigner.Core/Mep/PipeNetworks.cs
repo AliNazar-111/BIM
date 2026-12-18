@@ -554,6 +554,7 @@ public static class PipeNetworks
         if (pipe.Kind.HasReturn()) return HeatingPipes.Describe(document, pipe, network);
         if (pipe.Kind == SystemKind.Gas) return GasPipes.Describe(document, pipe, network);
         if (pipe.Kind == SystemKind.Sprinkler) return Sprinklers.Describe(document, pipe, network);
+        if (Drainage.IsDrainage(pipe.Kind)) return Drainage.Describe(document, pipe, network);
         if (!IsWater(pipe.Kind)) return $"{Units.Metres(carried.FromSource, "0.0")} from what feeds {system.Name}";
 
         if (document.ProjectInformation.ClearanceStandard.IsUs())
@@ -575,15 +576,21 @@ public static class PipeNetworks
     /// <summary>
     /// Every water pipe sized as BS EN 806-3 asks - in the US, as the IRC's Appendix AP does - and
     /// every heating and chilled water pipe for its flow and pressure drop, every gas pipe for its appliances (BS 6891, or
-    /// the IRC's branch length method): its new outside diameter, where it changes.
+    /// the IRC's branch length method); and, in the UK, every foul pipe too small for what it carries made larger (Approved Document H, BS EN 12056-2): its new outside diameter, where it changes.
     /// </summary>
     public static IReadOnlyList<(Pipe Pipe, double Diameter)> Sized(BimDocument document, IEnumerable<MepSystem> systems)
     {
         var us = document.ProjectInformation.ClearanceStandard.IsUs();
         var sized = new List<(Pipe, double)>();
-        foreach (var system in systems.Where(system => IsWater(system.Kind) || system.Kind.HasReturn() || system.Kind is SystemKind.Gas or SystemKind.Sprinkler))
+        foreach (var system in systems.Where(system => IsWater(system.Kind) || system.Kind.HasReturn() || system.Kind is SystemKind.Gas or SystemKind.Sprinkler or SystemKind.Foul))
         {
             var network = Trace(document, system);
+            if (system.Kind == SystemKind.Foul)
+            {
+                sized.AddRange(Drainage.Sized(document, network));
+                continue;
+            }
+
             if (system.Kind == SystemKind.Gas)
             {
                 sized.AddRange(GasPipes.Sized(document, network));

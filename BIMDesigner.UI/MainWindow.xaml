@@ -707,14 +707,14 @@
                             <StackPanel Orientation="Horizontal">
                                 <RadioButton x:Name="PipeTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.Pipe}"
                                              Content="Pipe" Checked="OnToolChanged"
-                                             ToolTip="Pipe: click a fitting's connector, the end of a pipe or a point along one, then where the pipe goes. It runs level at the height on the option bar, rises or drops to the fitting or pipe it ends at, and puts the fitting on its system. Copper, PE-X, stainless or galvanised steel, in their sizes - and for gas in the US, Schedule 40 steel"/>
+                                             ToolTip="Pipe: click a fitting's connector, the end of a pipe or a point along one, then where the pipe goes. It runs level at the height on the option bar, rises or drops to the fitting or pipe it ends at, and puts the fitting on its system. For a riser or a soil stack, change the Offset and click straight over the run's end: it goes upright to that height. Copper, PE-X, stainless or galvanised steel, in their sizes - and for gas in the US, Schedule 40 steel"/>
                                 <StackPanel>
                                     <RadioButton x:Name="ValveTool" Style="{StaticResource RibbonSmallTool}" Tag="{StaticResource Icon.Valve}"
                                                  Content="Valve" Checked="OnToolChanged"
                                                  ToolTip="Valve: click a pipe and a servicing valve goes on it where you click - in Properties a stopvalve, a double check valve or a drain-off tap. It stays on its pipe. A WC's cistern wants a servicing valve on its inlet pipe, and each flat of a block a stopvalve of its own (the Water Supply (Water Fittings) Regulations 1999, Schedule 2, 16(2) and 10(1))"/>
                                     <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.SizePipes}"
                                             Content="Size Pipes" Click="OnSizePipes"
-                                            ToolTip="Size the pipes: cold and hot water as BS EN 806-3 asks - each section by the loading units of the draw-offs beyond it, read off Table 3 for its material - heating for the heat beyond each, the water kept to 1.0 m/s and 300 Pa a metre; and gas for the appliances beyond each, within BS 6891's 1 mbar from the meter to every appliance - in the US by the IRC's branch length method on Table G2413.4(1); and sprinklers so the valve set's supply gives the most demanding room's sprinklers their listed flow"/>
+                                            ToolTip="Size the pipes: cold and hot water as BS EN 806-3 asks - each section by the loading units of the draw-offs beyond it, read off Table 3 for its material - heating for the heat beyond each, the water kept to 1.0 m/s and 300 Pa a metre; and gas for the appliances beyond each, within BS 6891's 1 mbar from the meter to every appliance - in the US by the IRC's branch length method on Table G2413.4(1); and sprinklers so the valve set's supply gives the most demanding room's sprinklers their listed flow; and foul pipes too small for what they carry made larger - stacks by Approved Document H Table 3 in a home, BS EN 12056-2 in any other building"/>
                                     <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.Pipe}"
                                             Content="Long Section" Click="OnDrainSection"
                                             ToolTip="Select a drain below the ground, then see its run from its head to its outfall: the ground over it, its inverts and gradients, its sizes, and each access point's cover level, invert and depth"/>
@@ -726,7 +726,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <RadioButton x:Name="DuctTool" Style="{StaticResource RibbonTool}" Tag="{StaticResource Icon.Duct}"
                                              Content="Duct" Checked="OnToolChanged"
-                                             ToolTip="Duct: click a spigot - a heat recovery unit's, a valve's, an outside terminal's - the end of a duct or a point along one, then where the duct goes. It runs level at the height on the option bar, rises or drops to what it ends at, and puts it on its system. Galvanised spiral, PVC round, PVC flat channel or flexible"/>
+                                             ToolTip="Duct: click a spigot - a heat recovery unit's, a valve's, an outside terminal's - the end of a duct or a point along one, then where the duct goes. It runs level at the height on the option bar, rises or drops to what it ends at, and puts it on its system. For a riser, change the Offset and click straight over the run's end: it goes upright to that height. Galvanised spiral, PVC round, PVC flat channel or flexible"/>
                                 <StackPanel>
                                     <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.SizeDucts}"
                                             Content="Size Ducts" Click="OnSizeDucts"
@@ -2250,7 +2250,7 @@
                               ToolTip="Its size, outside diameter by wall: or the size of the fitting a run starts from. Size Pipes sets each as BS EN 806-3 asks"/>
                     <TextBlock Text="Offset" VerticalAlignment="Center" Margin="12,0,6,0"/>
                     <TextBox x:Name="PipeOffsetBox" MinWidth="60" VerticalAlignment="Center" LostFocus="OnPipeOptionChanged"
-                             ToolTip="How high above this level the run goes along, to its centre: low along the walls, or up in the ceiling's void"/>
+                             ToolTip="How high above this level the run goes along, to its centre: low along the walls, or up in the ceiling's void. Changed on the way, a click straight over the run's end takes it upright to this height"/>
                     <TextBlock Text="Carries" VerticalAlignment="Center" Margin="12,0,6,0"/>
                     <ComboBox x:Name="PipeKindPicker" Style="{StaticResource OptionCombo}" MinWidth="110" SelectionChanged="OnPipeOptionChanged"
                               ToolTip="What a run started away from any fitting or pipe carries; one started at a fitting or a pipe carries what it does"/>

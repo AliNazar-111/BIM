@@ -33,7 +33,8 @@ public sealed partial class PlanRenderer
         var fittings = CarrierFittings.Of(Document);
         var trims = CarrierFittings.Trims(fittings);
         foreach (var run in runs) Styled(dc, run, d => DrawElectricalRun(d, run, trims.GetValueOrDefault(run.Id)));
-        var shown = runs.Select(run => run.Id).ToHashSet();
+        // Not the fittings of a riser from another storey: they are on that one's plan.
+        var shown = runs.Where(run => run.LevelId == ActiveLevelId).Select(run => run.Id).ToHashSet();
         foreach (var fitting in fittings.Where(fitting => shown.Contains(fitting.Owner.Id))) Styled(dc, fitting.Owner, d => DrawCarrierFitting(d, fitting));
     }
 

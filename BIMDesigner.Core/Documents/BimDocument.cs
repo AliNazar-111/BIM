@@ -2724,7 +2724,11 @@ public sealed class BimDocument
             new ComponentType("Gully - Back Inlet, Trapped 100", BuiltInCategory.Drainage, ComponentForm.Gully, 300, 300, 40)
                 { TypeMark = "D8", Colour = new ColourRgb(0x4A, 0x4E, 0x53), Cost = 95m, Description = "A trapped gully with a back inlet under its grating, for a rainwater pipe or a ground floor waste" },
             new ComponentType("Air Admittance Valve - 110", BuiltInCategory.PlumbingFixtures, ComponentForm.AirAdmittanceValve, 110, 110, 170)
-                { TypeMark = "P16", Colour = new ColourRgb(0x9A, 0x9E, 0xA3), Cost = 35m, Description = "BS EN 12380, on top of a stack inside the building" },
+                { TypeMark = "P16", Colour = new ColourRgb(0x9A, 0x9E, 0xA3), Cost = 35m, Airflow = 43.2, Description = "BS EN 12380, on top of a stack inside the building; its airflow as Polypipe's SPV110" },
+            new ComponentType("Air Admittance Valve - 82", BuiltInCategory.PlumbingFixtures, ComponentForm.AirAdmittanceValve, 82, 82, 150)
+                { TypeMark = "P33", Colour = new ColourRgb(0x9A, 0x9E, 0xA3), Cost = 32m, Airflow = 40.1, Description = "BS EN 12380, on top of a 75 stack or a 100 one's reduced vent; its airflow as Polypipe's SPV82" },
+            new ComponentType("Air Admittance Valve - 50", BuiltInCategory.PlumbingFixtures, ComponentForm.AirAdmittanceValve, 56, 56, 90)
+                { TypeMark = "P34", Colour = new ColourRgb(0x9A, 0x9E, 0xA3), Cost = 14m, Airflow = 9.5, Description = "BS EN 12380, on a branch ventilating pipe; its airflow as Polypipe's PVS50" },
 
             // The heating's other sources and emitters: an air source heat pump's unit outside on
             // its feet against the wall, and underfloor heating - 16 mm PE-RT pipe in a 45 mm screed

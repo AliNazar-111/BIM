@@ -10,7 +10,8 @@ namespace BIMDesigner.UI.Controls;
 /// <summary>
 /// Pipes drawn on the plan. A run starts at a fitting's connector, the end of a pipe or a point
 /// along one - where it tees in - or anywhere, and goes on click by click, level at its run height
-/// above the storey, rising or dropping upright to the connector or pipe it ends at. Ending at a
+/// above the storey, rising or dropping upright to the connector or pipe it ends at - and, its Offset
+/// changed, upright to that height where it is clicked straight over (round 246). Ending at a
 /// fitting puts the fitting on the run's system, and a run started free takes the system of what it
 /// joins. Esc or a double-click stops it.
 /// </summary>
@@ -38,6 +39,9 @@ public partial class PlanView
     private bool _pipeFromFitting;
     private Component? _pipeStartFitting;
     private double _pipeHeight;
+
+    /// <summary>The Offset the run goes by so far; nothing where it started at another pipe, at that pipe's height. Clicked straight over where it is at any other, it goes upright to it.</summary>
+    private double? _pipeOffset;
     private double _pipeSize;
     private SystemKind _pipeKind;
     private Guid? _pipeSystem;
@@ -68,15 +72,18 @@ public partial class PlanView
 
         // A heating or chilled water run passes over the other side's pipes: a flow and its return run side by side and never join.
         var pipes = OnActiveLevel<Pipe>().Where(pipe => _pipeFrom is null || !_pipeKind.HasReturn() || pipe.Kind != _pipeKind || pipe.Return == _pipeReturn).ToList();
-        var end = pipes.SelectMany(pipe => new[] { (Pipe: pipe, At: pipe.Ends(Document!).Start), (Pipe: pipe, At: pipe.Ends(Document!).End) })
-            .Select(entry => (entry.Pipe, entry.At, Distance: new Point2D(entry.At.X, entry.At.Y).DistanceTo(raw)))
-            .Where(entry => entry.Distance <= reach).OrderBy(entry => entry.Distance).FirstOrDefault();
-        // An upright pipe - a stack - passing the run's height: teed into there.
         var datum = Document!.FindLevel(ActiveLevelId)?.Elevation ?? 0;
+
+        // The nearest end in plan; of several one over another, the nearest the run's height - of a riser from another storey, only those in this one.
+        var end = pipes.SelectMany(pipe => new[] { (Pipe: pipe, At: pipe.Ends(Document!).Start), (Pipe: pipe, At: pipe.Ends(Document!).End) })
+            .Where(entry => entry.Pipe.LevelId == ActiveLevelId || Risers.Within(Document!, entry.At.Z, datum))
+            .Select(entry => (entry.Pipe, entry.At, Distance: new Point2D(entry.At.X, entry.At.Y).DistanceTo(raw)))
+            .Where(entry => entry.Distance <= reach).OrderBy(entry => Math.Round(entry.Distance)).ThenBy(entry => Math.Abs(entry.At.Z - height)).FirstOrDefault();
+
+        // An upright pipe - a stack - passing the run's height: teed into there, or started from there.
         var stack = pipes.Where(pipe => pipe.Upright && pipe.Start.DistanceTo(raw) <= reach)
-            .FirstOrDefault(pipe => Math.Min(pipe.StartOffset, pipe.EndOffset) + datum < height - 1 && height + 1 < Math.Max(pipe.StartOffset, pipe.EndOffset) + datum);
-        if (_pipeFrom is not null && stack is not null)
-            return new PipeTarget(Point3D.On(stack.Start, height), null, null, null, stack);
+            .FirstOrDefault(pipe => pipe.Ends(Document!) is var (a, b) && Math.Min(a.Z, b.Z) < height - 1 && height + 1 < Math.Max(a.Z, b.Z));
+        if (stack is not null) return new PipeTarget(Point3D.On(stack.Start, height), null, null, null, stack);
 
         if (end.Pipe is not null) return new PipeTarget(end.At, null, null, end.Pipe, null);
 
@@ -122,8 +129,12 @@ public partial class PlanView
         var type = Document.FindType<PipeType>(ActivePipeTypeId) ?? Document.TypesOf<PipeType>().FirstOrDefault();
         if (type is null) return false;
 
+        // Clicked straight over where it is with the Offset changed since: upright to that height, not along.
+        var upright = _pipeFrom is { } here && new Point2D(here.X, here.Y).DistanceTo(raw) <= 12 / PixelsPerMm
+                      && _pipeOffset != NewPipeOffset && Math.Abs(level.Elevation + NewPipeOffset - here.Z) > 1;
+
         // The height a run gets to over a point: its run height - a drainage run's falling, or rising, along the way.
-        double Arriving(Point2D where) => _pipeFrom is not { } from
+        double Arriving(Point2D where) => _pipeFrom is not { } from || upright
             ? level.Elevation + NewPipeOffset
             : _pipeHeight + (Drainage.IsDrainage(_pipeKind) ? (_pipeUpstream ? 1 : -1) * NewPipeFall / 1000 * new Point2D(from.X, from.Y).DistanceTo(where) : 0);
         var target = PipeTargetAt(raw, Arriving(raw));
@@ -162,10 +173,11 @@ public partial class PlanView
                 : _pipeFromFitting ? drains && !_pipeUpstream ? Math.Min(target.At.Z, level.Elevation + NewPipeOffset) : level.Elevation + NewPipeOffset
                 : target.At.Z;
             _pipeFrom = root ? new Point3D(target.At.X, target.At.Y, _pipeHeight) : Through(target);
+            _pipeOffset = (target.End ?? target.Along) is null ? NewPipeOffset : null;
             _pipeRun.Clear();
             if (commands.Count > 0) Apply(new CompositeCommand("Split Pipe", commands));
             HintChanged?.Invoke(this, drains
-                ? $"A {_pipeKind.Title().ToLowerInvariant()} pipe from here, {(_pipeUpstream ? "rising" : "falling")} {Core.Units.FormatFall(NewPipeFall)}: click where it goes, and end it on {(_pipeUpstream ? "a fitting" : "a stack, a drain or an outfall")}. Esc to stop."
+                ? $"A {_pipeKind.Title().ToLowerInvariant()} pipe from here, {(_pipeUpstream ? "rising" : "falling")} {Core.Units.FormatFall(NewPipeFall)}: click where it goes, and end it on {(_pipeUpstream ? "a fitting" : "a stack, a drain or an outfall")}. For a stack, set the Offset and click straight over it: it goes {(_pipeUpstream ? "up" : "down")} to that height. Esc to stop."
                 : $"A {(_pipeKind.HasReturn() ? $"{_pipeKind.Title().ToLowerInvariant()} {(_pipeReturn ? "return" : "flow")}" : _pipeKind.Title().ToLowerInvariant())} pipe from here: click where it goes - it runs level {Core.Units.FormatLength(_pipeHeight - level.Elevation)} up - and end it on a fitting or a pipe. Esc to stop.");
             InvalidateVisual();
             return true;
@@ -186,16 +198,29 @@ public partial class PlanView
             return false;
         }
 
-        // Up from the fitting to the run's height, along to over where it ends - falling, for drainage - and down, or up, to it.
         var drainage = Drainage.IsDrainage(_pipeKind);
+
+        // Upright to a height of its own: drainage only the way it drains - a run begun in the open, with nothing to say which way that is, either way.
+        if (upright && drainage)
+        {
+            var up = target.At.Z > _pipeFrom.Value.Z;
+            if (_pipeRun.Count == 0 && _pipeSystem is null && !_pipeFromFitting) _pipeUpstream = up;
+            if (up != _pipeUpstream)
+            {
+                HintChanged?.Invoke(this, $"An Offset of {Core.Units.FormatLength(NewPipeOffset)} is {Core.Units.Metres(Math.Abs(target.At.Z - _pipeFrom.Value.Z), "0.00")} {(up ? "higher" : "lower")} than the pipe is here: it would drain uphill.");
+                return false;
+            }
+        }
+
+        // Up from the fitting to the run's height, along to over where it ends - falling, for drainage - and down, or up, to it.
         var slope = drainage ? (_pipeUpstream ? 1 : -1) * NewPipeFall / 1000 : 0;
         var points = new List<Point3D> { _pipeFrom.Value };
         var joins = target.Fitting is not null || target.End is not null || target.Along is not null;
         var outfall = drainage && target.Connector is { Feeds: true };
         var end = Through(target);
-        if (_pipeFromFitting && Math.Abs(_pipeFrom.Value.Z - _pipeHeight) > 1) points.Add(_pipeFrom.Value with { Z = _pipeHeight });
+        if (!upright && _pipeFromFitting && Math.Abs(_pipeFrom.Value.Z - _pipeHeight) > 1) points.Add(_pipeFrom.Value with { Z = _pipeHeight });
         var last = points[^1];
-        var along = new Point3D(end.X, end.Y, last.Z + slope * new Point2D(last.X, last.Y).DistanceTo(new Point2D(end.X, end.Y)));
+        var along = upright ? end : new Point3D(end.X, end.Y, last.Z + slope * new Point2D(last.X, last.Y).DistanceTo(new Point2D(end.X, end.Y)));
         points.Add(along);
         if (joins && !outfall && Math.Abs(end.Z - along.Z) > 1)
         {
@@ -219,9 +244,11 @@ public partial class PlanView
         {
             var (a, b) = (points[i], points[i + 1]);
             if (Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow(a.Z - b.Z, 2)) < 1) continue;
+            // Drainage each length by its own height: drain pipe below the ground, soil pipe going up out of it.
+            var own = drainage ? TypeFor(type, _pipeKind, Math.Max(a.Z, b.Z)).Id : _pipeTypeId;
             made.Add(new Pipe
             {
-                TypeId = _pipeTypeId == Guid.Empty ? type.Id : _pipeTypeId, LevelId = ActiveLevelId, Start = new Point2D(a.X, a.Y), End = new Point2D(b.X, b.Y),
+                TypeId = own == Guid.Empty ? type.Id : own, LevelId = ActiveLevelId, Start = new Point2D(a.X, a.Y), End = new Point2D(b.X, b.Y),
                 StartOffset = a.Z - level.Elevation, EndOffset = b.Z - level.Elevation, Diameter = _pipeSize, Kind = _pipeKind, SystemId = _pipeSystem,
                 Return = _pipeKind.HasReturn() && _pipeReturn
             });
@@ -281,6 +308,7 @@ public partial class PlanView
         {
             _pipeFrom = points[^1];
             _pipeHeight = points[^1].Z;
+            _pipeOffset = NewPipeOffset;
             _pipeFromFitting = false;
             HintChanged?.Invoke(this, $"Pipe {Core.Units.Metres(length, "0.00")}. Click where it goes next, or end it on a fitting or a pipe; Esc to stop.");
         }

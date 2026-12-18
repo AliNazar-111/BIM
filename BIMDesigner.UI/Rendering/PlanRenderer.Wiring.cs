@@ -102,9 +102,9 @@ public sealed partial class PlanRenderer
         var document = Document;
         var pen = new Pen(new SolidColorBrush(Color.FromRgb(0x5A, 0x5E, 0x63)), Page(1.2));
         pen.Freeze();
-        foreach (var service in document.All<Pipe>().Where(pipe => pipe.LevelId == ActiveLevelId && pipe.Kind.Discipline() == Discipline).Cast<Core.Elements.Element>()
-                     .Concat(document.All<Duct>().Where(duct => duct.LevelId == ActiveLevelId && duct.Kind.Discipline() == Discipline))
-                     .Concat(document.Elements.OfType<ElectricalRun>().Where(run => Discipline == Discipline.Electrical && run.LevelId == ActiveLevelId)))
+        foreach (var service in document.All<Pipe>().Where(pipe => Risers.ShownOn(document, pipe, ActiveLevelId) && pipe.Kind.Discipline() == Discipline).Cast<Core.Elements.Element>()
+                     .Concat(document.All<Duct>().Where(duct => Risers.ShownOn(document, duct, ActiveLevelId) && duct.Kind.Discipline() == Discipline))
+                     .Concat(document.Elements.OfType<ElectricalRun>().Where(run => Discipline == Discipline.Electrical && Risers.ShownOn(document, run, ActiveLevelId))))
         {
             var (start, end, half) = service switch
             {

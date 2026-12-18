@@ -3263,6 +3263,9 @@ internal sealed class MepSystemDto
     /// <summary>Whether a circuit is wired in fire-resisting cable, PH 30 (Approved Document B Volume 2 5.30a); none for not.</summary>
     public bool? FireResisting { get; set; }
 
+    /// <summary>How branches enter a foul system's stacks, where square; none for swept (round 246).</summary>
+    public string? Entries { get; set; }
+
     public string Mark { get; set; } = string.Empty;
     public string Comments { get; set; } = string.Empty;
 }

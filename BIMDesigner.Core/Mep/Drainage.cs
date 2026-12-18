@@ -51,7 +51,7 @@ public enum AccessClass
 /// (P3005.4); and cleanouts on the building drain no more than 100 ft apart, at each change of
 /// direction over 45° - each covering the next 40 ft - and where it leaves for the sewer (P3005.2).
 /// </summary>
-public static class Drainage
+public static partial class Drainage
 {
     public static bool IsDrainage(SystemKind kind) => kind is SystemKind.Foul or SystemKind.Rainwater;
 
@@ -362,6 +362,11 @@ public static class Drainage
 
             foreach (var downpipe in network.Downpipes) drained.Add(downpipe.Id);
 
+            // Its stacks, and the ventilating pipes joined to them and to the branches (round 246).
+            var (runs, vents, ventStacks) = Ventilated(document, network);
+            var collectors = Collectors(network, runs);
+            var stacked = runs.SelectMany(run => run.Pipes).ToHashSet();
+
             // Pumped: the chamber the drains run into holds a day's inflow (2.39); the rising main from a pump runs as it is pumped.
             var rising = system.Kind == SystemKind.Foul ? RisingMain(document, network) : new HashSet<Pipe>();
             if (!us && system.Kind == SystemKind.Foul && MepSystems.SourceOf(document, system) is { } source
@@ -405,6 +410,10 @@ public static class Drainage
                 {
                     if (us && !pipe.Upright && fall < UsFall(bore) - 0.05)
                         yield return new MepProblem(pipe, $"it falls {Units.Fall(fall, "0.#")} - IRC P3005.3 lays a {(bore <= 65 ? "2½ in pipe or less at ¼" : "3 to 6 in pipe at ⅛")} in a foot");
+
+                    // Across from a stack above the ground - an offset, or a collector under a floor: what it carries against what it takes at its fall.
+                    if (!us && !pipe.Upright && fall > 0.05 && collectors.Contains(pipe) && Flow(system.Kind, load) is { } runs_ && Capacity(system.Kind, bore, fall) is var most && runs_ > most + 1e-6)
+                        yield return new MepProblem(pipe, $"it carries {FlowSaid(load)} - at 1:{1000 / fall:0} a {bore:0} pipe takes {most:0.0} l/s running three quarters full (Colebrook-White, ks {Roughness(system.Kind):0.0} mm)");
                     continue;
                 }
 
@@ -433,8 +442,8 @@ public static class Drainage
             }
 
             // Its branch ventilating pipes, and the branches each joins within 750 mm of their traps (Approved Document H 1.20, 1.22).
-            var vents = system.Kind == SystemKind.Foul && !us ? VentRuns(document, system, network) : new List<VentRun>();
-            var served = vents.ToDictionary(run => run, run => Served(network, run));
+            if (us) vents = new List<VentRun>();
+            var served = vents.ToDictionary(run => run, run => Served(network, run.Foot));
             var ventilated = served.Values.SelectMany(on => on).Where(entry => entry.From <= VentReach + 1).Select(entry => entry.Fitting).ToHashSet();
 
             // Each appliance's branch, from its trap to where it meets a stack, a drain or another branch.
@@ -473,7 +482,9 @@ public static class Drainage
                     continue;
                 }
 
-                double? longest = type.Form switch
+                // On into a branch it shares with others: a WC's length is that branch's, from Table 2 - and with another WC on it, falling 9 a metre at the least.
+                var shared = network.Loads[branch[^1]].Toward is { } on && network.Loads.TryGetValue(on, out var beyond) && beyond.Fittings > 1 && !BelowGround(document, on) && !stacked.Contains(on) ? beyond : null;
+                double? longest = wc && shared is not null ? null : type.Form switch
                 {
                     ComponentForm.Sink or ComponentForm.Bath => bore >= 50 - 1 ? 4000 : 3000,
                     ComponentForm.Basin => bore >= 50 - 1 ? 4000 : bore >= 40 - 1 ? 3000 : most <= 22 ? 1700 : most <= 44 ? 1100 : most <= 87 ? 700 : 0,
@@ -484,7 +495,7 @@ public static class Drainage
                 if (longest is { } limit && length > limit + 1 && !ventilated.Contains(fitting))
                     yield return new MepProblem(fitting, $"its branch runs {Units.Metres(length, "0.00")} - unventilated, Approved Document H (Diagram 3, Table 2) keeps it to {Units.Metres(limit, "0.0")} at {bore:0} falling up to {Units.Millimetres(most, "0")} a metre: vent it, or fit an air admittance valve (1.20)");
 
-                var (flattestBranch, steepest) = type.Form == ComponentForm.Basin && bore < 40 - 1 ? (18.0, 87.0) : (18.0, wc ? double.PositiveInfinity : 90.0);
+                var (flattestBranch, steepest) = type.Form == ComponentForm.Basin && bore < 40 - 1 ? (18.0, 87.0) : (wc && shared is { Wcs: > 1 } ? 9.0 : 18.0, wc ? double.PositiveInfinity : 90.0);
                 if (falls.Count > 0 && least < flattestBranch - 0.05)
                     yield return new MepProblem(fitting, $"its branch falls {Units.Millimetres(least, "0.#")} a metre - Approved Document H (Table 2) lays it at {flattestBranch:0} at the least");
                 else if (falls.Count > 0 && most > steepest + 0.05)
@@ -505,8 +516,14 @@ public static class Drainage
 
             if (system.Kind == SystemKind.Foul)
             {
-                foreach (var problem in VentProblems(document, network, vents, served, valves)) yield return problem;
-                foreach (var problem in Stacks(document, network, valves, us)) yield return problem;
+                if (!us)
+                {
+                    foreach (var problem in VentProblems(document, network, vents, served, valves)) yield return problem;
+                    foreach (var problem in VentStackProblems(document, network, ventStacks, valves)) yield return problem;
+                    foreach (var problem in CommonBranches(document, network, runs, ventilated, rising)) yield return problem;
+                }
+
+                foreach (var problem in Stacks(document, system, network, runs, ventStacks, valves, us)) yield return problem;
                 foreach (var problem in us ? UsCleanouts(document, network, accesses) : Access(document, network, accesses, rising)) yield return problem;
             }
             else if (!us)
@@ -760,54 +777,6 @@ public static class Drainage
         }
     }
 
-    /// <summary>A stack: the upright pipes standing over one another above the ground, the fittings they carry, and where they stand.</summary>
-    private sealed record Stack(Point2D At, IReadOnlyList<Pipe> Pipes, double Foot, double Top, double Bore, int Wcs);
-
-    private static IEnumerable<MepProblem> Stacks(BimDocument document, PipeNetwork network, IReadOnlyList<Component> valves, bool us)
-    {
-        var upright = network.Loads.Keys.Where(pipe => pipe.Upright && !BelowGround(document, pipe)).ToList();
-        var stacks = new List<Stack>();
-        foreach (var group in upright.GroupBy(pipe => (Math.Round(pipe.Start.X / 20), Math.Round(pipe.Start.Y / 20))))
-        {
-            var ends = group.SelectMany(pipe => { var (a, b) = pipe.Ends(document); return new[] { a.Z, b.Z }; }).ToList();
-            var (foot, top) = (ends.Min(), ends.Max());
-            var carried = group.Max(pipe => network.Loads[pipe].Fittings);
-            // A drop from one fitting to a drain is its branch; a stack carries more, or stands a storey high.
-            if (carried < 2 && top - foot < 1500) continue;
-            stacks.Add(new Stack(group.First().Start, group.ToList(), foot, top, group.Min(pipe => Bore(document, pipe)), group.Max(pipe => network.Loads[pipe].Wcs)));
-        }
-
-        foreach (var stack in stacks)
-        {
-            if (!us && stack.Wcs > 0 && stack.Bore < 100 - 1)
-                yield return new MepProblem(stack.Pipes[0], $"a stack of {stack.Bore:0} serving a WC - Approved Document H (1.28) asks 100 at least");
-
-            // No branch into it within 450 of its foot (Approved Document H 1.11).
-            if (!us)
-                foreach (var (pipe, load) in network.Loads.Where(entry => !entry.Key.Upright && !BelowGround(document, entry.Key)))
-                    if (new Point2D(load.Near.X, load.Near.Y).DistanceTo(stack.At) <= PipeNetworks.Touch * 4 && load.Near.Z - stack.Foot is > 1 and < 450)
-                        yield return new MepProblem(pipe, $"it joins the stack {Units.Millimetres(load.Near.Z - stack.Foot, "0")} above its foot - Approved Document H (1.11) keeps branches 450 mm above the bend at a stack's foot");
-
-            // Ventilated: open above the roof, or closed with an air admittance valve (Approved Document H 1.29 to 1.33).
-            var valve = valves.Any(each => each.Location.DistanceTo(stack.At) <= 200 && Math.Abs(ComponentHosting.BaseElevation(document, each, document.FindType<ComponentType>(each.TypeId)!) - stack.Top) <= 500);
-            if (valve) continue;
-            var roof = document.All<Roof>().Where(each => Polygon2D.Contains(each.Boundary, stack.At)).Select(each => (double?)each.Surface(document).HeightAt(stack.At)).Max();
-            if (roof is { } under && stack.Top < under + 150)
-            {
-                yield return new MepProblem(stack.Pipes[0], us
-                    ? "its vent stops under the roof - carry it up through the roof, or close it with an air admittance valve"
-                    : "it is not ventilated: carry it up through the roof, or close it inside with an air admittance valve (Approved Document H, 1.29 and 1.33)");
-                continue;
-            }
-
-            if (us) continue;
-
-            if (OpeningBelow(document, stack.At, stack.Top) is { } near)
-                yield return new MepProblem(stack.Pipes[0],
-                    $"its vent finishes {Units.Metres(stack.Top - near.Head, "0.00")} above the head of {near.Name}, {Units.Metres(near.Reach, "0.0")} away - Approved Document H (1.31) asks 900 mm above any opening within 3 m");
-        }
-    }
-
     /// <summary>
     /// The first opening into the building - a window or door in an outside wall, not a door between rooms - within 3 m of a vent's
     /// top in plan whose head is less than 900 mm under it (Approved Document H 1.23, 1.31); null where there is none.
@@ -903,18 +872,44 @@ public static class Drainage
     private static double Apart(Point3D a, Point3D b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z));
 
     /// <summary>
-    /// A system's ventilating pipes as runs: those meeting end to end taken together; each from its lowest loose end on the discharge
-    /// pipework up to its highest other loose end. One that meets no discharge pipe is left out.
+    /// A ventilating stack: ventilating pipes joined to a discharge stack under its lowest branch - and perhaps at each storey, and to other stacks - rising to the stack again over
+    /// its highest, or into the open air. Its bore the least from its foot to its top.
     /// </summary>
-    private static List<VentRun> VentRuns(BimDocument document, MepSystem system, PipeNetwork network)
+    private sealed record VentStack(IReadOnlyList<Pipe> Pipes, IReadOnlyList<(StackRun Run, Point3D At)> Joints, Point3D Foot, Point3D Top, double Bore);
+
+    /// <summary>A foul system's stacks, its branch ventilating pipes and its ventilating stacks, each stack told the one beside it.</summary>
+    private static (IReadOnlyList<StackRun> Stacks, List<VentRun> Branches, List<VentStack> VentStacks) Ventilated(BimDocument document, PipeNetwork network)
     {
-        var vents = PipeNetworks.PipesOf(document, system).Where(pipe => pipe.Vent).ToList();
+        var stacks = RunsOf(document, network);
+        var (branches, ventStacks) = VentRuns(document, network, stacks);
+        foreach (var vent in ventStacks)
+            foreach (var joined in vent.Joints.GroupBy(joint => joint.Run))
+                if (joined.Min(joint => joint.At.Z) <= joined.Key.Branches.Select(branch => branch.At.Z).DefaultIfEmpty(joined.Key.Top).Min() + PipeNetworks.Touch)
+                    joined.Key.VentBore = Math.Max(joined.Key.VentBore, vent.Bore);
+        return (stacks, branches, ventStacks);
+    }
+
+    /// <summary>
+    /// A system's ventilating pipes, those meeting end to end taken together: from each place they join a branch, a branch ventilating pipe's run up to the highest loose end; and,
+    /// where they join a stack under that, a ventilating stack - joined to the stack itself, or to the crown of its lowest branch, of 75 or more, away from any trap (Approved
+    /// Document H A9). Pipes joining no discharge pipe are left out.
+    /// </summary>
+    private static (List<VentRun> Branches, List<VentStack> Stacks) VentRuns(BimDocument document, PipeNetwork network, IReadOnlyList<StackRun> stacks)
+    {
+        var vents = PipeNetworks.PipesOf(document, network.System).Where(pipe => pipe.Vent).ToList();
         var runs = new List<VentRun>();
-        if (vents.Count == 0) return runs;
+        var ventStacks = new List<VentStack>();
+        if (vents.Count == 0) return (runs, ventStacks);
         var drained = network.Loads.Values.SelectMany(load => new[] { load.Near, load.Far }).ToList();
         bool OnDischarge(Point3D point) => drained.Any(node => Apart(node, point) <= PipeNetworks.Touch);
         var ends = vents.ToDictionary(pipe => pipe, pipe => pipe.Ends(document));
         bool Meet(Point3D a, Point3D b) => Apart(a, b) <= PipeNetworks.Touch;
+
+        // The stack a point is on: an end of one of its pipes - or the crown of its lowest branch, of 75 or more and further from every trap than a branch's own vent joins.
+        StackRun? StackAt(Point3D point) =>
+            stacks.FirstOrDefault(run => run.Pipes.Any(pipe => network.Loads[pipe] is var load && (Meet(load.Near, point) || Meet(load.Far, point))))
+            ?? stacks.FirstOrDefault(run => run.Branches.Count > 0 && run.Branches.MinBy(branch => branch.At.Z) is var lowest && Bore(document, lowest.Pipe) >= 75 - 1
+                                            && Meet(network.Loads[lowest.Pipe].Far, point) && Served(network, point).All(entry => entry.From > VentReach + 1));
 
         var left = vents.ToHashSet();
         while (left.Count > 0)
@@ -932,37 +927,52 @@ public static class Drainage
                 }
             }
 
-            // Its loose ends: met by no other of its pipes. Its foot the lowest on the discharge pipework; its top the highest other.
+            // Its loose ends: met by no other of its pipes. Its top the highest, or the other where only one is on the discharge pipework; its feet the rest on that.
             var loose = group.SelectMany(pipe => new[] { ends[pipe].Start, ends[pipe].End })
-                .Where(point => group.Count(pipe => Meet(ends[pipe].Start, point) || Meet(ends[pipe].End, point)) == 1).ToList();
-            if (loose.Where(OnDischarge).OrderBy(point => point.Z).Cast<Point3D?>().FirstOrDefault() is not { } foot) continue;
-            if (loose.Where(point => !Meet(point, foot)).OrderByDescending(point => point.Z).Cast<Point3D?>().FirstOrDefault() is not { } top) continue;
+                .Where(point => group.Count(pipe => Meet(ends[pipe].Start, point) || Meet(ends[pipe].End, point)) == 1).OrderBy(point => point.Z).ToList();
+            var joints = loose.Where(OnDischarge).ToList();
+            if (joints.Count == 0 || loose.Count < 2) continue;
+            var top = joints.Count == 1 ? loose.Last(point => !Meet(point, joints[0])) : loose[^1];
 
-            // In order from the foot.
-            var ordered = new List<Pipe>();
-            var at = foot;
-            var rest = group.ToList();
-            while (rest.FirstOrDefault(pipe => Meet(ends[pipe].Start, at) || Meet(ends[pipe].End, at)) is { } next)
+            // The pipes from a place on it up to its top, in order.
+            List<Pipe> Way(Point3D from)
             {
-                ordered.Add(next);
-                rest.Remove(next);
-                at = Meet(ends[next].Start, at) ? ends[next].End : ends[next].Start;
+                var queue = new Queue<(Point3D At, List<Pipe> Pipes)>(new[] { (from, new List<Pipe>()) });
+                var been = new HashSet<Pipe>();
+                while (queue.Count > 0)
+                {
+                    var (at, way) = queue.Dequeue();
+                    if (way.Count > 0 && Meet(at, top)) return way;
+                    foreach (var next in group.Where(pipe => (Meet(ends[pipe].Start, at) || Meet(ends[pipe].End, at)) && been.Add(pipe)))
+                        queue.Enqueue((Meet(ends[next].Start, at) ? ends[next].End : ends[next].Start, way.Append(next).ToList()));
+                }
+
+                return new List<Pipe>();
             }
 
-            runs.Add(new VentRun(ordered, foot, top));
+            var onStacks = new List<(StackRun Run, Point3D At)>();
+            foreach (var foot in joints.Where(joint => !Meet(joint, top)))
+                if (StackAt(foot) is { } stack) onStacks.Add((stack, foot));
+                else if (Way(foot) is { Count: > 0 } way) runs.Add(new VentRun(way, foot, top));
+
+            if (onStacks.Count == 0) continue;
+            var lowest = onStacks.MinBy(joint => joint.At.Z).At;
+            if (Way(lowest) is not { Count: > 0 } up) continue;
+            if (StackAt(top) is { } back) onStacks.Add((back, top));
+            ventStacks.Add(new VentStack(up, onStacks, lowest, top, up.Min(pipe => Bore(document, pipe))));
         }
 
-        return runs;
+        return (runs, ventStacks);
     }
 
     /// <summary>The fittings a vent's foot is on the discharge pipework of, each with how far along it from its trap, mm.</summary>
-    private static List<(Component Fitting, double From)> Served(PipeNetwork network, VentRun run)
+    private static List<(Component Fitting, double From)> Served(PipeNetwork network, Point3D foot)
     {
         var on = new List<(Component, double)>();
         foreach (var (fitting, first) in network.FirstPipe)
         {
             if (!network.Loads.TryGetValue(first, out var at)) continue;
-            if (Apart(at.Far, run.Foot) <= PipeNetworks.Touch)
+            if (Apart(at.Far, foot) <= PipeNetworks.Touch)
             {
                 on.Add((fitting, 0));
                 continue;
@@ -972,7 +982,7 @@ public static class Drainage
             for (Pipe? pipe = first; pipe is not null && network.Loads.TryGetValue(pipe, out var load) && from < 1e7; pipe = load.Toward)
             {
                 from += pipe.Length;
-                if (Apart(load.Near, run.Foot) > PipeNetworks.Touch) continue;
+                if (Apart(load.Near, foot) > PipeNetworks.Touch) continue;
                 on.Add((fitting, from));
                 break;
             }
@@ -1003,6 +1013,8 @@ public static class Drainage
     private static IEnumerable<MepProblem> VentProblems(BimDocument document, PipeNetwork network, IReadOnlyList<VentRun> runs,
         IReadOnlyDictionary<VentRun, List<(Component Fitting, double From)>> served, IReadOnlyList<Component> valves)
     {
+        var sloped = new HashSet<Pipe>();
+        var ended = new List<Point3D>();
         foreach (var run in runs)
         {
             var vent = run.Pipes[0];
@@ -1015,19 +1027,8 @@ public static class Drainage
             }
 
             // Rising all the way from the discharge pipe.
-            var at = run.Foot;
-            foreach (var pipe in run.Pipes)
-            {
-                var (start, end) = pipe.Ends(document);
-                var (from, to) = Apart(start, at) <= PipeNetworks.Touch ? (start, end) : (end, start);
-                if (!pipe.Upright && to.Z <= from.Z + 0.5)
-                {
-                    yield return new MepProblem(pipe, $"it {(to.Z < from.Z - 0.5 ? "falls" : "runs level")} along its {Units.Metres(pipe.Length, "0.00")} away from the discharge pipe - Approved Document H (1.22) lays a branch ventilating pipe on a continuous incline up from it");
-                    break;
-                }
-
-                at = to;
-            }
+            if (Level(document, run.Pipes, run.Foot) is var (pipe, falls) && sloped.Add(pipe))
+                yield return new MepProblem(pipe, $"it {(falls ? "falls" : "runs level")} along its {Units.Metres(pipe.Length, "0.00")} away from the discharge pipe - Approved Document H (1.22) lays a branch ventilating pipe on a continuous incline up from it");
 
             // Its size, by the branches it serves.
             var branches = near.Select(fitting => BranchOf(document, network, fitting)).ToList();
@@ -1041,30 +1042,91 @@ public static class Drainage
                     : $"a branch ventilating pipe of {bore:0} - Approved Document H (1.24) asks 25 at least");
 
             // Where it ends: at the stack above the appliances' spillover, closed with an air admittance valve, or open to the air outside.
-            var top = new Point2D(run.Top.X, run.Top.Y);
             var spillover = near.Select(fitting => document.FindType<ComponentType>(fitting.TypeId) is { } type ? ComponentHosting.BaseElevation(document, fitting, type) + type.Height : double.MinValue).DefaultIfEmpty(double.MinValue).Max();
-            var stack = network.Loads.Keys.FirstOrDefault(pipe => pipe.Upright && pipe.Start.DistanceTo(top) <= Bore(document, pipe) / 2 + 50
-                                                               && run.Top.Z >= Math.Min(pipe.Ends(document).Start.Z, pipe.Ends(document).End.Z) - PipeNetworks.Touch
-                                                               && run.Top.Z <= Math.Max(pipe.Ends(document).Start.Z, pipe.Ends(document).End.Z) + PipeNetworks.Touch);
-            if (stack is not null)
+            if (StackUnder(document, network, run.Top) is not null)
             {
                 if (run.Top.Z < spillover - 0.5)
                     yield return new MepProblem(vent, $"it joins the stack {Units.Metres(spillover - run.Top.Z, "0.00")} below the spillover level of the appliance it serves - Approved Document H (1.22) joins it above the highest");
                 continue;
             }
 
-            if (valves.Any(each => each.Location.DistanceTo(top) <= 200 && Math.Abs(ComponentHosting.BaseElevation(document, each, document.FindType<ComponentType>(each.TypeId)!) - run.Top.Z) <= 500))
-                continue;
+            if (ended.Any(point => Apart(point, run.Top) <= PipeNetworks.Touch)) continue;
+            ended.Add(run.Top);
+            var sharing = runs.Where(other => Apart(other.Top, run.Top) <= PipeNetworks.Touch);
+            var flow = sharing.Sum(other => network.Loads.Values.FirstOrDefault(load => Apart(load.Far, other.Foot) <= PipeNetworks.Touch) is { } load ? Flow(SystemKind.Foul, load) ?? 0 : 0);
+            foreach (var problem in Ending(document, vent, run.Top, valves, flow, BranchAir, "a branch ventilating pipe", "to the stack above the spillover level")) yield return problem;
+        }
+    }
 
-            var roof = document.All<Roof>().Where(each => Polygon2D.Contains(each.Boundary, top)).Select(each => (double?)each.Surface(document).HeightAt(top)).Max();
-            if (roof is { } under && run.Top.Z < under + 150)
+    /// <summary>The stack's upright pipe a ventilating pipe's top joins; null where it ends anywhere else.</summary>
+    private static Pipe? StackUnder(BimDocument document, PipeNetwork network, Point3D top) =>
+        network.Loads.Keys.FirstOrDefault(pipe => pipe.Upright && pipe.Start.DistanceTo(new Point2D(top.X, top.Y)) <= Bore(document, pipe) / 2 + 50
+                                                  && top.Z >= Math.Min(pipe.Ends(document).Start.Z, pipe.Ends(document).End.Z) - PipeNetworks.Touch
+                                                  && top.Z <= Math.Max(pipe.Ends(document).Start.Z, pipe.Ends(document).End.Z) + PipeNetworks.Touch);
+
+    /// <summary>The first of a ventilating pipe's lengths that does not rise, going up from its foot, and whether it falls; null where each does.</summary>
+    private static (Pipe Pipe, bool Falls)? Level(BimDocument document, IReadOnlyList<Pipe> way, Point3D foot)
+    {
+        var at = foot;
+        foreach (var pipe in way)
+        {
+            var (start, end) = pipe.Ends(document);
+            var (from, to) = Apart(start, at) <= PipeNetworks.Touch ? (start, end) : (end, start);
+            if (!pipe.Upright && to.Z <= from.Z + 0.5) return (pipe, to.Z < from.Z - 0.5);
+            at = to;
+        }
+
+        return null;
+    }
+
+    /// <summary>What is wanting where a ventilating pipe ends away from the stack: closed with a valve letting in too little, open inside the building, or too near an opening over it.</summary>
+    private static IEnumerable<MepProblem> Ending(BimDocument document, Pipe vent, Point3D end, IReadOnlyList<Component> valves, double flow, double times, string what, string back)
+    {
+        var top = new Point2D(end.X, end.Y);
+        if (ValveAt(document, valves, top, end.Z) is { } valve)
+        {
+            foreach (var problem in ValveProblems(document, valve, flow, times, StoreysOf(document))) yield return problem;
+            yield break;
+        }
+
+        if (RoofOver(document, top) is { } under && end.Z < under + 150)
+            yield return new MepProblem(vent, $"it ends inside the building, open - Approved Document H (1.20, 1.22) takes {what} {back}, out to the open air, or closes it with an air admittance valve");
+        else if (OpeningBelow(document, top, end.Z) is { } opening)
+            yield return new MepProblem(vent, $"it finishes {Units.Metres(end.Z - opening.Head, "0.00")} above the head of {opening.Name}, {Units.Metres(opening.Reach, "0.0")} away - Approved Document H (1.23) takes {what} open to the air 900 mm above any opening within 3 m");
+    }
+
+    /// <summary>
+    /// Ventilating stacks as Approved Document H has them: joined to the discharge stack under its lowest branch and over the bend at its foot, or to the crown of that branch
+    /// where it is 75 or more (A9); 32 mm at least where the building is homes of ten storeys or fewer, 50 in any other (A8, 1.29); rising to the stack over its highest
+    /// branch, or to the open air.
+    /// </summary>
+    private static IEnumerable<MepProblem> VentStackProblems(BimDocument document, PipeNetwork network, IReadOnlyList<VentStack> vents, IReadOnlyList<Component> valves)
+    {
+        foreach (var vent in vents)
+        {
+            var foot = vent.Joints.MinBy(joint => joint.At.Z);
+            var lowest = foot.Run.Branches.Select(branch => branch.At.Z).DefaultIfEmpty(double.MaxValue).Min();
+            if (foot.At.Z > lowest + PipeNetworks.Touch)
+                yield return new MepProblem(vent.Pipes[0], $"it joins the stack {Units.Metres(foot.At.Z - lowest, "0.00")} over its lowest branch - Approved Document H (A9) joins a ventilating stack's foot under the lowest branch and over the bend, or to the crown of that branch where it is 75 or more");
+
+            if (Level(document, vent.Pipes, vent.Foot) is var (pipe, falls))
+                yield return new MepProblem(pipe, $"it {(falls ? "falls" : "runs level")} along its {Units.Metres(pipe.Length, "0.00")} up from the foot of a ventilating stack - Approved Document H (1.22) lays a ventilating pipe on a continuous incline up from the discharge pipe");
+
+            var storeys = StoreysOf(document);
+            var least = storeys <= 10 && vent.Joints.All(joint => joint.Run.Load.Frequency <= 0) ? 32 : 50;
+            if (vent.Bore < least - 1)
+                yield return new MepProblem(vent.Pipes[0], $"a ventilating stack of {vent.Bore:0} - Approved Document H ({(least == 32 ? "A8) asks 32 at least in a building of homes up to 10 storeys" : "1.29) asks 50 at least")}");
+
+            if (StackUnder(document, network, vent.Top) is not null)
             {
-                yield return new MepProblem(vent, "it ends inside the building, open - Approved Document H (1.20, 1.22) takes a branch ventilating pipe to the stack above the spillover level, out to the open air, or closes it with an air admittance valve");
+                var highest = vent.Joints.Where(joint => Apart(joint.At, vent.Top) <= PipeNetworks.Touch).Select(joint => joint.Run.WetTop).DefaultIfEmpty(double.MinValue).Max();
+                if (vent.Top.Z < highest - PipeNetworks.Touch)
+                    yield return new MepProblem(vent.Pipes[0], $"it joins the stack again {Units.Metres(highest - vent.Top.Z, "0.00")} under its highest branch - Approved Document H (1.22) joins a ventilating pipe over the highest appliance's spillover level, or takes it out to the open air");
                 continue;
             }
 
-            if (OpeningBelow(document, top, run.Top.Z) is { } opening)
-                yield return new MepProblem(vent, $"it finishes {Units.Metres(run.Top.Z - opening.Head, "0.00")} above the head of {opening.Name}, {Units.Metres(opening.Reach, "0.0")} away - Approved Document H (1.23) takes a branch ventilating pipe open to the air 900 mm above any opening within 3 m");
+            var flow = vent.Joints.Select(joint => Flow(SystemKind.Foul, joint.Run.Lowest.Load) ?? 0).DefaultIfEmpty(0).Max();
+            foreach (var problem in Ending(document, vent.Pipes[0], vent.Top, valves, flow, StackAir, "a ventilating stack", "to the stack over its highest branch")) yield return problem;
         }
     }
 

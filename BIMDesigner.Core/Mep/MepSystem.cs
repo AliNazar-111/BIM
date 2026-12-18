@@ -38,6 +38,9 @@ public sealed class MepSystem : Element
 
     public double ReturnTemperature { get; set; }
 
+    /// <summary>For a foul system, how branches enter its stacks: swept, as UK fittings are, or square - which lowers what a stack carries (BS EN 12056-2 Tables 11 and 12).</summary>
+    public StackEntries Entries { get; set; }
+
     /// <summary>For a circuit, its breaker's rating, A - none set at 0, the usual for its use taken, as Size Circuits chooses.</summary>
     public double Breaker { get; set; }
 
@@ -218,6 +221,11 @@ public sealed class MepSystem : Element
                     return true;
                 });
         }
+        if (Kind == SystemKind.Foul && !document.ProjectInformation.ClearanceStandard.IsUs())
+        {
+            yield return ParameterValue.BindChoice(MepSystemParameters.Entries, () => Entries.ToString(), v => { if (Enum.TryParse<StackEntries>(v, out var entries)) Entries = entries; }, Enum.GetNames<StackEntries>());
+            yield return ParameterValue.ReadOnly(MepSystemParameters.Stacks, () => Drainage.Summary(document, this));
+        }
         if (Kind == SystemKind.Gas)
             yield return ParameterValue.ReadOnly(MepSystemParameters.GasLoad, () => GasPipes.Summary(document, this));
         if (Kind == SystemKind.Sprinkler)
@@ -237,6 +245,8 @@ public sealed class MepSystem : Element
     public sealed record State(string Name, SystemKind Kind, Guid? SourceId, IReadOnlyList<Guid> Members, CircuitUse Use, double Flow = 0, double Return = 0)
     {
         public CircuitSettings Circuit { get; init; } = new();
+
+        public StackEntries Entries { get; init; }
     }
 
     /// <summary>A circuit's breaker, protection and cable, all of them.</summary>
@@ -245,7 +255,8 @@ public sealed class MepSystem : Element
 
     public State Capture() => new(Name, Kind, SourceId, Members.ToList(), Use, FlowTemperature, ReturnTemperature)
     {
-        Circuit = new CircuitSettings(Breaker, Curve, Rcd, ArcFault, Cable, Method, Grouped, CableLength, RcdType, Supply)
+        Circuit = new CircuitSettings(Breaker, Curve, Rcd, ArcFault, Cable, Method, Grouped, CableLength, RcdType, Supply),
+        Entries = Entries
     };
 
     public void Restore(State state)
@@ -253,7 +264,7 @@ public sealed class MepSystem : Element
         (Name, Kind, SourceId, Use, FlowTemperature, ReturnTemperature) = (state.Name, state.Kind, state.SourceId, state.Use, state.Flow, state.Return);
         (Breaker, Curve, Rcd, ArcFault, Cable, Method, Grouped, CableLength) =
             (state.Circuit.Breaker, state.Circuit.Curve, state.Circuit.Rcd, state.Circuit.ArcFault, state.Circuit.Cable, state.Circuit.Method, state.Circuit.Grouped, state.Circuit.CableLength);
-        (RcdType, Supply) = (state.Circuit.RcdType, state.Circuit.Supply);
+        (RcdType, Supply, Entries) = (state.Circuit.RcdType, state.Circuit.Supply, state.Entries);
         Members.Clear();
         Members.AddRange(state.Members);
     }
@@ -276,6 +287,8 @@ public static class MepSystemParameters
     public static readonly ParameterDefinition ReturnTemperatureF = new("Return Temperature (°F)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Constraints);
     public static readonly ParameterDefinition HeatLoad = new("Heat Load", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
     public static readonly ParameterDefinition CoolingLoad = new("Cooling Load", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
+    public static readonly ParameterDefinition Entries = new("Branch Entries", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Constraints);
+    public static readonly ParameterDefinition Stacks = new("Discharge Stacks", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
     public static readonly ParameterDefinition GasLoad = new("Gas Load", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
     public static readonly ParameterDefinition SprinklerDesign = new("Sprinkler Design", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Analytical);
 

@@ -100,7 +100,7 @@ public static partial class ProjectFile
         FloorOutputLimit = type.Form == ComponentForm.UnderfloorHeating ? type.FloorOutputLimit : null,
         PipeSpacing = type.Form == ComponentForm.UnderfloorHeating ? type.PipeSpacing : null,
         Airflow = type.Form is ComponentForm.HeatRecoveryUnit or ComponentForm.ExtractUnit or ComponentForm.FanCoilUnit or ComponentForm.ChilledBeam
-            or ComponentForm.AirHandlingUnit or ComponentForm.VavBox ? type.Airflow : null,
+            or ComponentForm.AirHandlingUnit or ComponentForm.VavBox or ComponentForm.AirAdmittanceValve ? type.Airflow : null,
         AvailablePressure = type.Form is ComponentForm.HeatRecoveryUnit or ComponentForm.ExtractUnit or ComponentForm.AirHandlingUnit ? type.AvailablePressure : null,
         HeatRecovery = type.Form is ComponentForm.HeatRecoveryUnit or ComponentForm.AirHandlingUnit ? type.HeatRecovery : null,
         MinimumAirflow = type.Form == ComponentForm.VavBox && type.MinimumAirflow > 0 ? type.MinimumAirflow : null,

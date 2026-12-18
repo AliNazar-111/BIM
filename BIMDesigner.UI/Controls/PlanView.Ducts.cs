@@ -38,6 +38,9 @@ public partial class PlanView
     private DuctSize? _ductSize;
     private SystemKind _ductKind;
     private Guid? _ductSystem;
+
+    /// <summary>The Offset the run goes by so far; nothing where it started at another duct, at that duct's height. Clicked straight over where it is at any other, it goes upright to it.</summary>
+    private double? _ductOffset;
     private readonly List<Duct> _ductRun = new();
     private Point2D? _ductHover;
 
@@ -57,10 +60,13 @@ public partial class PlanView
             .OrderBy(entry => entry.Distance).FirstOrDefault();
         if (connector.Fitting is not null) return new DuctTarget(connector.Placed.At, connector.Fitting, connector.Placed.Connector, null, null);
 
+        // The nearest end in plan; of several one over another, the nearest the run's height - of a riser from another storey, only those in this one.
         var ducts = OnActiveLevel<Duct>().ToList();
+        var datum = Document!.FindLevel(ActiveLevelId)?.Elevation ?? 0;
         var end = ducts.SelectMany(duct => new[] { (Duct: duct, At: duct.Ends(Document!).Start), (Duct: duct, At: duct.Ends(Document!).End) })
+            .Where(entry => entry.Duct.LevelId == ActiveLevelId || Risers.Within(Document!, entry.At.Z, datum))
             .Select(entry => (entry.Duct, entry.At, Distance: new Point2D(entry.At.X, entry.At.Y).DistanceTo(raw)))
-            .Where(entry => entry.Distance <= reach).OrderBy(entry => entry.Distance).FirstOrDefault();
+            .Where(entry => entry.Distance <= reach).OrderBy(entry => Math.Round(entry.Distance)).ThenBy(entry => Math.Abs(entry.At.Z - height)).FirstOrDefault();
         if (end.Duct is not null) return new DuctTarget(end.At, null, null, end.Duct, null);
 
         var nearest = ducts.Where(duct => !duct.Upright)
@@ -101,7 +107,10 @@ public partial class PlanView
         var type = Document.FindType<DuctType>(ActiveDuctTypeId) ?? Document.TypesOf<DuctType>().FirstOrDefault();
         if (type is null) return false;
 
-        var target = DuctTargetAt(raw, _ductFrom is null ? level.Elevation + NewDuctOffset : _ductHeight);
+        // Clicked straight over where it is with the Offset changed since: upright to that height, not along.
+        var upright = _ductFrom is { } here && new Point2D(here.X, here.Y).DistanceTo(raw) <= 12 / PixelsPerMm
+                      && _ductOffset != NewDuctOffset && Math.Abs(level.Elevation + NewDuctOffset - here.Z) > 1;
+        var target = DuctTargetAt(raw, _ductFrom is null || upright ? level.Elevation + NewDuctOffset : _ductHeight);
         var commands = new List<IUndoableCommand>();
         Point3D Through(DuctTarget at)
         {
@@ -126,6 +135,7 @@ public partial class PlanView
             _ductStartFitting = target.Fitting;
             _ductHeight = _ductFromFitting ? level.Elevation + NewDuctOffset : target.At.Z;
             _ductFrom = Through(target);
+            _ductOffset = (target.End ?? target.Along) is null ? NewDuctOffset : null;
             _ductRun.Clear();
             if (commands.Count > 0) Apply(new CompositeCommand("Split Duct", commands));
             HintChanged?.Invoke(this, $"{("aeiou".Contains(char.ToLowerInvariant(_ductKind.Title()[0])) ? "An" : "A")} {_ductKind.Title().ToLowerInvariant()} duct from here: click where it goes - it runs level {Core.Units.FormatLength(_ductHeight - level.Elevation)} up - and end it on a fitting or a duct. Esc to stop.");
@@ -143,8 +153,8 @@ public partial class PlanView
         var points = new List<Point3D> { _ductFrom.Value };
         var joins = target.Fitting is not null || target.End is not null || target.Along is not null;
         var end = Through(target);
-        if (_ductFromFitting && Math.Abs(_ductFrom.Value.Z - _ductHeight) > 1) points.Add(_ductFrom.Value with { Z = _ductHeight });
-        points.Add(new Point3D(end.X, end.Y, points[^1].Z));
+        if (!upright && _ductFromFitting && Math.Abs(_ductFrom.Value.Z - _ductHeight) > 1) points.Add(_ductFrom.Value with { Z = _ductHeight });
+        points.Add(upright ? end : new Point3D(end.X, end.Y, points[^1].Z));
         if (joins && Math.Abs(end.Z - points[^1].Z) > 1) points.Add(end);
 
         var size = _ductSize ?? DuctSizes.Of(type)[0];
@@ -205,6 +215,7 @@ public partial class PlanView
         {
             _ductFrom = points[^1];
             _ductHeight = points[^1].Z;
+            _ductOffset = NewDuctOffset;
             _ductFromFitting = false;
             HintChanged?.Invoke(this, $"Duct {Core.Units.Metres(length, "0.00")}. Click where it goes next, or end it on a fitting or a duct; Esc to stop.");
         }

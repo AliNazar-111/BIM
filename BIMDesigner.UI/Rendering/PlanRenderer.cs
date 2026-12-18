@@ -277,7 +277,7 @@ public sealed partial class PlanRenderer
     private IEnumerable<T> OnActiveLevel<T>() where T : Element =>
         Document is null
             ? Enumerable.Empty<T>()
-            : Document.All<T>().Where(element => element is Grid || (element.LevelId == ActiveLevelId && Filter(element)));
+            : Document.All<T>().Where(element => element is Grid || ((element.LevelId == ActiveLevelId || element is Core.Mep.Pipe or Core.Mep.Duct or Core.Mep.ElectricalRun && Core.Mep.Risers.ShownOn(Document, element, ActiveLevelId)) && Filter(element)));
 
     /// <summary>The walls from levels below standing up through this plan's level, as its own are shown (round 143).</summary>
     private IEnumerable<Wall> StandingThrough() =>

@@ -744,7 +744,7 @@ public sealed class ComponentType : ElementType
     /// <summary>For underfloor heating, how far apart its pipes are laid, mm - what says how much pipe a floor takes.</summary>
     public double PipeSpacing { get; set; }
 
-    /// <summary>For a heat recovery unit or an air handling unit, the most air it moves, l/s, against its available pressure; for a VAV box, the most it passes.</summary>
+    /// <summary>For a heat recovery unit or an air handling unit, the most air it moves, l/s, against its available pressure; for a VAV box, the most it passes; for an air admittance valve, the air it lets in.</summary>
     public double Airflow { get; set; }
 
     /// <summary>For a VAV box, the least air it passes, l/s - turned down as far as its zone's cooling lets it, still giving the zone its outdoor air.</summary>
@@ -1188,6 +1188,10 @@ public sealed class ComponentType : ElementType
                 () => Capacity, v => NotNegative(v, x => Capacity = x));
             yield return ParameterValue.BindValidated(ComponentTypeParameters.StandingLoss, () => StandingLoss, v => NotNegative(v, x => StandingLoss = x));
         }
+        // An air admittance valve: the air it lets in, as tested to BS EN 12380 (round 246).
+        if (Form == ComponentForm.AirAdmittanceValve)
+            yield return ParameterValue.BindScaled(ComponentTypeParameters.Airflow, ComponentTypeParameters.AirflowCfm, ComponentTypeParameters.CfmPerLitreSecond, 1,
+                () => Airflow, v => NotNegative(v, x => Airflow = x));
         if (Form is ComponentForm.HeatRecoveryUnit or ComponentForm.ExtractUnit)
         {
             yield return ParameterValue.BindScaled(ComponentTypeParameters.Airflow, ComponentTypeParameters.AirflowCfm, ComponentTypeParameters.CfmPerLitreSecond, 0,
