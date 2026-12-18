@@ -87,7 +87,8 @@ public static class CostPlanning
         BuiltInCategory.Walls or BuiltInCategory.Floors or BuiltInCategory.Roofs or BuiltInCategory.Ceilings => CostUnit.Area,
         BuiltInCategory.StructuralFraming or BuiltInCategory.Railings or BuiltInCategory.WallSweeps or BuiltInCategory.WallReveals or
             BuiltInCategory.Fascias or BuiltInCategory.Gutters or BuiltInCategory.RoofSoffits or BuiltInCategory.Eaves or
-            BuiltInCategory.SlabEdges or BuiltInCategory.Downpipes or BuiltInCategory.Ducts or BuiltInCategory.Pipes or BuiltInCategory.CableTrays => CostUnit.Length,
+            BuiltInCategory.SlabEdges or BuiltInCategory.Downpipes or BuiltInCategory.Ducts or BuiltInCategory.Pipes or BuiltInCategory.CableTrays
+            or BuiltInCategory.Conduits or BuiltInCategory.Busways => CostUnit.Length,
         BuiltInCategory.StructuralFoundations when element is WallFooting => CostUnit.Length,
         BuiltInCategory.StructuralFoundations when element is RaftFoundation or GroundBeam => CostUnit.Volume,
         BuiltInCategory.StructuralFoundations when element is Pile => CostUnit.Length,
@@ -210,7 +211,7 @@ public static class CostPlanning
             BuiltInCategory.Ducts => ("5.7", "Ventilation"),
             BuiltInCategory.AirTerminals => ("5.7", "Ventilation"),
             BuiltInCategory.ElectricalEquipment or BuiltInCategory.ElectricalFixtures or BuiltInCategory.LightingFixtures or BuiltInCategory.LightingDevices
-                or BuiltInCategory.ElectricalCircuits or BuiltInCategory.CableTrays => ("5.8", "Electrical installations"),
+                or BuiltInCategory.ElectricalCircuits or BuiltInCategory.CableTrays or BuiltInCategory.Conduits or BuiltInCategory.Busways => ("5.8", "Electrical installations"),
             BuiltInCategory.FireAlarmDevices => ("5.12", "Communication, security and control systems"),
             BuiltInCategory.Drainage => ("8.6", "External drainage"),
             BuiltInCategory.Parking => ("8.2", "Roads, paths, pavings and surfacings"),
@@ -252,7 +253,7 @@ public static class CostPlanning
             BuiltInCategory.Sprinklers => "D4010",
             BuiltInCategory.Pipes => "D2020",
             BuiltInCategory.Ducts => "D3040",
-            BuiltInCategory.CableTrays => "D5010",
+            BuiltInCategory.CableTrays or BuiltInCategory.Conduits or BuiltInCategory.Busways => "D5010",
             BuiltInCategory.AirTerminals => "D3040",
             BuiltInCategory.MechanicalEquipment when element is Component source && document.FindType<ComponentType>(source.TypeId)?.Form is ComponentForm.Boiler or ComponentForm.HeatPump => "D3020",
             BuiltInCategory.MechanicalEquipment when element is Component chiller && document.FindType<ComponentType>(chiller.TypeId)?.Form == ComponentForm.Chiller => "D3030",

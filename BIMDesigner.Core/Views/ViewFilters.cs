@@ -429,8 +429,8 @@ public sealed class ViewSettings
             .Select(use => (Filter: document.ParameterFilters.FirstOrDefault(filter => filter.Id == use.FilterId), Use: use))
             .Where(entry => entry.Filter is not null).ToList();
 
-        // A services plan: the building faint under its own discipline's fittings.
-        var services = Mep.ServicesPlans.StyleFor(document, Mep.ServicesPlans.Of(view));
+        // A services plan: the building faint under its own discipline's fittings. In 3D nothing is faint: the pipes, ducts and trays are solid things.
+        var services = view.Kind == Sheets.ViewKind.Model3D ? null : Mep.ServicesPlans.StyleFor(document, Mep.ServicesPlans.Of(view));
 
         return element =>
         {

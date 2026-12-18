@@ -458,7 +458,31 @@ public static partial class ProjectFile
             {
                 Id = tray.Id, TypeId = tray.TypeId, LevelId = tray.LevelId, StartX = tray.Start.X, StartY = tray.Start.Y, EndX = tray.End.X, EndY = tray.End.Y,
                 StartOffset = tray.StartOffset, EndOffset = tray.EndOffset, Width = tray.Width, Height = tray.Height,
-                Circuits = tray.Circuits.Count == 0 ? null : tray.Circuits.ToList(), Divided = tray.Divided ? true : null, Mark = tray.Mark, Comments = tray.Comments
+                Circuits = tray.Circuits.Count == 0 ? null : tray.Circuits.ToList(), Divided = tray.Divided ? true : null, FireStopped = tray.FireStopped ? true : null,
+                Mark = tray.Mark, Comments = tray.Comments
+            });
+
+        foreach (var type in document.TypesOf<ConduitType>())
+            (dto.ConduitTypes ??= new List<ConduitTypeDto>()).Add(new ConduitTypeDto { Id = type.Id, Name = type.Name, Material = type.Material.ToString(), Wall = type.Wall });
+        foreach (var conduit in document.All<Conduit>())
+            (dto.Conduits ??= new List<ConduitDto>()).Add(new ConduitDto
+            {
+                Id = conduit.Id, TypeId = conduit.TypeId, LevelId = conduit.LevelId, StartX = conduit.Start.X, StartY = conduit.Start.Y, EndX = conduit.End.X, EndY = conduit.End.Y,
+                StartOffset = conduit.StartOffset, EndOffset = conduit.EndOffset, Diameter = conduit.Diameter, BoxAtStart = conduit.BoxAtStart ? true : null, BoxAtEnd = conduit.BoxAtEnd ? true : null,
+                Circuits = conduit.Circuits.Count == 0 ? null : conduit.Circuits.ToList(), FireStopped = conduit.FireStopped ? true : null, Mark = conduit.Mark, Comments = conduit.Comments
+            });
+        foreach (var type in document.TypesOf<BuswayType>())
+            (dto.BuswayTypes ??= new List<BuswayTypeDto>()).Add(new BuswayTypeDto
+            {
+                Id = type.Id, Name = type.Name, American = type.American, Voltage = type.Voltage, Protection = type.Protection, SupportSpacing = type.SupportSpacing
+            });
+        foreach (var busway in document.All<Busway>())
+            (dto.Busways ??= new List<BuswayDto>()).Add(new BuswayDto
+            {
+                Id = busway.Id, TypeId = busway.TypeId, LevelId = busway.LevelId, StartX = busway.Start.X, StartY = busway.Start.Y, EndX = busway.End.X, EndY = busway.End.Y,
+                StartOffset = busway.StartOffset, EndOffset = busway.EndOffset, Rating = busway.Rating, PowerFactor = busway.PowerFactor, DiversityFactor = busway.DiversityFactor,
+                SourceId = busway.SourceId, Boards = busway.Boards.Count == 0 ? null : busway.Boards.ToList(), FireStopped = busway.FireStopped ? true : null,
+                Mark = busway.Mark, Comments = busway.Comments
             });
 
         foreach (var duct in document.All<Duct>())
@@ -2266,6 +2290,19 @@ public static partial class ProjectFile
                 Id = type.Id, Inches = type.Inches, SheetThickness = type.SheetThickness is > 0 and <= 10 ? type.SheetThickness : 1.25
             });
 
+        // Likewise its conduit and busway types (round 245).
+        if (dto.ConduitTypes is null or { Count: 0 })
+            foreach (var type in ConduitType.Library()) document.AddType(type);
+        foreach (var type in dto.ConduitTypes ?? new List<ConduitTypeDto>())
+            document.AddType(new ConduitType(type.Name, ParseEnum(type.Material, ConduitMaterial.GalvanisedSteel)) { Id = type.Id, Wall = Within(type.Wall, 0.5, 5, 1.6) });
+        if (dto.BuswayTypes is null or { Count: 0 })
+            foreach (var type in BuswayType.Library()) document.AddType(type);
+        foreach (var type in dto.BuswayTypes ?? new List<BuswayTypeDto>())
+            document.AddType(new BuswayType(type.Name, type.American)
+            {
+                Id = type.Id, Voltage = Within(type.Voltage, 100, 1000, type.American ? 208 : 400), Protection = type.Protection ?? string.Empty, SupportSpacing = Within(type.SupportSpacing, 300, 10000, 3000)
+            });
+
         // A project saved before it had ducts is given the usual duct types.
         if (dto.DuctTypes is null or { Count: 0 })
             foreach (var type in DuctType.Library()) document.AddType(type);
@@ -3731,12 +3768,44 @@ public static partial class ProjectFile
             {
                 Id = saved.Id, LevelId = saved.LevelId, Start = new Point2D(saved.StartX, saved.StartY), End = new Point2D(saved.EndX, saved.EndY),
                 StartOffset = saved.StartOffset, EndOffset = saved.EndOffset, Width = saved.Width > 0 ? saved.Width : 300, Height = saved.Height > 0 ? saved.Height : 50,
-                Divided = saved.Divided == true, Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty,
+                Divided = saved.Divided == true, FireStopped = saved.FireStopped == true, Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty,
                 TypeId = document.FindType<CableTrayType>(saved.TypeId)?.Id ?? document.TypesOf<CableTrayType>().FirstOrDefault()?.Id ?? Guid.Empty
             };
             if (tray.Length < 1) continue;
             tray.Circuits.AddRange((saved.Circuits ?? new List<Guid>()).Distinct().Where(id => document.Find<MepSystem>(id) is { } carried && CableTrays.IsElectrical(carried.Kind)));
             document.Add(tray);
+        }
+
+        // The conduits likewise, and the busways feeding the boards that are still there (round 245).
+        foreach (var saved in (dto.Conduits ?? new List<ConduitDto>()).Where(saved => document.FindLevel(saved.LevelId) is not null
+                     && new[] { saved.StartX, saved.StartY, saved.EndX, saved.EndY, saved.StartOffset, saved.EndOffset, saved.Diameter }.All(double.IsFinite)))
+        {
+            var conduit = new Conduit
+            {
+                Id = saved.Id, LevelId = saved.LevelId, Start = new Point2D(saved.StartX, saved.StartY), End = new Point2D(saved.EndX, saved.EndY),
+                StartOffset = saved.StartOffset, EndOffset = saved.EndOffset, Diameter = saved.Diameter > 0 ? saved.Diameter : 20, BoxAtStart = saved.BoxAtStart == true, BoxAtEnd = saved.BoxAtEnd == true,
+                FireStopped = saved.FireStopped == true, Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty,
+                TypeId = document.FindType<ConduitType>(saved.TypeId)?.Id ?? document.TypesOf<ConduitType>().FirstOrDefault()?.Id ?? Guid.Empty
+            };
+            if (conduit.Length < 1) continue;
+            conduit.Circuits.AddRange((saved.Circuits ?? new List<Guid>()).Distinct().Where(id => document.Find<MepSystem>(id) is { } carried && CableTrays.IsElectrical(carried.Kind)));
+            document.Add(conduit);
+        }
+
+        foreach (var saved in (dto.Busways ?? new List<BuswayDto>()).Where(saved => document.FindLevel(saved.LevelId) is not null
+                     && new[] { saved.StartX, saved.StartY, saved.EndX, saved.EndY, saved.StartOffset, saved.EndOffset, saved.Rating }.All(double.IsFinite)))
+        {
+            var busway = new Busway
+            {
+                Id = saved.Id, LevelId = saved.LevelId, Start = new Point2D(saved.StartX, saved.StartY), End = new Point2D(saved.EndX, saved.EndY),
+                StartOffset = saved.StartOffset, EndOffset = saved.EndOffset, Rating = saved.Rating > 0 ? saved.Rating : 160,
+                PowerFactor = Within(saved.PowerFactor, 0.1, 1, 0.9), DiversityFactor = Within(saved.DiversityFactor, 0.01, 1, 1), SourceId = document.Find<Component>(saved.SourceId)?.Id,
+                FireStopped = saved.FireStopped == true, Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty,
+                TypeId = document.FindType<BuswayType>(saved.TypeId)?.Id ?? document.TypesOf<BuswayType>().FirstOrDefault()?.Id ?? Guid.Empty
+            };
+            if (busway.Length < 1) continue;
+            busway.Boards.AddRange((saved.Boards ?? new List<Guid>()).Distinct().Where(id => document.Find<Component>(id) is not null));
+            document.Add(busway);
         }
 
         // The ducts, on their systems; one with no length is nothing.

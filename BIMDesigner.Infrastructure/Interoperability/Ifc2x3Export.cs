@@ -353,6 +353,7 @@ public static class Ifc2x3Export
             // The pipe and duct fittings, as their runs' types' fittings are - as the IFC4 file has them (2026-12-09 audit: they had none here).
             foreach (var fitting in _fittings)
                 Code(LibraryClassification.FittingCode(_document.ElementTypes.FirstOrDefault(type => type.Id == fitting.Owner.TypeId)?.ClassificationCode), fitting.Id);
+            foreach (var fitting in _joints) Code(LibraryClassification.FittingCode(_document, fitting), fitting.Id);
 
             // The downpipes, by what their gutters are made of - in Uniclass, whose codes these are.
             var uniclass = table.System.StartsWith("Uniclass", StringComparison.OrdinalIgnoreCase);
@@ -930,9 +931,12 @@ public static class Ifc2x3Export
                 WriteQuantities(segment, BaseQuantities.Duct(_document, duct));
             }
 
+            var joints = Core.Mep.CarrierFittings.Of(_document);
+            var cuts = Core.Mep.CarrierFittings.Trims(joints);
+            ExportElectrical(joints, cuts);
             foreach (var tray in _document.All<Core.Mep.CableTray>())
             {
-                if (Core.Mep.CableTrayModel.Mesh(_document, tray) is not { } mesh) continue;
+                if (Core.Mep.CableTrayModel.Mesh(_document, tray, cuts.GetValueOrDefault(tray.Id)) is not { } mesh) continue;
                 var type = _document.FindType<Core.Mep.CableTrayType>(tray.TypeId);
                 var segment = Service<Xbim.Ifc2x3.SharedBldgServiceElements.IfcFlowSegment>(tray, new[] { mesh }, $"{type?.Name ?? "Cable tray"} {tray.Size(_document).Name}");
                 if (type is not null)
@@ -997,6 +1001,77 @@ public static class Ifc2x3Export
 
         /// <summary>The fittings written, to be classified as their runs are.</summary>
         private readonly List<Core.Mep.ServiceFitting> _fittings = new();
+
+        /// <summary>Those of the cable trays, conduits and busways (round 245).</summary>
+        private readonly List<Core.Mep.CarrierFitting> _joints = new();
+
+        /// <summary>The conduits as IfcFlowSegments of IfcCableCarrierSegmentType, the busways of IfcCableSegmentType, and the fittings of these and the trays (round 245).</summary>
+        private void ExportElectrical(IReadOnlyList<Core.Mep.CarrierFitting> joints, IReadOnlyDictionary<Guid, (double Start, double End)> cuts)
+        {
+            foreach (var conduit in _document.All<Core.Mep.Conduit>())
+            {
+                if (Core.Mep.ConduitModel.Mesh(_document, conduit, cuts.GetValueOrDefault(conduit.Id)) is not { } mesh) continue;
+                var type = _document.FindType<Core.Mep.ConduitType>(conduit.TypeId);
+                var segment = Service<Xbim.Ifc2x3.SharedBldgServiceElements.IfcFlowSegment>(conduit, new[] { mesh }, $"{type?.Name ?? "Conduit"} {conduit.SizeSaid(_document)}");
+                if (type is not null)
+                    Typed(segment, type.Id, () => New<Xbim.Ifc2x3.ElectricalDomain.IfcCableCarrierSegmentType>(t =>
+                    {
+                        t.GlobalId = type.Id.ToIfc2x3();
+                        t.Name = type.Name;
+                        t.PredefinedType = Xbim.Ifc2x3.ElectricalDomain.IfcCableCarrierSegmentTypeEnum.CONDUITSEGMENT;
+                    }));
+                WriteQuantities(segment, BaseQuantities.Conduit(_document, conduit));
+            }
+
+            foreach (var busway in _document.All<Core.Mep.Busway>())
+            {
+                if (Core.Mep.BuswayModel.Mesh(_document, busway, cuts.GetValueOrDefault(busway.Id)) is not { } mesh) continue;
+                var type = _document.FindType<Core.Mep.BuswayType>(busway.TypeId);
+                var segment = Service<Xbim.Ifc2x3.SharedBldgServiceElements.IfcFlowSegment>(busway, new[] { mesh }, $"{type?.Name ?? "Busway"} {busway.SizeSaid(_document)}");
+                if (type is not null)
+
+                    // IFC2x3 has cable and conductor segments and no busbars: one of its user's own kind, said.
+                    Typed(segment, type.Id, () => New<Xbim.Ifc2x3.ElectricalDomain.IfcCableSegmentType>(t =>
+                    {
+                        t.GlobalId = type.Id.ToIfc2x3();
+                        t.Name = type.Name;
+                        t.ElementType = "Busbar trunking";
+                        t.PredefinedType = Xbim.Ifc2x3.ElectricalDomain.IfcCableSegmentTypeEnum.USERDEFINED;
+                    }));
+                WriteQuantities(segment, BaseQuantities.Busway(_document, busway));
+            }
+
+            foreach (var joint in joints)
+            {
+                if (Core.Mep.CarrierFittings.Mesh(_document, joint) is not { } mesh) continue;
+                _joints.Add(joint);
+                var product = Service<Xbim.Ifc2x3.SharedBldgServiceElements.IfcFlowFitting>(joint, new[] { mesh }, $"{joint.Name} {joint.SizeName}");
+                if (IfcMaterials.Of(_document, joint.Owner) is { } made) MadeOfNamed(product, made.Name, made.Id);
+                var key = Salted(joint.Owner.TypeId, (byte)(0x80 + (int)joint.Kind), 0xB8);
+                var name = $"{_document.ElementTypes.FirstOrDefault(type => type.Id == joint.Owner.TypeId)?.Name ?? "Cable tray"} - {joint.Kind.ToString().ToLowerInvariant()}";
+                Typed(product, key, () => joint.Kind == Core.Mep.CarrierFittingKind.Box || joint.Owner is Core.Mep.Busway
+                    ? New<Xbim.Ifc2x3.ElectricalDomain.IfcJunctionBoxType>(t =>
+                    {
+                        t.GlobalId = key.ToIfc2x3();
+                        t.Name = name;
+                        if (joint.Kind != Core.Mep.CarrierFittingKind.Box) t.ElementType = joint.Name;
+                        t.PredefinedType = joint.Kind == Core.Mep.CarrierFittingKind.Box ? Xbim.Ifc2x3.ElectricalDomain.IfcJunctionBoxTypeEnum.NOTDEFINED : Xbim.Ifc2x3.ElectricalDomain.IfcJunctionBoxTypeEnum.USERDEFINED;
+                    })
+                    : New<Xbim.Ifc2x3.ElectricalDomain.IfcCableCarrierFittingType>(t =>
+                    {
+                        t.GlobalId = key.ToIfc2x3();
+                        t.Name = name;
+                        t.PredefinedType = joint.Kind switch
+                        {
+                            Core.Mep.CarrierFittingKind.Bend => Xbim.Ifc2x3.ElectricalDomain.IfcCableCarrierFittingTypeEnum.BEND,
+                            Core.Mep.CarrierFittingKind.Tee => Xbim.Ifc2x3.ElectricalDomain.IfcCableCarrierFittingTypeEnum.TEE,
+                            Core.Mep.CarrierFittingKind.Cross => Xbim.Ifc2x3.ElectricalDomain.IfcCableCarrierFittingTypeEnum.CROSS,
+                            Core.Mep.CarrierFittingKind.Reducer => Xbim.Ifc2x3.ElectricalDomain.IfcCableCarrierFittingTypeEnum.REDUCER,
+                            _ => Xbim.Ifc2x3.ElectricalDomain.IfcCableCarrierFittingTypeEnum.NOTDEFINED
+                        };
+                    }));
+            }
+        }
 
         /// <summary>A base quantity set as IFC2x3 keeps them: an IfcElementQuantity named BaseQuantities, in the file's mm, m², m³ and kg.</summary>
         private void WriteQuantities(IfcObject product, QuantitySet set) =>

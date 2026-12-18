@@ -48,9 +48,9 @@ public static class ServicesPlans
     {
         var faint = new ElementStyle(Halftone: true);
 
-        // The building's own plan shows the services' pipes faint, under the building.
+        // The building's own plan shows the services' runs faint, under the building.
         if (discipline == Discipline.Architectural)
-            return document.All<Pipe>().Any() || document.All<Duct>().Any() ? element => element is Pipe or Duct ? faint : default : null;
+            return document.Elements.Any(element => element is Pipe or Duct or ElectricalRun) ? element => element is Pipe or Duct or ElectricalRun ? faint : default : null;
 
         var open = new ElementStyle(Colour: Unconnected);
         var connected = new ElementStyle(Colour: Colour(discipline));
@@ -61,6 +61,7 @@ public static class ServicesPlans
             // A pipe in its own colour on its discipline's plan; faint on the others.
             if (element is Pipe pipe) return pipe.Kind.Discipline() == discipline ? default : faint;
             if (element is Duct duct) return duct.Kind.Discipline() == discipline ? default : faint;
+            if (element is ElectricalRun) return discipline == Discipline.Electrical ? default : faint;
 
             // The drains' chambers, outfalls and soakaways, and air admittance valves, are the plumbing's.
             if (element is Component { Category: BuiltInCategory.Drainage } || element is Component valve && document.FindType<ComponentType>(valve.TypeId)?.Form == ComponentForm.AirAdmittanceValve)

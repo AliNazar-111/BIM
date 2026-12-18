@@ -66,6 +66,7 @@ public static class CeilingPlans
         return element.Category is not (BuiltInCategory.Floors or BuiltInCategory.Roofs or BuiltInCategory.Stairs or BuiltInCategory.Ramps
             or BuiltInCategory.Railings or BuiltInCategory.Topography or BuiltInCategory.Pads or BuiltInCategory.StructuralFoundations
             or BuiltInCategory.Ducts or BuiltInCategory.Pipes or BuiltInCategory.CableTrays or BuiltInCategory.PipeFittings
+            or BuiltInCategory.Conduits or BuiltInCategory.Busways or BuiltInCategory.ConduitFittings or BuiltInCategory.BuswayFittings or BuiltInCategory.CableTrayFittings
             or BuiltInCategory.DuctFittings or BuiltInCategory.PipeAccessories or BuiltInCategory.Fascias or BuiltInCategory.Gutters
             or BuiltInCategory.RoofSoffits or BuiltInCategory.RoofWindows or BuiltInCategory.RoofDrains or BuiltInCategory.Downpipes
             or BuiltInCategory.SlabEdges or BuiltInCategory.Eaves or BuiltInCategory.Masses);

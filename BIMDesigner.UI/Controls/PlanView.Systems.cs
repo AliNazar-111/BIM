@@ -87,10 +87,79 @@ public partial class PlanView
         }
     }
 
+    private Busway? _editingBusway;
+
+    /// <summary>The busway whose boards Edit System clicks on and off it, and whose source Pick Source picks (round 245).</summary>
+    public Busway? EditingBusway
+    {
+        get => _editingBusway;
+        private set
+        {
+            _editingBusway = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Starts clicking boards on and off a busway: each is tapped off it at the point nearest the board.</summary>
+    public void EditBusway(Busway busway)
+    {
+        SetTool(PlanTool.EditSystem);
+        (EditingSystem, EditingBusway) = (null, busway);
+        HintChanged?.Invoke(this, $"Click a board to tap it off this busway, or one on it to take it off - {busway.Boards.Count} on it now. Esc when done.");
+    }
+
+    /// <summary>Starts picking the board that feeds a busway.</summary>
+    public void PickBuswaySource(Busway busway)
+    {
+        SetTool(PlanTool.PickSource);
+        (EditingSystem, EditingBusway) = (null, busway);
+        HintChanged?.Invoke(this, "Click the board that feeds this busway.");
+    }
+
+    /// <summary>A click with a busway being edited: the board there tapped off it or taken off, or made what feeds it.</summary>
+    private bool ClickBuswayBoard(Busway busway, Point2D at, bool source)
+    {
+        if (ComponentAt(at) is not { } board || Document!.FindType<ComponentType>(board.TypeId)?.Form != ComponentForm.ConsumerUnit)
+        {
+            HintChanged?.Invoke(this, "A busway is fed from a board and feeds boards: click one.");
+            return false;
+        }
+
+        var name = Busways.NameOf(Document, board);
+        if (source)
+        {
+            if (Busways.Of(Document, busway)?.Runs.Any(run => run.Boards.Contains(board.Id)) == true)
+            {
+                HintChanged?.Invoke(this, $"{name} is tapped off this busway: it cannot feed it as well.");
+                return false;
+            }
+
+            Apply(Busways.Feed(Document, busway, board));
+            HintChanged?.Invoke(this, $"{name} feeds the busway.");
+            ModelChanged?.Invoke(this, EventArgs.Empty);
+            SetTool(PlanTool.Select);
+            return true;
+        }
+
+        if (busway.SourceId == board.Id)
+        {
+            HintChanged?.Invoke(this, $"{name} feeds this busway: it is not fed from it.");
+            return false;
+        }
+
+        var on = !busway.Boards.Contains(board.Id);
+        Apply(Busways.Tap(Document, busway, board, on));
+        HintChanged?.Invoke(this, $"{name} {(on ? "tapped off" : "taken off")} the busway - {busway.Boards.Count} on it. Click another, or Esc when done.");
+        ModelChanged?.Invoke(this, EventArgs.Empty);
+        InvalidateVisual();
+        return true;
+    }
+
     /// <summary>Starts clicking fittings on and off a system.</summary>
     public void EditSystem(MepSystem system)
     {
         SetTool(PlanTool.EditSystem);
+        EditingBusway = null;
         EditingSystem = system;
         HintChanged?.Invoke(this, $"Editing {system.Name}: click a fitting to put it on or take it off - {MepSystems.MembersOf(Document!, system).Count} on it now. Esc when done.");
     }
@@ -99,6 +168,7 @@ public partial class PlanView
     public void PickSystemSource(MepSystem system)
     {
         SetTool(PlanTool.PickSource);
+        EditingBusway = null;
         EditingSystem = system;
         HintChanged?.Invoke(this, $"Click what feeds {system.Name}: {system.Kind.Fed(Document?.ProjectInformation.ClearanceStandard.IsUs() == true) ?? "nothing needs to"}.");
     }
@@ -109,6 +179,7 @@ public partial class PlanView
     /// </summary>
     public bool ClickSystemMember(Point2D at)
     {
+        if (Document is not null && EditingBusway is { } busway) return ClickBuswayBoard(busway, at, source: false);
         if (Document is null || EditingSystem is not { } system || ComponentAt(at) is not { } fitting) return false;
 
         var on = system.Members.Contains(fitting.Id);
@@ -138,6 +209,7 @@ public partial class PlanView
     /// <summary>A click with Pick Source: the equipment there made what feeds the system. Public so it can be driven from tests.</summary>
     public bool ClickSystemSource(Point2D at)
     {
+        if (Document is not null && EditingBusway is { } busway) return ClickBuswayBoard(busway, at, source: true);
         if (Document is null || EditingSystem is not { } system || ComponentAt(at) is not { } equipment) return false;
 
         if (MepSystems.WhyNotSource(Document, equipment, system) is { } why)
@@ -186,6 +258,16 @@ public partial class PlanView
                 DrawFootprint(dc, fitting, member);
             if (MepSystems.SourceOf(Document, system) is { } feeding && feeding.LevelId == ActiveLevelId)
                 DrawFootprint(dc, feeding, source);
+        }
+
+        // A busway being edited: the boards on it outlined, the one feeding it dashed.
+        if (EditingBusway is { } busway && ActiveTool is PlanTool.EditSystem or PlanTool.PickSource)
+        {
+            var amber = new SolidColorBrush(Color.FromRgb(0xC0, 0x84, 0x30));
+            foreach (var board in busway.Boards.Select(id => Document.Find<Component>(id)).OfType<Component>().Where(board => board.LevelId == ActiveLevelId))
+                DrawFootprint(dc, board, new Pen(amber, 3));
+            if (Document.Find<Component>(busway.SourceId) is { } feeder && feeder.LevelId == ActiveLevelId)
+                DrawFootprint(dc, feeder, new Pen(amber, 2) { DashStyle = DashStyles.Dash });
         }
 
         foreach (var fitting in _selection.OfType<Component>().Where(fitting => fitting.LevelId == ActiveLevelId))

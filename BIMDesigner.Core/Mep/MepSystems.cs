@@ -296,7 +296,10 @@ public static class MepSystems
 
         // Air handling units and VAV boxes: their air, Table 6.9's fan power, 6.58's heat recovery, an office's recirculation and outdoor air (round 244).
         problems.AddRange(AirHandling.Problems(document));
-        problems.AddRange(CableTrays.Problems(document));
+
+        // Cable trays and conduits with what they carry, and busways with the boards tapped off them (rounds 186, 245).
+        problems.AddRange(CarrierRules.Problems(document));
+        problems.AddRange(Busways.Problems(document));
         problems.AddRange(Circuits.Problems(document));
         problems.AddRange(Lighting.Problems(document));
         problems.AddRange(AlarmSiting.Problems(document));

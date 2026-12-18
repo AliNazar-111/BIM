@@ -93,22 +93,24 @@ public sealed partial class PlanRenderer
     }
 
     /// <summary>
-    /// On a mechanical or plumbing plan, each pipe's and duct's supports: a short bar across the run at
+    /// On a mechanical, plumbing or electrical plan, each pipe's and duct's, cable tray's, conduit's and busway's supports: a short bar across the run at
     /// each clip or hanger, a small square where it holds a run going up.
     /// </summary>
     private void DrawSupports(DrawingContext dc)
     {
-        if (Document is null || Discipline is not (Discipline.Mechanical or Discipline.Plumbing)) return;
+        if (Document is null || Discipline is not (Discipline.Mechanical or Discipline.Plumbing or Discipline.Electrical)) return;
         var document = Document;
         var pen = new Pen(new SolidColorBrush(Color.FromRgb(0x5A, 0x5E, 0x63)), Page(1.2));
         pen.Freeze();
         foreach (var service in document.All<Pipe>().Where(pipe => pipe.LevelId == ActiveLevelId && pipe.Kind.Discipline() == Discipline).Cast<Core.Elements.Element>()
-                     .Concat(document.All<Duct>().Where(duct => duct.LevelId == ActiveLevelId && duct.Kind.Discipline() == Discipline)))
+                     .Concat(document.All<Duct>().Where(duct => duct.LevelId == ActiveLevelId && duct.Kind.Discipline() == Discipline))
+                     .Concat(document.Elements.OfType<ElectricalRun>().Where(run => Discipline == Discipline.Electrical && run.LevelId == ActiveLevelId)))
         {
             var (start, end, half) = service switch
             {
                 Pipe pipe => (pipe.Start, pipe.End, pipe.Diameter / 2),
                 Duct duct => (duct.Start, duct.End, duct.Width / 2),
+                ElectricalRun run => (run.Start, run.End, run.Section(document).Width / 2),
                 _ => (default(Point2D), default(Point2D), 0.0)
             };
             var along = (end - start).NormalisedOrDefault(Vector2D.UnitX);

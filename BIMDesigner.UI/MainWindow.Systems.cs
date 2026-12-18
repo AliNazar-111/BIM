@@ -265,6 +265,97 @@ public partial class MainWindow
         ShowCableTrayOptions();
     }
 
+    /// <summary>What a conduit is drawn at with no size picked: the conduit it goes on from's, or the size nearest 20 mm.</summary>
+    private static string ConduitSizeUsual(ConduitType? type) => type is null ? "As it goes on" : $"As it goes on, or {ConduitSizes.Nearest(type, 20).Name}";
+
+    private static string BuswayRatingUsual(BuswayType? type) => type is null ? "As it goes on" : $"As it goes on, or {Controls.PlanView.UsualRating(type).Name}";
+
+    private void ShowConduitOptions()
+    {
+        _loadingOptions = true;
+        var types = _document.TypesOf<ConduitType>().Where(each => ProjectTemplates.Fits(_document, each)).ToList();
+        ConduitTypePicker.ItemsSource = types;
+        var type = types.FirstOrDefault(each => each.Id == Plan.ActiveConduitTypeId) ?? types.FirstOrDefault();
+        ConduitTypePicker.SelectedItem = type;
+        Plan.ActiveConduitTypeId = type?.Id ?? Guid.Empty;
+        ConduitSizePicker.ItemsSource = new[] { ConduitSizeUsual(type) }.Concat(type is null ? Array.Empty<string>() : ConduitSizes.Of(type).Select(size => size.Name)).ToList();
+        ConduitSizePicker.SelectedItem = Plan.NewConduitDiameter > 0 && type is not null ? ConduitSizes.Nearest(type, Plan.NewConduitDiameter).Name : ConduitSizeUsual(type);
+        ConduitOffsetBox.Text = Core.Units.FormatLength(Plan.NewConduitOffset);
+        _loadingOptions = false;
+    }
+
+    private void OnConduitOptionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingOptions || Plan is null) return;
+        if (ConduitTypePicker.SelectedItem is ConduitType type) Plan.ActiveConduitTypeId = type.Id;
+        var current = _document.FindType<ConduitType>(Plan.ActiveConduitTypeId);
+        Plan.NewConduitDiameter = (current is null ? null : ConduitSizes.Of(current).FirstOrDefault(each => each.Name == ConduitSizePicker.SelectedItem as string))?.Outside ?? 0;
+        if (ParameterFormatter.TryParse(ParameterDataType.Length, ConduitOffsetBox.Text, out var value) && value is double offset && Math.Abs(offset) <= 20000)
+            Plan.NewConduitOffset = offset;
+        ShowConduitOptions();
+    }
+
+    private void ShowBuswayOptions()
+    {
+        _loadingOptions = true;
+        var types = _document.TypesOf<BuswayType>().Where(each => ProjectTemplates.Fits(_document, each)).ToList();
+        BuswayTypePicker.ItemsSource = types;
+        var type = types.FirstOrDefault(each => each.Id == Plan.ActiveBuswayTypeId) ?? types.FirstOrDefault();
+        BuswayTypePicker.SelectedItem = type;
+        Plan.ActiveBuswayTypeId = type?.Id ?? Guid.Empty;
+        BuswayRatingPicker.ItemsSource = new[] { BuswayRatingUsual(type) }.Concat(type is null ? Array.Empty<string>() : BuswaySizes.Of(type).Select(size => size.Name)).ToList();
+        BuswayRatingPicker.SelectedItem = Plan.NewBuswayRating > 0 && type is not null ? BuswaySizes.Nearest(type, Plan.NewBuswayRating).Name : BuswayRatingUsual(type);
+        BuswayOffsetBox.Text = Core.Units.FormatLength(Plan.NewBuswayOffset);
+        _loadingOptions = false;
+    }
+
+    private void OnBuswayOptionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingOptions || Plan is null) return;
+        if (BuswayTypePicker.SelectedItem is BuswayType type) Plan.ActiveBuswayTypeId = type.Id;
+        var current = _document.FindType<BuswayType>(Plan.ActiveBuswayTypeId);
+        Plan.NewBuswayRating = (current is null ? null : BuswaySizes.Of(current).FirstOrDefault(each => each.Name == BuswayRatingPicker.SelectedItem as string))?.Rating ?? 0;
+        if (ParameterFormatter.TryParse(ParameterDataType.Length, BuswayOffsetBox.Text, out var value) && value is double offset && Math.Abs(offset) <= 20000)
+            Plan.NewBuswayOffset = offset;
+        ShowBuswayOptions();
+    }
+
+    /// <summary>
+    /// Size Runs: every conduit - or those selected, with the rest of their way between boxes - the smallest its cables go in; every busway, or those selected with all they
+    /// join, the lowest rating that carries its boards and keeps the voltage; as one step (round 245).
+    /// </summary>
+    private void OnSizeRuns(object sender, RoutedEventArgs e) => StatusHint.Text = SizeRuns();
+
+    internal string SizeRuns()
+    {
+        var picked = Plan.SelectedElements.OfType<ElectricalRun>().ToList();
+        var conduits = (picked.Count > 0 ? picked.OfType<Conduit>() : _document.All<Conduit>()).ToList();
+        var busways = (picked.Count > 0 ? picked.OfType<Busway>() : _document.All<Busway>()).ToList();
+        if (conduits.Count + busways.Count == 0)
+            return picked.Count > 0
+                ? "Cable trays are sized by hand: their Cable Fill, in Properties, says how full they are."
+                : "There are no conduits or busways yet: draw them with Conduit and Busway.";
+        var sized = CableFills.Sized(_document, conduits);
+        var rated = Busways.Sized(_document, busways);
+        static string Said(int count, string one) => $"{count} {one}{(count == 1 ? string.Empty : "s")}";
+        var empty = conduits.Count(conduit => CableFills.Of(_document, conduit) is null);
+        var over = conduits.Count(conduit => CableFills.Of(_document, conduit) is not null && CableFills.Smallest(_document, conduit) is null);
+        var left = (empty > 0 ? $" {Said(empty, "conduit")} with no cables left as {(empty == 1 ? "it is" : "they are")}: set the circuits carried." : string.Empty)
+                   + (over > 0 ? $" {Said(over, "conduit")} hold{(over == 1 ? "s" : string.Empty)} more than the largest size takes: share the circuits between two, or put a box part way." : string.Empty)
+                   + (busways.Count > 0 && busways.All(busway => Busways.Of(_document, busway) is not { Taps.Count: > 0 }) ? " No board is tapped off the busways yet: select one, then Edit System." : string.Empty);
+        if (sized.Count + rated.Count == 0) return (left.Length == 0 ? "Every conduit and busway is the size its cables and boards ask already." : "Nothing to size." + left).Trim();
+
+        var commands = new List<IUndoableCommand>();
+        if (sized.Count > 0) commands.Add(new SetConduitSizesCommand(sized));
+        if (rated.Count > 0) commands.Add(new SetBuswayRatingsCommand(rated));
+        _history.Execute(new CompositeCommand("Size Runs", commands));
+        var us = _document.ProjectInformation.ClearanceStandard.IsUs();
+        var said = new List<string>();
+        if (sized.Count > 0) said.Add($"{Said(sized.Count, "conduit")} sized for {(sized.Count == 1 ? "its" : "their")} cables by {(us ? "NEC Chapter 9, Table 1" : "the On-Site Guide's cable factors")}");
+        if (rated.Count > 0) said.Add($"{Said(rated.Count, "busway")} rated {string.Join(", ", rated.Select(each => $"{each.Rating:0} A").Distinct())} for the boards and the voltage along {(rated.Count == 1 ? "it" : "them")}");
+        return $"{string.Join("; ", said)}.{left}";
+    }
+
     /// <summary>Size Ducts: every duct - of the systems selected, or all of them - sized to the system's static pressure limit, as one step.</summary>
     private void OnSizeDucts(object sender, RoutedEventArgs e)
     {
@@ -355,19 +446,19 @@ public partial class MainWindow
 
     private void OnCutOpenings(object sender, RoutedEventArgs e) => StatusHint.Text = CutOpenings();
 
-    /// <summary>Cuts an opening wherever a pipe or duct passes through a wall or floor with none, as one step to undo, and says what it did.</summary>
+    /// <summary>Cuts an opening wherever a pipe, duct, cable tray, conduit or busway passes through a wall or floor with none, as one step to undo, and says what it did.</summary>
     internal string CutOpenings()
     {
         var openings = Penetrations.Openings(_document);
         if (openings.Count == 0)
             return Penetrations.All(_document).Count == 0
-                ? "No pipe or duct passes through a wall or a floor."
-                : "Every pipe and duct passing through a wall or a floor has its opening already.";
+                ? "No pipe, duct, cable tray, conduit or busway passes through a wall or a floor."
+                : "Every service passing through a wall or a floor has its opening already.";
         _history.Execute(new AddElementsCommand(_document, openings, "Cut Openings"));
         var walls = openings.OfType<WallOpening>().Count();
         var floors = openings.Count - walls;
         return $"{openings.Count} opening{(openings.Count == 1 ? string.Empty : "s")} cut for the services - {walls} through walls, {floors} through floors - " +
-               $"each its pipe or duct and {Core.Units.Millimetres(Penetrations.Gap, "0")} round it for fire-stopping.";
+               $"each the service's size and {Core.Units.Millimetres(Penetrations.Gap, "0")} round it for fire-stopping.";
     }
 
     private ElectricalWindow? _electricalWindow;
@@ -475,14 +566,26 @@ public partial class MainWindow
 
     private void OnEditSystem(object sender, RoutedEventArgs e)
     {
-        if (SystemInHand() is { } system) EditSystemInPlan(system);
-        else StatusHint.Text = "Select a system first - in the System Browser - or a fitting on one, then Edit System.";
+        if (Plan.SelectedElements.OfType<Busway>().FirstOrDefault() is { } busway)
+        {
+            ShowPlanView();
+            Plan.EditBusway(busway);
+            Plan.Focus();
+        }
+        else if (SystemInHand() is { } system) EditSystemInPlan(system);
+        else StatusHint.Text = "Select a system first - in the System Browser - or a fitting on one, or a busway, then Edit System.";
     }
 
     private void OnPickSource(object sender, RoutedEventArgs e)
     {
-        if (SystemInHand() is { } system) PickSourceInPlan(system);
-        else StatusHint.Text = "Select a system first - in the System Browser - then Pick Source.";
+        if (Plan.SelectedElements.OfType<Busway>().FirstOrDefault() is { } busway)
+        {
+            ShowPlanView();
+            Plan.PickBuswaySource(busway);
+            Plan.Focus();
+        }
+        else if (SystemInHand() is { } system) PickSourceInPlan(system);
+        else StatusHint.Text = "Select a system first - in the System Browser - or a busway, then Pick Source.";
     }
 
     internal void EditSystemInPlan(MepSystem system)

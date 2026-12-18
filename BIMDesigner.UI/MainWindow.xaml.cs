@@ -730,6 +730,8 @@ public partial class MainWindow : Window
         Plan.ActivePipeTypeId = _document.TypesOf<Core.Mep.PipeType>().FirstOrDefault()?.Id ?? Guid.Empty;
         Plan.ActiveDuctTypeId = _document.TypesOf<Core.Mep.DuctType>().FirstOrDefault()?.Id ?? Guid.Empty;
         Plan.ActiveCableTrayTypeId = _document.TypesOf<Core.Mep.CableTrayType>().FirstOrDefault()?.Id ?? Guid.Empty;
+        Plan.ActiveConduitTypeId = _document.TypesOf<Core.Mep.ConduitType>().FirstOrDefault(each => ProjectTemplates.Fits(_document, each))?.Id ?? Guid.Empty;
+        Plan.ActiveBuswayTypeId = _document.TypesOf<Core.Mep.BuswayType>().FirstOrDefault(each => ProjectTemplates.Fits(_document, each))?.Id ?? Guid.Empty;
         Plan.ActiveLevelId = _document.Levels.FirstOrDefault()?.Id ?? Guid.Empty;
         Plan.ActiveLocationLine = WallLocationLine.WallCentreline;
 
@@ -758,7 +760,7 @@ public partial class MainWindow : Window
             or PlanTool.Paint or PlanTool.SplitFace
             or PlanTool.WallJoins or PlanTool.JoinGeometry or PlanTool.WallOpening
             or PlanTool.JoinRoof or PlanTool.DormerOpening or PlanTool.RoofShape or PlanTool.Dormer or PlanTool.Shaft or PlanTool.FaceOpening or PlanTool.Downpipe or PlanTool.RoofDrain or PlanTool.Chimney
-            or PlanTool.Stair or PlanTool.Ramp or PlanTool.Railing or PlanTool.Beam or PlanTool.Brace or PlanTool.Truss or PlanTool.PointLoad or PlanTool.LineLoad or PlanTool.AreaLoad or PlanTool.RoomSeparator or PlanTool.CavityBarrier or PlanTool.DetailLine or PlanTool.FilledRegion or PlanTool.RepeatingDetail or PlanTool.AreaBoundary or PlanTool.Area or PlanTool.Pipe or PlanTool.Valve or PlanTool.Duct or PlanTool.CableTray or PlanTool.Terrain or PlanTool.Region or PlanTool.Joists
+            or PlanTool.Stair or PlanTool.Ramp or PlanTool.Railing or PlanTool.Beam or PlanTool.Brace or PlanTool.Truss or PlanTool.PointLoad or PlanTool.LineLoad or PlanTool.AreaLoad or PlanTool.RoomSeparator or PlanTool.CavityBarrier or PlanTool.DetailLine or PlanTool.FilledRegion or PlanTool.RepeatingDetail or PlanTool.AreaBoundary or PlanTool.Area or PlanTool.Pipe or PlanTool.Valve or PlanTool.Duct or PlanTool.CableTray or PlanTool.Conduit or PlanTool.Busway or PlanTool.Terrain or PlanTool.Region or PlanTool.Joists
             or PlanTool.Pad or PlanTool.PropertyLine or PlanTool.SpotElevation or PlanTool.Mass or PlanTool.Camera or PlanTool.Walkthrough
             or PlanTool.InteriorElevation or PlanTool.Callout or PlanTool.ScopeBox or PlanTool.AngularDimension or PlanTool.RadialDimension
             or PlanTool.RevisionCloud or PlanTool.Keynote;
@@ -794,6 +796,10 @@ public partial class MainWindow : Window
         if (tool == PlanTool.Duct) ShowDuctOptions();
         CableTrayOptions.Visibility = tool == PlanTool.CableTray ? Visibility.Visible : Visibility.Collapsed;
         if (tool == PlanTool.CableTray) ShowCableTrayOptions();
+        ConduitOptions.Visibility = tool == PlanTool.Conduit ? Visibility.Visible : Visibility.Collapsed;
+        if (tool == PlanTool.Conduit) ShowConduitOptions();
+        BuswayOptions.Visibility = tool == PlanTool.Busway ? Visibility.Visible : Visibility.Collapsed;
+        if (tool == PlanTool.Busway) ShowBuswayOptions();
         TerrainOptions.Visibility = tool == PlanTool.Terrain ? Visibility.Visible : Visibility.Collapsed;
         if (tool == PlanTool.Terrain) ShowGroundOptions();
         RegionOptions.Visibility = tool == PlanTool.Region ? Visibility.Visible : Visibility.Collapsed;
@@ -2630,7 +2636,7 @@ public partial class MainWindow : Window
     private RadioButton[] ToolButtons() =>
     [
         SelectTool, WallTool, DoorTool, WindowTool, RoomTool, RoomSeparatorTool, CavityBarrierTool, DetailLineTool, FilledRegionTool, RepeatingDetailTool, AreaBoundaryTool, AreaTool, ComponentTool, ColumnTool, FloorTool, CeilingTool, RoofTool, RoofExtrusionTool, DormerTool,
-        FasciaTool, GutterTool, SoffitTool, EaveTool, RoofWindowTool, ShaftTool, FaceOpeningTool, DownpipeTool, RoofDrainTool, ChimneyTool, StairTool, RampTool, RailingTool, BeamTool, BraceTool, TrussTool, PointLoadTool, LineLoadTool, AreaLoadTool, PipeTool, ValveTool, DuctTool, TerrainTool,
+        FasciaTool, GutterTool, SoffitTool, EaveTool, RoofWindowTool, ShaftTool, FaceOpeningTool, DownpipeTool, RoofDrainTool, ChimneyTool, StairTool, RampTool, RailingTool, BeamTool, BraceTool, TrussTool, PointLoadTool, LineLoadTool, AreaLoadTool, PipeTool, ValveTool, DuctTool, CableTrayTool, ConduitTool, BuswayTool, TerrainTool,
         StructuralColumnTool, WallFootingTool, PadFootingTool, RaftTool, PilesTool,
         RegionTool, JoistsTool, PadTool, PropertyLineTool, SpotElevationTool, GridTool,
         SectionTool, DimensionTool, TagTool, TextTool, SplitTool, SplitGapTool, TrimTool, AlignTool, OffsetTool, MirrorTool, ArrayTool,
@@ -2751,6 +2757,8 @@ public partial class MainWindow : Window
             : ValveTool.IsChecked == true ? PlanTool.Valve
             : DuctTool.IsChecked == true ? PlanTool.Duct
             : CableTrayTool.IsChecked == true ? PlanTool.CableTray
+            : ConduitTool.IsChecked == true ? PlanTool.Conduit
+            : BuswayTool.IsChecked == true ? PlanTool.Busway
             : TerrainTool.IsChecked == true ? PlanTool.Terrain
             : RegionTool.IsChecked == true ? PlanTool.Region
             : JoistsTool.IsChecked == true ? PlanTool.Joists
@@ -5117,9 +5125,9 @@ public partial class MainWindow : Window
         var commands = e.Changes.Select(change => new ParameterChangeCommand(change.Parameter, change.OldValue, change.NewValue)).ToList();
         IUndoableCommand change = commands.Count == 1 ? commands[0] : new CompositeCommand(commands[0].Name, commands);
 
-        // A fitting, pipe or duct moved by its Properties - its elevation, its offsets, its level - takes the ends of the pipes and ducts
+        // A fitting, pipe, duct or electrical run moved by its Properties - its elevation, its offsets, its level - takes the ends of the runs
         // meeting it with it: found as they met it before the change, followed to where it is after, and back with Undo.
-        var moving = Plan.SelectedElements.Where(element => element is Core.Architecture.Component or Core.Mep.Pipe or Core.Mep.Duct).ToList();
+        var moving = Plan.SelectedElements.Where(element => element is Core.Architecture.Component or Core.Mep.Pipe or Core.Mep.Duct or Core.Mep.ElectricalRun).ToList();
         if (moving.Count > 0)
         {
             change.Undo();
@@ -7996,6 +8004,13 @@ public partial class MainWindow : Window
         {
             Plan.Select(fitting.Owner);
             StatusHint.Text = $"{fitting.Name} {fitting.SizeName}: made where its runs meet and kept to them - the run it goes with is picked.";
+            return;
+        }
+
+        if (row.Element is Core.Mep.CarrierFitting joint)
+        {
+            Plan.Select(joint.Owner);
+            StatusHint.Text = $"{joint.Name} {joint.SizeName}: made where its runs meet and kept to them - the run it goes with is picked.";
             return;
         }
 

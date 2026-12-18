@@ -682,6 +682,26 @@
         <GeometryDrawing Pen="{StaticResource Stroke}" Geometry="M4,10 L28,10 M4,22 L28,22 M8,10 L8,22 M14,10 L14,22 M20,10 L20,22 M26,10 L26,22"/>
     </DrawingGroup></DrawingImage.Drawing></DrawingImage>
 
+    <DrawingImage x:Key="Icon.Conduit"><DrawingImage.Drawing><DrawingGroup>
+        <GeometryDrawing Brush="Transparent" Geometry="{StaticResource Frame}"/>
+        <GeometryDrawing Pen="{StaticResource Stroke}" Geometry="M4,9 L17,9 A7,7 0 0 1 24,16 L24,22 M4,13 L17,13 A3,3 0 0 1 20,16 L20,22"/>
+        <GeometryDrawing Brush="{StaticResource Ink.Paper}" Pen="{StaticResource Stroke.Blue}" Geometry="M16,22 L28,22 L28,29 L16,29 Z"/>
+    </DrawingGroup></DrawingImage.Drawing></DrawingImage>
+
+    <DrawingImage x:Key="Icon.Busway"><DrawingImage.Drawing><DrawingGroup>
+        <GeometryDrawing Brush="Transparent" Geometry="{StaticResource Frame}"/>
+        <GeometryDrawing Brush="{StaticResource Ink.Paper}" Pen="{StaticResource Stroke}" Geometry="M3,7 L29,7 L29,15 L3,15 Z"/>
+        <GeometryDrawing Pen="{StaticResource Stroke}" Geometry="M3,11 L29,11 M20,23 L20,28"/>
+        <GeometryDrawing Brush="{StaticResource Ink.Paper}" Pen="{StaticResource Stroke.Blue}" Geometry="M15,15 L25,15 L25,23 L15,23 Z"/>
+    </DrawingGroup></DrawingImage.Drawing></DrawingImage>
+
+    <DrawingImage x:Key="Icon.SizeRuns"><DrawingImage.Drawing><DrawingGroup>
+        <GeometryDrawing Brush="Transparent" Geometry="{StaticResource Frame}"/>
+        <GeometryDrawing Brush="{StaticResource Ink.Paper}" Pen="{StaticResource Stroke}" Geometry="M4,16 A7,7 0 1 1 18,16 A7,7 0 1 1 4,16 Z"/>
+        <GeometryDrawing Pen="{StaticResource Stroke.Blue}" Geometry="M7.5,15 A1.5,1.5 0 1 1 10.5,15 A1.5,1.5 0 1 1 7.5,15 Z M11.5,17 A1.5,1.5 0 1 1 14.5,17 A1.5,1.5 0 1 1 11.5,17 Z"/>
+        <GeometryDrawing Pen="{StaticResource Stroke}" Geometry="M25,9 L25,23 M23,11 L25,9 L27,11 M23,21 L25,23 L27,21"/>
+    </DrawingGroup></DrawingImage.Drawing></DrawingImage>
+
     <DrawingImage x:Key="Icon.SizeDucts"><DrawingImage.Drawing><DrawingGroup>
         <GeometryDrawing Brush="Transparent" Geometry="{StaticResource Frame}"/>
         <GeometryDrawing Brush="{StaticResource Ink.Paper}" Pen="{StaticResource Stroke.Blue}" Geometry="M3,7 L21,7 L21,13 L3,13 Z M3,18 L15,18 L15,22 L3,22 Z"/>

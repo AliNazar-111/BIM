@@ -58,6 +58,8 @@ public static class BaseQuantities
         Pipe pipe => Pipe(document, pipe),
         Duct duct => Duct(document, duct),
         CableTray tray => CableTray(document, tray),
+        Conduit conduit => Conduit(document, conduit),
+        Busway busway => Busway(document, busway),
         ServiceFitting fitting => Fitting(fitting),
         _ => null
     };
@@ -643,6 +645,26 @@ public static class BaseQuantities
         var quantities = new List<Quantity> { Length("Length", tray.Length), Area("CrossSectionArea", size.Area), Area("OuterSurfaceArea", girth * tray.Length) };
         if (type is not null) quantities.Add(Weight("GrossWeight", type.MassPerMetre(size) * tray.Length / 1000));
         return new QuantitySet("Qto_CableCarrierSegmentBaseQuantities", quantities);
+    }
+
+    /// <summary>A conduit (round 245), likewise: its length, its bore's section, its outside surface and its weight by its wall.</summary>
+    public static QuantitySet Conduit(BimDocument document, Conduit conduit)
+    {
+        var size = conduit.Size(document);
+        var quantities = new List<Quantity> { Length("Length", conduit.Length), Area("CrossSectionArea", size.Bore), Area("OuterSurfaceArea", Math.PI * size.Outside * conduit.Length) };
+        if (document.FindType<ConduitType>(conduit.TypeId) is { } type) quantities.Add(Weight("GrossWeight", type.MassPerMetre(size) * conduit.Length / 1000));
+        return new QuantitySet("Qto_CableCarrierSegmentBaseQuantities", quantities);
+    }
+
+    /// <summary>A busway (round 245), Qto_CableSegmentBaseQuantities: its length, its section, its outside surface and its weight as its maker gives it.</summary>
+    public static QuantitySet Busway(BimDocument document, Busway busway)
+    {
+        var size = busway.Size(document);
+        return new QuantitySet("Qto_CableSegmentBaseQuantities", new[]
+        {
+            Length("Length", busway.Length), Area("CrossSectionArea", size.Width * size.Height), Area("OuterSurfaceArea", 2 * (size.Width + size.Height) * busway.Length),
+            Weight("GrossWeight", size.Mass * busway.Length / 1000)
+        });
     }
 
     /// <summary>

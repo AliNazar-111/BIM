@@ -3600,6 +3600,8 @@ public sealed class BimDocument
         foreach (var pipe in Mep.PipeType.Library()) document.AddType(pipe);
         foreach (var duct in Mep.DuctType.Library()) document.AddType(duct);
         foreach (var tray in Mep.CableTrayType.Library()) document.AddType(tray);
+        foreach (var conduit in Mep.ConduitType.Library()) document.AddType(conduit);
+        foreach (var busway in Mep.BuswayType.Library()) document.AddType(busway);
 
         // Log walls, as Archicad builds them: round logs, D-logs flat inside, squared logs.
         // A stud partition with mineral wool in it, for round a bedroom or a bathroom - Rw 43, past

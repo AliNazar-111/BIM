@@ -671,6 +671,7 @@ public static partial class IfcExport
             "Qto_PipeSegmentBaseQuantities" => product is Xbim.Ifc4.HvacDomain.IfcPipeSegment,
             "Qto_DuctSegmentBaseQuantities" => product is Xbim.Ifc4.HvacDomain.IfcDuctSegment,
             "Qto_CableCarrierSegmentBaseQuantities" => product is Xbim.Ifc4.ElectricalDomain.IfcCableCarrierSegment,
+            "Qto_CableSegmentBaseQuantities" => product is Xbim.Ifc4.ElectricalDomain.IfcCableSegment,
             "Qto_PipeFittingBaseQuantities" => product is Xbim.Ifc4.HvacDomain.IfcPipeFitting,
             "Qto_DuctFittingBaseQuantities" => product is Xbim.Ifc4.HvacDomain.IfcDuctFitting,
             _ => false

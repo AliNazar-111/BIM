@@ -42,7 +42,10 @@ public enum CableMethod
     InDucts,
 
     /// <summary>Reference method D2: direct in the ground, in or around buildings - armoured cable.</summary>
-    InGround
+    InGround,
+
+    /// <summary>Reference method B: in conduit on a wall or in trunking - single-core cables, by Table 4D1A (round 245). In the US, THWN-2 conductors in a raceway.</summary>
+    InConduit
 }
 
 /// <summary>
@@ -59,10 +62,13 @@ public sealed record CableSize(string Name, double Line, double Cpc, double Mill
     public double Rating(CableMethod method) => Ratings.Length == 1 ? Ratings[0] : (int)method < Ratings.Length ? Ratings[(int)method] : 0;
 
     /// <summary>Whether it is steel wire armoured multicore, rated by Table 4D4A; else twin and earth by Table 4D5 - or, in the US, NM-B.</summary>
-    public bool Armoured => Cores > 0;
+    public bool Armoured => Cores > 0 && !Single;
+
+    /// <summary>Whether it is single-core cables - 6491X, a line, a neutral and a protective conductor each its own - for conduit or trunking, rated by Table 4D1A (round 245).</summary>
+    public bool Single { get; init; }
 
     /// <summary>The table of BS 7671's Appendix 4 that rates it.</summary>
-    public string Table => Armoured ? "Table 4D4A" : "Table 4D5";
+    public string Table => Single ? "Table 4D1A" : Armoured ? "Table 4D4A" : "Table 4D5";
 }
 
 /// <summary>
@@ -203,7 +209,39 @@ public static class Circuits
         new("25 mm² 5-core SWA", 25, 25, 1.50, Swa(102, 110, 82, 92), Cores: 5)
     };
 
-    private static readonly CableSize[] UkSingle = UkSizes.Concat(UkSingleSwa).ToArray();
+    // Single-core 70 °C thermoplastic cables, not armoured (6491X, BS EN 50525), as BS 7671's Table 4D1A rates them in conduit: in an
+    // insulated wall (A), and on a wall or in trunking (B); it is nowhere else they are put, 521.10.1 keeping them enclosed. Table 4D1B's
+    // voltage drop. Their protective conductor the line's size to 16 mm² and 16 over it, as Table 54.7 has it.
+    private static CableSize Enclosed(string name, double line, double milliVolts, double a, double b, int cores) =>
+        new(name, line, Math.Min(line, 16), milliVolts, new[] { 0, a, 0, 0, 0, 0, 0, 0, 0, b }, Cores: cores) { Single = true };
+
+    private static readonly CableSize[] UkSingles =
+    {
+        Enclosed("1.0 mm² singles", 1.0, 44, 11, 13.5, 3),
+        Enclosed("1.5 mm² singles", 1.5, 29, 14.5, 17.5, 3),
+        Enclosed("2.5 mm² singles", 2.5, 18, 20, 24, 3),
+        Enclosed("4 mm² singles", 4, 11, 26, 32, 3),
+        Enclosed("6 mm² singles", 6, 7.3, 34, 41, 3),
+        Enclosed("10 mm² singles", 10, 4.4, 46, 57, 3),
+        Enclosed("16 mm² singles", 16, 2.8, 61, 76, 3),
+        Enclosed("25 mm² singles", 25, 1.80, 80, 101, 3)
+    };
+
+    private static readonly CableSize[] UkThreeSingles =
+    {
+        Enclosed("1.0 mm² singles", 1.0, 38, 10.5, 12, 5),
+        Enclosed("1.5 mm² singles", 1.5, 25, 13.5, 15.5, 5),
+        Enclosed("2.5 mm² singles", 2.5, 15, 18, 21, 5),
+        Enclosed("4 mm² singles", 4, 9.5, 24, 28, 5),
+        Enclosed("6 mm² singles", 6, 6.4, 31, 36, 5),
+        Enclosed("10 mm² singles", 10, 3.8, 42, 50, 5),
+        Enclosed("16 mm² singles", 16, 2.4, 56, 68, 5),
+        Enclosed("25 mm² singles", 25, 1.55, 73, 89, 5)
+    };
+
+    private static readonly CableSize[] UkSingle = UkSizes.Concat(UkSingles).Concat(UkSingleSwa).ToArray();
+
+    private static readonly CableSize[] UkThreeCables = UkThreeSwa.Concat(UkThreeSingles).ToArray();
 
     private static readonly CableSize[] UsSizes =
     {
@@ -215,22 +253,23 @@ public static class Circuits
         new("4 AWG", 0, 0, 0, new double[] { 70 }, 41740, 0, 95)
     };
 
-    /// <summary>The cables a circuit of one phase may be wired in: in the UK twin and earth, or three-core armoured; in the US NM-B.</summary>
+    /// <summary>The cables a circuit of one phase may be wired in: in the UK twin and earth, single-core cables in conduit, or three-core armoured; in the US NM-B, or THWN-2 in a raceway, by their gauge.</summary>
     public static IReadOnlyList<CableSize> Sizes(bool us) => us ? UsSizes : UkSingle;
 
     /// <summary>The cables a circuit may be wired in: a three-phase circuit's five-core armoured, another's as <see cref="Sizes(bool)"/>.</summary>
     public static IReadOnlyList<CableSize> Sizes(BimDocument document, MepSystem circuit) =>
-        ThreePhase(document, circuit) ? UkThreeSwa : Sizes(document.ProjectInformation.ClearanceStandard.IsUs());
+        ThreePhase(document, circuit) ? UkThreeCables : Sizes(document.ProjectInformation.ClearanceStandard.IsUs());
 
     /// <summary>
-    /// The cables Size Circuits chooses among, the smallest first: a three-phase circuit's five-core armoured; in the ground or in free air,
+    /// The cables Size Circuits chooses among, the smallest first: in conduit or trunking, single-core cables; a three-phase circuit's five-core armoured; in the ground or in free air,
     /// three-core armoured, which Table 4D4A rates there and Table 4D5 does not rate twin and earth; otherwise twin and earth - armoured
     /// cable clipped direct is there to be set, not chosen.
     /// </summary>
     private static IReadOnlyList<CableSize> Candidates(BimDocument document, MepSystem circuit)
     {
         if (document.ProjectInformation.ClearanceStandard.IsUs()) return UsSizes;
-        if (ThreePhase(document, circuit)) return UkThreeSwa;
+        if (ThreePhase(document, circuit)) return circuit.Method == CableMethod.InConduit ? UkThreeSingles : UkThreeSwa;
+        if (circuit.Method == CableMethod.InConduit) return UkSingles;
         return circuit.Method is CableMethod.InFreeAir or CableMethod.InDucts or CableMethod.InGround ? UkSingleSwa : UkSizes;
     }
 
@@ -259,10 +298,12 @@ public static class Circuits
     /// <summary>
     /// NEC 250.122(B): where a circuit's conductors are bigger than the least that carries its breaker - for its voltage drop - its
     /// equipment grounding conductor grows in proportion to their circular mils, from Table 250.122's for the breaker. NM-B's bare
-    /// ground does not: past 10 AWG it stays smaller than its conductors. What is wanting, or null where the ground is enough.
+    /// ground does not: past 10 AWG it stays smaller than its conductors. What is wanting, or null where the ground is enough - as in a
+    /// raceway, where it is a conductor of its own, pulled in as big as it must be (<see cref="RacewayGround"/>).
     /// </summary>
     public static string? UsGround(BimDocument document, MepSystem circuit, CircuitDesign design)
     {
+        if (circuit.Method == CableMethod.InConduit) return null;
         var smallest = UsSizes.Where(size => size.MostBreaker == 0 || size.MostBreaker >= design.Breaker - 1e-9)
             .FirstOrDefault(size => Evaluate(document, circuit, design.Breaker, size).Capacity >= design.Breaker - 1e-9);
         if (smallest is null || design.Cable.CircularMils <= smallest.CircularMils + 1e-6) return null;
@@ -272,6 +313,20 @@ public static class Circuits
         if (groundMils >= wanted - 1) return null;
         return $"its conductors are {design.Cable.Name}, upsized from {smallest.Name} - NEC 250.122(B) grows its equipment grounding conductor in proportion, " +
                $"from Table 250.122's {least} for {design.Breaker:0} A to {wanted:#,0} circular mils, and {design.Cable.Name} NM-B's bare ground is {ground} ({groundMils:#,0}): run a full-size ground, or wire it in cable or raceway that has one";
+    }
+
+    /// <summary>
+    /// The equipment grounding conductor pulled into a raceway for a circuit: Table 250.122's for its breaker, or - its conductors upsized - as
+    /// much bigger in proportion (250.122(B)), the next gauge up; and never bigger than they are.
+    /// </summary>
+    public static (string Name, double CircularMils) RacewayGround(BimDocument document, MepSystem circuit, CircuitDesign design)
+    {
+        var least = GroundFor(design.Breaker);
+        var smallest = UsSizes.Where(size => size.MostBreaker == 0 || size.MostBreaker >= design.Breaker - 1e-9)
+            .FirstOrDefault(size => Evaluate(document, circuit, design.Breaker, size).Capacity >= design.Breaker - 1e-9);
+        if (smallest is null || design.Cable.CircularMils <= smallest.CircularMils + 1e-6) return least;
+        var wanted = Math.Min(least.CircularMils * design.Cable.CircularMils / smallest.CircularMils, design.Cable.CircularMils);
+        return UsSizes.FirstOrDefault(size => size.CircularMils >= wanted - 1) is { } grown ? (grown.Name, grown.CircularMils) : least;
     }
 
     /// <summary>A copper conductor's resistance at 20 °C, mΩ/m, by its size (BS EN 60228).</summary>
@@ -304,6 +359,22 @@ public static class Circuits
         _ => 0.38
     };
 
+    /// <summary>
+    /// Table 4C1's factor as a circuit is installed: armoured cables in a single layer on a perforated tray (method E) by the table's row for
+    /// that, 0.88 for two to 0.72 for nine and more; any others bunched, as <see cref="GroupingFactor(int)"/> (round 245).
+    /// </summary>
+    public static double GroupingFactor(int circuits, CableMethod method) =>
+        method != CableMethod.InFreeAir ? GroupingFactor(circuits) : circuits switch
+        {
+            <= 1 => 1.0,
+            2 => 0.88,
+            3 => 0.82,
+            4 => 0.77,
+            5 => 0.75,
+            6 or 7 => 0.73,
+            _ => 0.72
+        };
+
     /// <summary>In the US, Table 310.15(C)(1)'s adjustment for more than three current-carrying conductors together - two to each cable.</summary>
     private static double UsAdjustment(int cables) => (cables * 2) switch
     {
@@ -326,8 +397,18 @@ public static class Circuits
         CableMethod.StudWall => "In an insulated stud wall, not touching its lining (103)",
         CableMethod.InFreeAir => "In free air or on a perforated tray (E)",
         CableMethod.InDucts => "In ducts in the ground (D1)",
+        CableMethod.InConduit => "In conduit or trunking (B)",
         _ => "Direct in the ground (D2)"
     };
+
+    /// <summary>How a circuit may be wired, as its Properties offer it: in the US NM-B cable, or THWN-2 conductors in a raceway.</summary>
+    public static IReadOnlyList<(CableMethod Method, string Title)> Methods(bool us) => us
+        ? new[] { (CableMethod.ClippedDirect, "NM-B cable"), (CableMethod.InConduit, "THWN-2 in conduit or wireway") }
+        : Enum.GetValues<CableMethod>().Select(method => (method, method.Title())).ToList();
+
+    /// <summary>What a circuit's way of wiring is called where the project is.</summary>
+    public static string MethodTitle(CableMethod method, bool us) =>
+        !us ? method.Title() : Methods(true)[method == CableMethod.InConduit ? 1 : 0].Title;
 
     // ---- what fittings draw -------------------------------------------------------
 
@@ -595,7 +676,7 @@ public static class Circuits
         // What it carries as installed: in the US, NM-B bunched is taken down from its 90 °C rating and kept to its 60 °C (334.80).
         var capacity = us
             ? cable.Ninety > 0 ? Math.Min(cable.Rating(circuit.Method), cable.Ninety * UsAdjustment(circuit.Grouped)) : cable.Rating(circuit.Method) * UsAdjustment(circuit.Grouped)
-            : cable.Rating(circuit.Method) * GroupingFactor(circuit.Grouped);
+            : cable.Rating(circuit.Method) * GroupingFactor(circuit.Grouped, circuit.Method);
 
         // Its voltage drop: each fitting's share of the current over its distance - a ring's load at its middle, a socket circuit's at its end.
         var ring = !us && use == CircuitUse.RingFinal;
@@ -682,9 +763,11 @@ public static class Circuits
         {
             // A ring's two legs share its current: 433.1.204 asks 20 A of its cable rather than its breaker's rating.
             if (design.Cable.Rating(design.Method) <= 0)
-                faults.Add(design.Cable.Armoured
-                    ? $"BS 7671 Table 4D4A rates armoured cable clipped direct, in free air or in the ground, not {Lower(design.Method.Title())}"
-                    : $"BS 7671 Table 4D5 rates twin and earth on a surface or in plaster and insulation, not {Lower(design.Method.Title())} - wire it in armoured cable");
+                faults.Add(design.Cable.Single
+                    ? $"its single-core cables are to be in conduit or trunking (BS 7671 521.10.1), where Table 4D1A rates them, not {Lower(design.Method.Title())}"
+                    : design.Cable.Armoured
+                        ? $"BS 7671 Table 4D4A rates armoured cable clipped direct, in free air or in the ground, not {Lower(design.Method.Title())}"
+                        : $"BS 7671 Table 4D5 rates twin and earth on a surface or in plaster and insulation, not {Lower(design.Method.Title())} - wire it in {(design.Method == CableMethod.InConduit ? "single-core cables" : "armoured cable")}");
             else if (design.Use != CircuitUse.RingFinal && design.Capacity < design.Breaker - 1e-6)
                 faults.Add($"its {design.Cable.Name} cable carries {design.Capacity:0.#} A {Lower(design.Method.Title())}{(design.Circuit.Grouped > 1 ? $", grouped with {design.Circuit.Grouped - 1} more" : string.Empty)} - less than its {name} breaker; BS 7671 (433.1.1, {design.Cable.Table}) asks In ≤ Iz");
             if (design.Use == CircuitUse.RingFinal && (design.Capacity < 20 - 1e-6 || design.Cable.Line < 2.5 - 1e-9))
@@ -727,7 +810,9 @@ public static class Circuits
             : circuit.Rcd ? circuit.ArcFault ? "RCBO and AFDD" : "RCBO" : circuit.ArcFault ? "MCB and AFDD" : "MCB";
         var breaker = us ? $"{design.Breaker:0} A {protection}".Trim() : $"{design.Curve}{design.Breaker:0} {protection}";
         var cable = us
-            ? $"{design.Cable.Name} NM-B, {design.Capacity:0} A"
+            ? $"{design.Cable.Name} {(circuit.Method == CableMethod.InConduit ? "THWN-2 in conduit" : "NM-B")}, {design.Capacity:0} A"
+            : design.Cable.Single
+                ? $"{design.Cable.Name}{(design.ThreePhase ? " across three phases" : string.Empty)} {Lower(design.Method.Title())}, the protective conductor {design.Cable.Cpc:0.0#} mm², carrying {design.Capacity:0.#} A"
             : design.Cable.Armoured
                 ? $"{design.Cable.Name}{(design.ThreePhase ? " across three phases" : string.Empty)} {Lower(design.Method.Title())}, its protective core {design.Cable.Cpc:0.#} mm², carrying {design.Capacity:0.#} A"
                 : $"{design.Cable.Name.Replace(" mm²", string.Empty)}/{design.Cable.Cpc:0.0#} mm² twin and earth {Lower(design.Method.Title())}, carrying {design.Capacity:0.#} A";
@@ -1044,10 +1129,14 @@ public static class Circuits
     /// </summary>
     public static (decimal Cable, decimal Breaker) Rates(bool us, CircuitDesign design)
     {
-        var sizes = us ? UsSizes : design.Cable.Cores switch { 3 => UkSingleSwa, 5 => UkThreeSwa, _ => UkSizes };
+        var sizes = us ? UsSizes : design.Cable.Single ? design.Cable.Cores == 5 ? UkThreeSingles : UkSingles
+            : design.Cable.Cores switch { 3 => UkSingleSwa, 5 => UkThreeSwa, _ => UkSizes };
         var index = Math.Max(0, Array.FindIndex(sizes, size => size.Name == design.Cable.Name));
         var cable = us
             ? new[] { 2.10m, 3.10m, 5.25m, 8.50m, 13.80m, 19.70m }[Math.Min(index, 5)]
+            : design.Cable.Single
+                // Its three conductors - or a three-phase circuit's five - for a metre of circuit.
+                ? (design.Cable.Cores == 5 ? 5 : 3) * new[] { 0.22m, 0.30m, 0.47m, 0.75m, 1.12m, 1.90m, 2.95m, 4.60m }[Math.Min(index, 7)]
             : design.Cable.Cores switch
             {
                 3 => new[] { 2.20m, 2.80m, 3.60m, 4.80m, 7.00m, 10.50m, 15.00m }[Math.Min(index, 6)],

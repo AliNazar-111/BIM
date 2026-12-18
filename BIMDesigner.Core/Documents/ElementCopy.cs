@@ -97,11 +97,25 @@ public static class ElementCopy
     /// an element makes someone decide whether a copy should carry it. A clone that silently
     /// drops a field is the kind of bug that is only found months later.
     /// </summary>
-    /// <summary>A cable tray's copy carrying the circuits it does: the same circuits, until a copy of them is made with it.</summary>
-    private static Mep.CableTray Carried(Mep.CableTray copy, Mep.CableTray tray)
+    /// <summary>A cable tray's or a conduit's copy carrying the circuits it does: the same circuits, until a copy of them is made with it.</summary>
+    private static T Carried<T>(T copy, T carrier) where T : Mep.CableCarrier
     {
-        copy.Circuits.AddRange(tray.Circuits);
+        copy.Circuits.AddRange(carrier.Circuits);
+        return Laid(copy, carrier);
+    }
+
+    /// <summary>A cable tray's, a conduit's or a busway's copy lying as it does.</summary>
+    private static T Laid<T>(T copy, T run) where T : Mep.ElectricalRun
+    {
+        (copy.Start, copy.End, copy.StartOffset, copy.EndOffset, copy.FireStopped) = (run.Start, run.End, run.StartOffset, run.EndOffset, run.FireStopped);
         return copy;
+    }
+
+    /// <summary>A busway's copy feeding the boards it does, and fed by what feeds it, until copies of them are made with it.</summary>
+    private static Mep.Busway Feeding(Mep.Busway copy, Mep.Busway busway)
+    {
+        copy.Boards.AddRange(busway.Boards);
+        return Laid(copy, busway);
     }
 
     public static Element? Clone(Element element) => element switch
@@ -405,10 +419,12 @@ public static class ElementCopy
             Start = pipe.Start, End = pipe.End, StartOffset = pipe.StartOffset, EndOffset = pipe.EndOffset, Diameter = pipe.Diameter, Kind = pipe.Kind, SystemId = pipe.SystemId,
             Return = pipe.Return, Insulation = pipe.Insulation, Seal = pipe.Seal, Protection = pipe.Protection, Vent = pipe.Vent
         }, pipe),
-        Mep.CableTray tray => CarryCommon(Carried(new Mep.CableTray
+        Mep.CableTray tray => CarryCommon(Carried(new Mep.CableTray { Width = tray.Width, Height = tray.Height, Divided = tray.Divided }, tray), tray),
+        Mep.Conduit conduit => CarryCommon(Carried(new Mep.Conduit { Diameter = conduit.Diameter, BoxAtStart = conduit.BoxAtStart, BoxAtEnd = conduit.BoxAtEnd }, conduit), conduit),
+        Mep.Busway busway => CarryCommon(Feeding(new Mep.Busway
         {
-            Start = tray.Start, End = tray.End, StartOffset = tray.StartOffset, EndOffset = tray.EndOffset, Width = tray.Width, Height = tray.Height, Divided = tray.Divided
-        }, tray), tray),
+            Rating = busway.Rating, PowerFactor = busway.PowerFactor, DiversityFactor = busway.DiversityFactor, SourceId = busway.SourceId
+        }, busway), busway),
         Mep.Duct duct => CarryCommon(new Mep.Duct
         {
             Start = duct.Start, End = duct.End, StartOffset = duct.StartOffset, EndOffset = duct.EndOffset, Width = duct.Width, Height = duct.Height,
@@ -733,8 +749,17 @@ public static class ElementCopy
         if (copy is Mep.Pipe run) run.SystemId = run.SystemId is { } on && replacements.TryGetValue(on, out var copiedSystem) ? copiedSystem : null;
         if (copy is Mep.Duct airway) airway.SystemId = airway.SystemId is { } through && replacements.TryGetValue(through, out var copiedAirSystem) ? copiedAirSystem : null;
 
-        // A cable tray copied with its circuits carries the copies; copied without them, none until it is given some.
-        if (copy is Mep.CableTray carrier)
+        // A busway copied with its boards feeds the copies; a board is fed by one, so those left behind stay with the one they are on.
+        if (copy is Mep.Busway busway)
+        {
+            var boards = busway.Boards.Where(replacements.ContainsKey).Select(id => replacements[id]).ToList();
+            busway.Boards.Clear();
+            busway.Boards.AddRange(boards);
+            if (busway.SourceId is { } feeder && replacements.TryGetValue(feeder, out var copiedFeeder)) busway.SourceId = copiedFeeder;
+        }
+
+        // A cable tray or a conduit copied with its circuits carries the copies; copied without them, none until it is given some.
+        if (copy is Mep.CableCarrier carrier)
         {
             var carried = carrier.Circuits.Select(circuit => replacements.TryGetValue(circuit, out var copiedCircuit) ? copiedCircuit : Guid.Empty).Where(id => id != Guid.Empty).ToList();
             carrier.Circuits.Clear();

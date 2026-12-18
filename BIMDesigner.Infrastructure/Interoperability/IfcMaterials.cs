@@ -36,6 +36,8 @@ internal static class IfcMaterials
             Pipe pipe when document.FindType<PipeType>(pipe.TypeId) is { } type => new Made(Guid.Empty, PipeType.Title(type.Material)),
             Duct duct when document.FindType<DuctType>(duct.TypeId) is { } type => new Made(Guid.Empty, Duct(type.Material)),
             CableTray tray when document.FindType<CableTrayType>(tray.TypeId) is { } type => new Made(Guid.Empty, CableTrayType.Title(type.Material)),
+            Conduit conduit when document.FindType<ConduitType>(conduit.TypeId) is { } type => new Made(Guid.Empty, type.Metal ? "Galvanised steel" : "PVC"),
+            Busway busway when document.FindType<BuswayType>(busway.TypeId) is { } type => new Made(Guid.Empty, type.Material.ToString()),
             Gutter gutter when document.FindType<GutterType>(gutter.TypeId) is { } type => Named(type.MaterialId, type.Name),
             Fascia fascia when document.FindType<FasciaType>(fascia.TypeId) is { } type => Named(type.MaterialId, type.Name),
             Soffit soffit when document.FindType<SoffitType>(soffit.TypeId) is { } type => Named(type.MaterialId, type.Name),

@@ -133,6 +133,12 @@ public static class LibraryClassification
         ["Pr_65_70_11_17"] = "Cable trays",
         ["Pr_65_70_11_18"] = "Cable trunking",
         ["Pr_65_70_11_41"] = "Insulating cable trays",
+        ["Pr_65_70_11_71"] = "Rigid conduit",
+        ["Pr_65_70_11_20"] = "Conduit fittings",
+        ["Pr_60_70_48_66"] = "Power busbar trunking",
+        ["Pr_60_70_48_09"] = "Busbar trunking tap-off units",
+        ["Pr_60_70_48_07"] = "Busbar trunking feed units",
+        ["Pr_80_77_28_08"] = "Cable junction boxes",
         ["Pr_65_65_25_13"] = "Circular plastics ductwork and fittings",
         ["Pr_65_65_25_14"] = "Circular sheet metal ductwork and fittings",
         ["Pr_65_65_25_32"] = "Flexible ductwork",
@@ -386,6 +392,8 @@ public static class LibraryClassification
                 CarrierKind.Trunking => "Pr_65_70_11_18",
                 _ => tray.Material == CarrierMaterial.Pvc ? "Pr_65_70_11_41" : "Pr_65_70_11_17"
             },
+            ConduitType => "Pr_65_70_11_71",
+            BuswayType => "Pr_60_70_48_66",
             DuctType => Is(name, "Flexible") ? "Pr_65_65_25_32" : Is(name, "Round.*PVC") ? "Pr_65_65_25_13" : Is(name, "PVC") ? "Pr_65_65_25_71"
                 : Is(name, "Round") ? "Pr_65_65_25_14" : "Pr_65_65_25_72",
             ComponentType component => Component(component, name),
@@ -406,6 +414,19 @@ public static class LibraryClassification
         "Pr_65_65_25_32" => "Pr_65_65_25_14",
         var code => code
     };
+
+    /// <summary>The code for a cable tray's, a conduit's or a busway's fitting (round 245): a conduit's bends and boxes, a busway's units their own; the rest their runs'.</summary>
+    public static string? FittingCode(BimDocument document, CarrierFitting fitting)
+    {
+        var run = document.ElementTypes.FirstOrDefault(type => type.Id == fitting.Owner.TypeId)?.ClassificationCode?.Trim();
+        return run switch
+        {
+            null or "" => null,
+            "Pr_65_70_11_71" => fitting.Kind == CarrierFittingKind.Box ? "Pr_80_77_28_08" : "Pr_65_70_11_20",
+            "Pr_60_70_48_66" => fitting.Kind switch { CarrierFittingKind.TapOff => "Pr_60_70_48_09", CarrierFittingKind.EndFeed => "Pr_60_70_48_07", _ => run },
+            _ => run
+        };
+    }
 
     private static string? Wall(WallType wall, string name)
     {

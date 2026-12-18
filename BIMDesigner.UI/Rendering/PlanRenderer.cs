@@ -424,7 +424,7 @@ public sealed partial class PlanRenderer
         // The services' pipes, each in its system's colour.
         DrawPipes(dc);
         DrawDucts(dc);
-        DrawCableTrays(dc);
+        DrawElectricalRuns(dc);
         DrawWiring(dc);
         DrawSupports(dc);
 

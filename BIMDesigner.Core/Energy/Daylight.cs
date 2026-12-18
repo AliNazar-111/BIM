@@ -227,7 +227,7 @@ public static class Daylight
 
     /// <summary>The model as daylight sees it: what is built, without the furniture and the services, the linked models standing round it, and the ground.</summary>
     public static RenderScene SceneOf(BimDocument document) =>
-        RenderScene.Build(Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document, element => element is not (Component or Pipe or Duct)), fade: false),
+        RenderScene.Build(Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document, element => element is not (Component or Pipe or Duct or ElectricalRun)), fade: false),
             SurfacePatterns.ByName(document), ground: true);
 
     /// <summary>

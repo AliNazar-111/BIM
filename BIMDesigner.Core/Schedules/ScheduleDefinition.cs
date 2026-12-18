@@ -423,9 +423,24 @@ public sealed class ScheduleDefinition
 
         // The cable trays, ladders, baskets and trunking: each's type and size, how long, the circuits it carries and whether it is divided (round 186).
         new ScheduleDefinition("Cable Tray Schedule", BuiltInCategory.CableTrays,
-                "Type Name", "Size", "Length", "Circuits Carried", "Divider", "Cost")
+                "Type Name", "Size", "Length", "Circuits Carried", "Cable Fill", "Divider", "Cost")
             {
                 SortBy = "Type Name"
+            },
+
+        // The conduits: each's type and size, how long, how far between boxes and how bent, the circuits drawn through it and how full they make it (round 245).
+        new ScheduleDefinition("Conduit Schedule", BuiltInCategory.Conduits,
+                "Type Name", "Size", "Length", "Between Boxes", "Circuits Carried", "Cable Fill", "Cost")
+            {
+                SortBy = "Size",
+                GroupBy = "Type Name"
+            },
+
+        // The busways: each's rating, what feeds it and the boards tapped off it, its load and the voltage it drops (round 245).
+        new ScheduleDefinition("Busway Schedule", BuiltInCategory.Busways,
+                "Type Name", "Rating", "Length", "Fed From", "Boards Tapped Off", "Load", "Voltage Drop", "Cost")
+            {
+                SortBy = "Rating"
             },
 
         // The fittings where pipes and ducts meet - bends, tees, reducers - counted system by system, by what each is and its size (round 187).
@@ -436,6 +451,9 @@ public sealed class ScheduleDefinition
                 GroupBy = "System",
                 Itemize = false
             },
+        new ScheduleDefinition("Cable Tray Fitting Schedule", BuiltInCategory.CableTrayFittings, "Fitting", "Size", CountField) { SortBy = "Fitting", Itemize = false },
+        new ScheduleDefinition("Conduit Fitting Schedule", BuiltInCategory.ConduitFittings, "Fitting", "Size", CountField) { SortBy = "Fitting", Itemize = false },
+        new ScheduleDefinition("Busway Fitting Schedule", BuiltInCategory.BuswayFittings, "Fitting", "Size", "Feeds", CountField) { SortBy = "Fitting", Itemize = false },
         new ScheduleDefinition("Duct Fitting Schedule", BuiltInCategory.DuctFittings,
                 "System", "Fitting", "Size", CountField)
             {

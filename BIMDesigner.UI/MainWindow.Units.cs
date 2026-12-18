@@ -46,5 +46,7 @@ public partial class MainWindow
         Plan.ActiveMassHeight = Pick(9000, 360);
         Plan.NewDuctOffset = Pick(2600, 102);
         Plan.NewCableTrayOffset = Pick(2700, 108);
+        Plan.NewConduitOffset = Pick(2500, 98);
+        Plan.NewBuswayOffset = Pick(2600, 102);
     }
 }

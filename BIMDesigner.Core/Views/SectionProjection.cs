@@ -272,6 +272,24 @@ public static class SectionProjection
                 if (Mep.DuctModel.Mesh(document, duct, serviceTrims.GetValueOrDefault(duct.Id)) is { } ductMesh) AddCut(marker, new[] { ductMesh }, pieces);
             foreach (var fitting in serviceFittings.Where(fitting => shows(fitting.Owner) && Near(marker, new Point2D(fitting.At.X, fitting.At.Y), 1500)))
                 if (Mep.ServiceFittings.Mesh(fitting) is { } fittingMesh) AddCut(marker, new[] { fittingMesh }, pieces);
+
+            // The cable trays, conduits and busways likewise, with theirs (round 245).
+            var joints = Mep.CarrierFittings.Of(document);
+            var cuts = Mep.CarrierFittings.Trims(joints);
+            foreach (var run in document.Elements.OfType<Mep.ElectricalRun>().Where(run => shows(run) && Near(marker, run.Start, run.Length + 500)))
+            {
+                var trim = cuts.GetValueOrDefault(run.Id);
+                if ((run switch
+                    {
+                        Mep.CableTray tray => Mep.CableTrayModel.Mesh(document, tray, trim),
+                        Mep.Conduit conduit => Mep.ConduitModel.Mesh(document, conduit, trim),
+                        Mep.Busway busway => Mep.BuswayModel.Mesh(document, busway, trim),
+                        _ => null
+                    }) is { } carried) AddCut(marker, new[] { carried }, pieces);
+            }
+
+            foreach (var joint in joints.Where(joint => shows(joint.Owner) && Near(marker, new Point2D(joint.At.X, joint.At.Y), 1500)))
+                if (Mep.CarrierFittings.Mesh(document, joint) is { } jointMesh) AddCut(marker, new[] { jointMesh }, pieces);
             foreach (var component in document.All<Component>().Where(component => shows(component)))
                 if (document.FindType<ComponentType>(component.TypeId) is { } componentType && Near(marker, component.Location, Math.Max(componentType.Width, componentType.Depth)))
                     Guarded(component, () => AddCut(marker, ModelMeshBuilder.BuildComponent(document, component), pieces));

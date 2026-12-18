@@ -761,7 +761,7 @@
                                          ToolTip="Cavity Barrier: draw a line in the void over the ceilings or in the roof space, closing it up to the floor or roof over it - over a protected corridor's or stair's wall that stops at the ceiling, or across a void too large for Approved Document B Table 9.1"/>
                             <Button Style="{StaticResource RibbonButton}" Tag="{StaticResource Icon.WallOpening}"
                                     Content="Cut Openings" Click="OnCutOpenings"
-                                    ToolTip="Cut an opening wherever a pipe or duct passes through a wall or a floor with none: a wall opening or a shaft opening, the service's size and a gap all round it for its fire-stopping"/>
+                                    ToolTip="Cut an opening wherever a pipe, duct, cable tray, conduit or busway passes through a wall or a floor with none: a wall opening or a shaft opening, the service's size and a gap all round it for its fire-stopping"/>
                             </StackPanel>
                         </HeaderedContentControl>
 
@@ -781,6 +781,17 @@
                                             Content="Light Data" Click="OnPhotometricFile"
                                             ToolTip="Select a light, then load its maker's photometric file - IES LM-63 or EULUMDAT - into its type: its lumens and watts, and its light in each direction for the room's light point by point"/>
                                 </StackPanel>
+                                <StackPanel>
+                                    <RadioButton x:Name="ConduitTool" Style="{StaticResource RibbonSmallTool}" Tag="{StaticResource Icon.Conduit}"
+                                                 Content="Conduit" Checked="OnToolChanged"
+                                                 ToolTip="Conduit: click a socket, a switch, a light, a board, a cable tray or a conduit - or anywhere - then each point it runs to, and end it on another. It rises from the fitting it starts at and drops to the one it ends at, carries the circuits they share, and bends and boxes are put in for you. How full it is - by the On-Site Guide's cable factors, or NEC Chapter 9 - is in Properties"/>
+                                    <RadioButton x:Name="BuswayTool" Style="{StaticResource RibbonSmallTool}" Tag="{StaticResource Icon.Busway}"
+                                                 Content="Busway" Checked="OnToolChanged"
+                                                 ToolTip="Busway, or busbar trunking: click the board that feeds it, then each point it runs to. Then select it and use Edit System to click the boards tapped off it: the current along it and the voltage dropped to each board are worked out (BS 7671; NEC 368)"/>
+                                    <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.SizeRuns}"
+                                            Content="Size Runs" Click="OnSizeRuns"
+                                            ToolTip="Give the conduits and busways selected, or every one, the smallest size their cables go in and the lowest rating that carries their boards, keeping the voltage within the rules"/>
+                                </StackPanel>
                             </StackPanel>
                         </HeaderedContentControl>
 
@@ -792,10 +803,10 @@
                                 <StackPanel>
                                     <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.EditSystem}"
                                             Content="Edit System" Click="OnEditSystem"
-                                            ToolTip="Click fittings on and off the system selected - or the one a fitting selected is on. Esc when done"/>
+                                            ToolTip="Click fittings on and off the system selected - or the one a fitting selected is on; with a busway selected, the boards tapped off it. Esc when done"/>
                                     <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.EditSystem}"
                                             Content="Pick Source" Click="OnPickSource"
-                                            ToolTip="Click the equipment that feeds the system selected: a boiler, a cylinder, the stop valve, the gas meter, a consumer unit"/>
+                                            ToolTip="Click the equipment that feeds the system selected: a boiler, a cylinder, the stop valve, the gas meter, a consumer unit; with a busway selected, the board that feeds it"/>
                                     <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.SystemBrowser}"
                                             Content="System Browser" Click="OnSystemBrowser"
                                             ToolTip="Every system by discipline, with its fittings and what feeds it; the fittings not connected yet; and what the rules ask that is wanting - Approved Documents G, H, L and B, BS 5839-6, the IRC"/>
@@ -2274,6 +2285,32 @@
                               ToolTip="Its width and depth, as its type comes"/>
                     <TextBlock Text="Offset" VerticalAlignment="Center" Margin="12,0,6,0"/>
                     <TextBox x:Name="CableTrayOffsetBox" MinWidth="60" VerticalAlignment="Center" LostFocus="OnCableTrayOptionChanged"
+                             ToolTip="How high above this level its underside runs"/>
+                </StackPanel>
+
+                <StackPanel x:Name="ConduitOptions" Orientation="Horizontal" Visibility="Collapsed">
+                    <TextBlock Text="Conduit" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="ConduitTypePicker" Style="{StaticResource OptionCombo}" MinWidth="200"
+                              DisplayMemberPath="Name" SelectionChanged="OnConduitOptionChanged"
+                              ToolTip="What it is made of: galvanised steel or PVC, in metric sizes; in a US project EMT, rigid metal or Schedule 40 PVC, in trade sizes"/>
+                    <TextBlock Text="Size" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                    <ComboBox x:Name="ConduitSizePicker" Style="{StaticResource OptionCombo}" MinWidth="110" SelectionChanged="OnConduitOptionChanged"
+                              ToolTip="Its size, by its outside in mm or its trade size. Size Runs sets each to the smallest its cables go in"/>
+                    <TextBlock Text="Offset" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                    <TextBox x:Name="ConduitOffsetBox" MinWidth="60" VerticalAlignment="Center" LostFocus="OnConduitOptionChanged"
+                             ToolTip="How high above this level its centre runs, between the fittings it rises from and drops to"/>
+                </StackPanel>
+
+                <StackPanel x:Name="BuswayOptions" Orientation="Horizontal" Visibility="Collapsed">
+                    <TextBlock Text="Busway" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="BuswayTypePicker" Style="{StaticResource OptionCombo}" MinWidth="200"
+                              DisplayMemberPath="Name" SelectionChanged="OnBuswayOptionChanged"
+                              ToolTip="Busbar trunking with aluminium bars, 100 to 1000 A; in a US project a copper plug-in busway, 225 to 1600 A"/>
+                    <TextBlock Text="Rating" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                    <ComboBox x:Name="BuswayRatingPicker" Style="{StaticResource OptionCombo}" MinWidth="110" SelectionChanged="OnBuswayOptionChanged"
+                              ToolTip="The current it carries. Size Runs sets it to the lowest that carries its boards and keeps the voltage"/>
+                    <TextBlock Text="Offset" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                    <TextBox x:Name="BuswayOffsetBox" MinWidth="60" VerticalAlignment="Center" LostFocus="OnBuswayOptionChanged"
                              ToolTip="How high above this level its underside runs"/>
                 </StackPanel>
 

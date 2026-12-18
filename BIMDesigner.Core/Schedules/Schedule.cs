@@ -151,10 +151,12 @@ public sealed class ScheduleResult
 /// </summary>
 public static class Schedule
 {
-    /// <summary>The elements of a category a schedule lists: the project's own - and, for pipe and duct fittings, those its runs' meeting makes (round 187).</summary>
+    /// <summary>The elements of a category a schedule lists: the project's own - and, for fittings, those its runs' meeting makes (rounds 187, 245).</summary>
     public static IEnumerable<Element> ElementsOf(BimDocument document, BuiltInCategory category) =>
         category is BuiltInCategory.PipeFittings or BuiltInCategory.DuctFittings
             ? Mep.ServiceFittings.Of(document).Where(fitting => fitting.Category == category)
+            : category is BuiltInCategory.CableTrayFittings or BuiltInCategory.ConduitFittings or BuiltInCategory.BuswayFittings
+            ? Mep.CarrierFittings.Of(document).Where(fitting => fitting.Category == category)
             : document.Elements.Where(element => element.Category == category);
 
     public static ScheduleResult Run(BimDocument document, ScheduleDefinition definition)

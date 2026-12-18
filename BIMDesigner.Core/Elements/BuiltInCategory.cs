@@ -184,7 +184,22 @@ public enum BuiltInCategory
     StructuralLoads,
 
     /// <summary>Trusses: chords and webs laid out over a span (round 237).</summary>
-    StructuralTrusses
+    StructuralTrusses,
+
+    /// <summary>Conduits: the tubes cables are drawn through (round 245).</summary>
+    Conduits,
+
+    /// <summary>Conduits' bends and boxes, worked out from how they meet rather than kept (round 245).</summary>
+    ConduitFittings,
+
+    /// <summary>Busways - busbar trunking - and the boards tapped off them (round 245).</summary>
+    Busways,
+
+    /// <summary>Busways' elbows, tees, tap-off and end feed units, likewise (round 245).</summary>
+    BuswayFittings,
+
+    /// <summary>Cable trays' and trunking's bends, tees and reducers, likewise (round 245).</summary>
+    CableTrayFittings
 }
 
 /// <summary>Design phase of an element (specification section 7, "Phasing").</summary>

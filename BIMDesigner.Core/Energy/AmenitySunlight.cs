@@ -47,7 +47,7 @@ public static class AmenitySun
 
     /// <summary>The model as the sun on an open space sees it: what is built, standing as a phase has it, the linked models round it, and the ground.</summary>
     private static RenderScene SceneOf(BimDocument document, Func<Element, bool> standing) =>
-        RenderScene.Build(Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document, element => element is not (Component or Pipe or Duct) && standing(element)), fade: false),
+        RenderScene.Build(Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document, element => element is not (Component or Pipe or Duct or ElectricalRun) && standing(element)), fade: false),
             SurfacePatterns.ByName(document), ground: true);
 
     /// <summary>The gardens' and amenity areas' sunlight on a day; none where there is no such region.</summary>

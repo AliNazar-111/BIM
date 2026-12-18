@@ -73,11 +73,24 @@ public class ThreePhaseCircuitTests
         Assert.All(demand.Phases, phase => Assert.Contains(design.Circuit, phase.Circuits.Select(each => each.Circuit)));
         Assert.All(demand.Phases, phase => Assert.Equal(10 + (line - 10) / 2, phase.Demand, 9));
 
-        // Offered in Properties, its cables five-core; kept with the project.
+        // Offered in Properties, its cables five-core armoured, or single-core for conduit (round 245); kept with the project.
         var phase = circuit.GetInstanceParameters(document).Single(parameter => parameter.Definition == MepSystemParameters.Phase);
         Assert.Equal("L1, L2 and L3 (400 V)", phase.Value);
         Assert.Contains("L1, L2 and L3 (400 V)", phase.AllowedValues!);
-        Assert.All(circuit.GetInstanceParameters(document).Single(parameter => parameter.Definition == MepSystemParameters.Cable).AllowedValues!, name => Assert.EndsWith("5-core SWA", name));
+        var offered = circuit.GetInstanceParameters(document).Single(parameter => parameter.Definition == MepSystemParameters.Cable).AllowedValues!;
+        Assert.Equal((7, 8), (offered.Count(name => name.EndsWith("5-core SWA")), offered.Count(name => name.EndsWith("singles"))));
+        Assert.Equal(15, offered.Count);
+
+        // In conduit over 20 m: three singles of 1.5 mm² carry 15.5 A (Table 4D1A, method B), under the B16, so 2.5 mm² at 21 A, dropping 15 × 15.88 × 20 = 4.8 V (Table 4D1B).
+        (circuit.Method, circuit.CableLength) = (CableMethod.InConduit, 20);
+        design = Circuits.Design(document, circuit)!;
+        Assert.Equal((16.0, "2.5 mm² singles", 21.0), (design.Breaker, design.Cable.Name, design.Capacity));
+        Assert.Equal(15 * line * 20 / 1000, design.Drop, 9);
+
+        // The same cables clipped to a wall are not: BS 7671 521.10.1 has them in conduit or trunking.
+        (circuit.Method, circuit.Cable) = (CableMethod.ClippedDirect, "2.5 mm² singles");
+        Assert.Contains(Circuits.Problems(document, circuit), problem => problem.Text.Contains("521.10.1"));
+        (circuit.Cable, circuit.CableLength) = (string.Empty, 60);
         Assert.Equal(MepSystem.AllPhases, ProjectFile.FromJson(ProjectFile.ToJson(document)).Find<MepSystem>(circuit.Id)!.Phase);
 
         // On a board of one phase it cannot be.

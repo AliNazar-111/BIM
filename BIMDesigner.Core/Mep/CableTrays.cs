@@ -1,5 +1,6 @@
 using BIMDesigner.Core.Architecture;
 using BIMDesigner.Core.Documents;
+using BIMDesigner.Core.Documents.Commands;
 using BIMDesigner.Core.Elements;
 using BIMDesigner.Core.Geometry;
 using BIMDesigner.Core.Materials;
@@ -164,18 +165,9 @@ public sealed class CableTrayType : ElementType
 /// A length of cable tray, ladder, basket or trunking on a storey (round 186): straight from one end to the other, its underside so high above the storey's level
 /// at each, as wide and as deep as its size; the circuits whose cables it carries, and whether a divider runs along it keeping one side's from the other's.
 /// </summary>
-public sealed class CableTray : Element
+public sealed class CableTray : CableCarrier
 {
     public override BuiltInCategory Category => BuiltInCategory.CableTrays;
-
-    public Point2D Start { get; set; }
-
-    public Point2D End { get; set; }
-
-    /// <summary>How high its underside is above its level at its start, and at its end, mm.</summary>
-    public double StartOffset { get; set; } = 2700;
-
-    public double EndOffset { get; set; } = 2700;
 
     /// <summary>Its width across, mm.</summary>
     public double Width { get; set; } = 300;
@@ -183,29 +175,14 @@ public sealed class CableTray : Element
     /// <summary>Its depth: its sides' or rails' height, mm.</summary>
     public double Height { get; set; } = 50;
 
-    /// <summary>The circuits whose cables run in it: power, lighting and switching circuits and fire alarm systems.</summary>
-    public List<Guid> Circuits { get; } = new();
-
     /// <summary>Whether a divider runs along its middle, keeping the cables either side of it apart.</summary>
     public bool Divided { get; set; }
 
-    public bool Upright => Start.DistanceTo(End) < 1;
+    public override (double Width, double Height, bool Round) Section(BimDocument document) => Size(document) is var size ? (size.Width, size.Height, false) : default;
 
-    /// <summary>Its underside's line at each end, in the model.</summary>
-    public (Point3D Start, Point3D End) Ends(BimDocument document)
-    {
-        var level = document.FindLevel(LevelId)?.Elevation ?? 0;
-        return (Point3D.On(Start, level + StartOffset), Point3D.On(End, level + EndOffset));
-    }
+    public override string SizeSaid(BimDocument document) => Size(document).Name;
 
-    public double Length
-    {
-        get
-        {
-            var rise = EndOffset - StartOffset;
-            return Math.Sqrt(Math.Pow(Start.DistanceTo(End), 2) + rise * rise);
-        }
-    }
+    public override bool Encloses(BimDocument document) => document.FindType<CableTrayType>(TypeId)?.Kind == CarrierKind.Trunking;
 
     /// <summary>Its size as its type has it.</summary>
     public CarrierSize Size(BimDocument document) =>
@@ -227,6 +204,11 @@ public sealed class CableTray : Element
         yield return ParameterValue.Bind(CableTrayParameters.Divided, () => Divided, v => Divided = v);
         yield return ParameterValue.ReadOnly(PipeParameters.Carries, () => CableTrays.Describe(document, this));
         yield return ParameterValue.ReadOnly(CableTrayParameters.Rule, () => CableTrays.Problems(document, this) is { Count: > 0 } problems ? string.Join(" ", problems) : "Meets the rules checked");
+        yield return ParameterValue.ReadOnly(CarrierParameters.Fill, () => CableFills.Describe(document, this));
+        yield return ParameterValue.ReadOnly(FittingParameters.Fittings, () => CarrierFittings.Describe(document, this));
+        yield return ParameterValue.ReadOnly(PipeParameters.Supports, () => Supports.Describe(document, this));
+        yield return ParameterValue.Bind(CarrierParameters.FireStopped, () => FireStopped, v => FireStopped = v);
+        yield return ParameterValue.ReadOnly(CarrierParameters.Wanting, () => CarrierRules.Problems(document, this) is { Count: > 0 } wanting ? string.Join(" ", wanting) : "None");
         foreach (var parameter in GetCommonParameters(document)) yield return parameter;
     }
 }
@@ -243,14 +225,14 @@ public static class CableTrays
     /// <summary>The kinds of system whose cables a tray carries.</summary>
     public static bool IsElectrical(SystemKind kind) => kind is SystemKind.Power or SystemKind.Switching or SystemKind.FireAlarm;
 
-    /// <summary>The circuits a tray carries, as the model has them.</summary>
-    public static IReadOnlyList<MepSystem> CircuitsOf(BimDocument document, CableTray tray) =>
+    /// <summary>The circuits a tray or a conduit carries, as the model has them.</summary>
+    public static IReadOnlyList<MepSystem> CircuitsOf(BimDocument document, CableCarrier tray) =>
         tray.Circuits.Select(id => document.Find<MepSystem>(id)).OfType<MepSystem>().ToList();
 
-    public static string CircuitNames(BimDocument document, CableTray tray) => string.Join("; ", CircuitsOf(document, tray).Select(system => system.Name));
+    public static string CircuitNames(BimDocument document, CableCarrier tray) => string.Join("; ", CircuitsOf(document, tray).Select(system => system.Name));
 
     /// <summary>The circuits a tray carries set from their names, ";" or "," between; false where one is not a circuit or alarm system of the project's.</summary>
-    public static bool SetCircuits(BimDocument document, CableTray tray, string? names)
+    public static bool SetCircuits(BimDocument document, CableCarrier tray, string? names)
     {
         var said = (names ?? string.Empty).Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var found = new List<Guid>();
@@ -272,23 +254,30 @@ public static class CableTrays
             || MepSystems.MembersOf(document, system).Any(member => document.FindType<ComponentType>(member.TypeId)?.Form == ComponentForm.FireAlarmPanel));
 
     /// <summary>What a tray carries, said.</summary>
-    public static string Describe(BimDocument document, CableTray tray)
+    public static string Describe(BimDocument document, CableCarrier tray)
     {
         var circuits = CircuitsOf(document, tray);
         if (circuits.Count == 0) return "No circuits given";
         return $"{circuits.Count} circuit{(circuits.Count == 1 ? string.Empty : "s")}: {string.Join(", ", circuits.Select(system => $"{system.Name} ({(system.Kind == SystemKind.Power ? system.Use.Title() : system.Kind.Title()).ToLowerInvariant()})"))}"
-               + (tray.Divided ? "; divided along it" : string.Empty);
+               + (tray is CableTray { Divided: true } ? "; divided along it" : string.Empty);
     }
 
-    /// <summary>What is wrong with a tray: a fire alarm system's cables with power circuits' and nothing between them.</summary>
-    public static IReadOnlyList<string> Problems(BimDocument document, CableTray tray)
+    /// <summary>What is wrong with what a tray or a conduit carries together: a fire alarm system's cables with power circuits' and nothing between them.</summary>
+    public static IReadOnlyList<string> Problems(BimDocument document, CableCarrier tray)
     {
         var circuits = CircuitsOf(document, tray);
         var alarms = circuits.Where(system => FromPanel(document, system)).ToList();
         var power = circuits.Where(system => system.Kind is SystemKind.Power or SystemKind.Switching).ToList();
-        if (alarms.Count == 0 || power.Count == 0 || tray.Divided) return Array.Empty<string>();
+        if (alarms.Count == 0 || power.Count == 0 || tray is CableTray { Divided: true }) return Array.Empty<string>();
         var us = document.ProjectInformation.ClearanceStandard.IsUs();
         var named = $"{string.Join(", ", alarms.Select(system => system.Name))} with {string.Join(", ", power.Select(system => system.Name))}";
+        if (tray is Conduit)
+            return new[]
+            {
+                us
+                    ? $"It carries the fire alarm's power-limited conductors ({named}) with light and power conductors: NEC 760.136(A) keeps them out of one raceway - give the alarm a conduit of its own."
+                    : $"It carries the fire alarm's cables ({named}) with power circuits': BS 5839-1 asks they be segregated, and BS 7671 528.1 keeps Band I from Band II - give the alarm a conduit of its own."
+            };
         return new[]
         {
             us
@@ -297,9 +286,40 @@ public static class CableTrays
         };
     }
 
-    /// <summary>Every tray's problems.</summary>
+    /// <summary>Every tray's problems of that kind; <see cref="CarrierRules"/> has the rest.</summary>
     public static IEnumerable<MepProblem> Problems(BimDocument document) =>
         document.All<CableTray>().SelectMany(tray => Problems(document, tray).Select(problem => new MepProblem(tray, problem)));
+}
+
+/// <summary>The circuits cable trays and conduits carry, set as one step to undo (round 245).</summary>
+public sealed class SetCarriedCircuitsCommand : IUndoableCommand
+{
+    private readonly IReadOnlyList<(CableCarrier Carrier, IReadOnlyList<Guid> Before)> _carriers;
+    private readonly IReadOnlyList<Guid> _after;
+
+    public SetCarriedCircuitsCommand(IEnumerable<CableCarrier> carriers, IEnumerable<Guid> circuits)
+    {
+        _carriers = carriers.Select(carrier => (carrier, (IReadOnlyList<Guid>)carrier.Circuits.ToList())).ToList();
+        _after = circuits.Distinct().ToList();
+    }
+
+    public string Name => "Circuits Carried";
+
+    public void Redo()
+    {
+        foreach (var (carrier, _) in _carriers) Set(carrier, _after);
+    }
+
+    public void Undo()
+    {
+        foreach (var (carrier, before) in _carriers) Set(carrier, before);
+    }
+
+    private static void Set(CableCarrier carrier, IReadOnlyList<Guid> circuits)
+    {
+        carrier.Circuits.Clear();
+        carrier.Circuits.AddRange(circuits);
+    }
 }
 
 /// <summary>A cable tray in 3D (round 186), in what it is made of: a ladder's two side rails and its rungs every 300, a tray's or basket's bottom and sides, trunking closed all round; a divider along its middle where it has one.</summary>
@@ -313,66 +333,39 @@ public static class CableTrayModel
         _ => new ColourRgb(0xA0, 0xA6, 0xAC)
     };
 
-    public static Mesh3D? Mesh(BimDocument document, CableTray tray)
+    /// <summary>The pieces of a tray's section, each so far across and so high over its underside: a ladder's two rails, a tray's bottom and sides, trunking's four sides - and a divider.</summary>
+    internal static IReadOnlyList<(double A0, double A1, double U0, double U1)> Section(CarrierKind kind, double width, double height, double sheet, bool divided)
+    {
+        var (w, h, t) = (width / 2, height, Math.Max(sheet, 2));
+        var pieces = new List<(double, double, double, double)>();
+        if (kind == CarrierKind.Ladder) pieces.AddRange(new[] { (-w, -w + t, 0.0, h), (w - t, w, 0.0, h) });
+        else if (kind == CarrierKind.Trunking) pieces.AddRange(new[] { (-w, w, 0.0, t), (-w, w, h - t, h), (-w, -w + t, t, h - t), (w - t, w, t, h - t) });
+        else pieces.AddRange(new[] { (-w, w, 0.0, t), (-w, -w + t, t, h), (w - t, w, t, h) });
+        if (divided) pieces.Add((-t / 2, t / 2, t, h));
+        return pieces;
+    }
+
+    public static Mesh3D? Mesh(BimDocument document, CableTray tray, (double Start, double End)? trim = null)
     {
         if (tray.Length < 1) return null;
         var type = document.FindType<CableTrayType>(tray.TypeId);
         var size = tray.Size(document);
-        var (start, end) = tray.Ends(document);
+        var (start, end) = ServiceFittings.Trimmed(tray.Ends(document), trim ?? CarrierFittings.TrimOf(document, tray));
+        if (ServiceFittings.Distance(start, end) < 1) return null;
         var kind = type?.Kind ?? CarrierKind.Perforated;
         var mesh = new Mesh3D(tray.Id, tray.LevelId, MeshKind.CableTray, Colour(type?.Material ?? CarrierMaterial.GalvanisedSteel),
             $"{(type is null ? "Cable tray" : CableTrayType.Title(kind))} {size.Name}");
+        var (along, across, up) = CarrierRuns.Frame(document, tray);
+        CarrierRuns.Sweep(mesh, new[] { start, end }, across, up, Section(kind, size.Width, size.Height, type?.SheetThickness ?? 1.25, tray.Divided));
 
-        var (dx, dy, dz) = (end.X - start.X, end.Y - start.Y, end.Z - start.Z);
-        var length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-        var along = (X: dx / length, Y: dy / length, Z: dz / length);
-        var flat = Math.Sqrt(along.X * along.X + along.Y * along.Y);
-        var across = flat > 1e-6 ? (X: -along.Y / flat, Y: along.X / flat, Z: 0.0) : (X: 1.0, Y: 0.0, Z: 0.0);
-        var up = flat > 1e-6
-            ? (X: along.Y * across.Z - along.Z * across.Y, Y: along.Z * across.X - along.X * across.Z, Z: along.X * across.Y - along.Y * across.X)
-            : (X: 0.0, Y: 1.0, Z: 0.0);
-
-        Point3D At(double s, double a, double u) => new(
-            start.X + along.X * s + across.X * a + up.X * u, start.Y + along.Y * s + across.Y * a + up.Y * u, start.Z + along.Z * s + across.Z * a + up.Z * u);
-
-        // A box from so far along to so far, so far across and so high up.
-        void Piece(double s0, double s1, double a0, double a1, double u0, double u1)
+        // A ladder's rungs, every 300.
+        if (kind == CarrierKind.Ladder)
         {
-            var near = new[] { At(s0, a0, u0), At(s0, a1, u0), At(s0, a1, u1), At(s0, a0, u1) };
-            var far = new[] { At(s1, a0, u0), At(s1, a1, u0), At(s1, a1, u1), At(s1, a0, u1) };
-            for (var i = 0; i < 4; i++)
-            {
-                var j = (i + 1) % 4;
-                mesh.AddQuad(near[i], near[j], far[j], far[i]);
-            }
-
-            mesh.AddQuad(near[3], near[2], near[1], near[0]);
-            mesh.AddQuad(far[0], far[1], far[2], far[3]);
+            var (length, w, t) = (ServiceFittings.Distance(start, end), size.Width / 2, Math.Max(type?.SheetThickness ?? 1.5, 2));
+            for (var s = 150.0; s + 15 <= length; s += 300)
+                CarrierRuns.Sweep(mesh, new[] { ServiceFittings.Along(start, along, s - 15), ServiceFittings.Along(start, along, s + 15) }, across, up, new[] { (-w + t, w - t, 0.0, 15.0) });
         }
 
-        var (w, h) = (size.Width / 2, size.Height);
-        var t = Math.Max(type?.SheetThickness ?? 1.25, 2);
-        switch (kind)
-        {
-            case CarrierKind.Ladder:
-                Piece(0, length, -w, -w + t, 0, h);
-                Piece(0, length, w - t, w, 0, h);
-                for (var s = 150.0; s + 15 <= length; s += 300) Piece(s - 15, s + 15, -w + t, w - t, 0, 15);
-                break;
-            case CarrierKind.Trunking:
-                Piece(0, length, -w, w, 0, t);
-                Piece(0, length, -w, w, h - t, h);
-                Piece(0, length, -w, -w + t, t, h - t);
-                Piece(0, length, w - t, w, t, h - t);
-                break;
-            default:
-                Piece(0, length, -w, w, 0, t);
-                Piece(0, length, -w, -w + t, t, h);
-                Piece(0, length, w - t, w, t, h);
-                break;
-        }
-
-        if (tray.Divided) Piece(0, length, -t / 2, t / 2, t, h);
         return mesh.IsEmpty ? null : mesh;
     }
 }

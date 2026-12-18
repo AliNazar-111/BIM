@@ -22,6 +22,11 @@ public readonly record struct Support(Element Service, Point3D At, bool Upright)
 /// flexible duct at 600 mm (Domus). In the US the IRC's Table P2605.1 - copper tubing to 1¼ in 6 ft
 /// along and 10 ft up, PEX to 1 in 32 in and 10 ft, PVC 4 ft and 10 ft, steel 12 ft and 15 ft - and
 /// ducts as SMACNA - rectangular 10 ft, round 12 ft - flexible duct 4 ft (the ADC's standards).
+///
+/// Conduits, trunking, cable trays and busways likewise (round 245), their saddles and brackets in their own rates: in the UK
+/// conduit and trunking as the On-Site Guide's Appendix D, trays and ladders 1.5 m, as they are usually set out - their makers'
+/// load tables decide; in the US conduit as the NEC (358.30, 344.30(B), 352.30(B)), trays and wireway as theirs; a busway as its
+/// type says its maker holds it (NEC 368.30's 5 ft where it is not marked for more).
 /// </summary>
 public static class Supports
 {
@@ -80,9 +85,56 @@ public static class Supports
                 };
             }
 
+            case Conduit conduit:
+                return OfConduit(document, conduit, us);
+
+            case CableTray tray:
+            {
+                var type = document.FindType<CableTrayType>(tray.TypeId);
+                if (type?.Kind != CarrierKind.Trunking)
+                    return us ? (8 * Foot, 8 * Foot, "as usually set out - its maker's load table decides (NEC 392.30(A))") : (1500, 1500, "as usually set out - its maker's load table decides");
+
+                // 376.30: 5 ft along, or 10 where listed for it; 15 ft up with no more than one joint between.
+                if (us) return (5 * Foot, 15 * Foot, "NEC 376.30");
+                var small = tray.Size(document).Area <= 2500 + 1;
+                return type.Material == CarrierMaterial.Pvc
+                    ? small ? (1250, 1250, "the On-Site Guide, Appendix D") : (1750, 2000, "the On-Site Guide, Appendix D")
+                    : small ? (1750, 2000, "the On-Site Guide, Appendix D") : (3000, 3000, "the On-Site Guide, Appendix D");
+            }
+
+            case Busway busway:
+            {
+                var spacing = document.FindType<BuswayType>(busway.TypeId)?.SupportSpacing ?? (us ? 5 * Foot : 3000);
+                return (spacing, spacing, us ? spacing > 5 * Foot + 1 ? "as it is marked - NEC 368.30 has 5 ft without" : "NEC 368.30" : "its maker's figure");
+            }
+
             default:
                 return null;
         }
+    }
+
+    /// <summary>A conduit's saddles: the On-Site Guide's Appendix D by its outside and whether it is metal; the NEC's by its kind and trade size.</summary>
+    private static (double Along, double Up, string Source) OfConduit(BimDocument document, Conduit conduit, bool us)
+    {
+        var type = document.FindType<ConduitType>(conduit.TypeId);
+        var size = conduit.Size(document);
+        if (us || type?.Inches == true)
+        {
+            var trade = size.Nominal;
+            var (feet, source) = type?.Material switch
+            {
+                ConduitMaterial.Rmc => (trade <= 0.75 ? 10 : trade <= 1 ? 12 : trade <= 1.5 ? 14 : trade <= 2.5 ? 16 : 20, "NEC Table 344.30(B)"),
+                ConduitMaterial.PvcSchedule40 => (trade <= 1 ? 3 : trade <= 2 ? 5 : trade <= 3 ? 6 : 7, "NEC Table 352.30"),
+                _ => (10, "NEC 358.30(A)")
+            };
+            return (feet * Foot, feet * Foot, source);
+        }
+
+        const string guide = "the On-Site Guide, Appendix D";
+        var d = size.Outside;
+        return type?.Metal == false
+            ? d <= 16 ? (750, 1000, guide) : d <= 25 ? (1500, 1750, guide) : d <= 40 ? (1750, 2000, guide) : (2000, 2000, guide)
+            : d <= 16 ? (750, 1000, guide) : d <= 25 ? (1750, 2000, guide) : d <= 40 ? (2000, 2250, guide) : (2250, 2500, guide);
     }
 
     /// <summary>The shortest piece of pipe or duct with a support of its own, mm: shorter, it is held by what it joins.</summary>
@@ -96,6 +148,7 @@ public static class Supports
         {
             Pipe pipe => (pipe.Ends(document).Start, pipe.Ends(document).End, pipe.Upright),
             Duct duct => (duct.Ends(document).Start, duct.Ends(document).End, duct.Upright),
+            ElectricalRun run => (run.Ends(document).Start, run.Ends(document).End, run.Upright),
             _ => (default(Point3D), default(Point3D), false)
         };
         var length = Math.Sqrt(Math.Pow(end.X - start.X, 2) + Math.Pow(end.Y - start.Y, 2) + Math.Pow(end.Z - start.Z, 2));
@@ -111,7 +164,7 @@ public static class Supports
         }).ToList();
     }
 
-    /// <summary>Every pipe's and duct's supports.</summary>
+    /// <summary>Every pipe's and duct's supports: those billed on their own.</summary>
     public static IReadOnlyList<Support> All(BimDocument document) =>
         document.All<Pipe>().Cast<Element>().Concat(document.All<Duct>()).SelectMany(service => Of(document, service)).ToList();
 
@@ -120,10 +173,10 @@ public static class Supports
     {
         if (Spacing(document, service) is not var (along, up, source)) return "None";
         var count = Of(document, service).Count;
-        var upright = service is Pipe { Upright: true } or Duct { Upright: true };
+        var upright = service is Pipe { Upright: true } or Duct { Upright: true } or ElectricalRun { Upright: true };
         var us = document.ProjectInformation.ClearanceStandard.IsUs();
         var spacing = upright ? up : along;
-        return $"{count} {(service is Duct ? "hanger" : "clip")}{(count == 1 ? string.Empty : "s")}, {(us ? $"{spacing / Foot:0.#} ft" : $"{Units.Metres(spacing, "0.0#")}")} apart at most {(upright ? "up it" : "along it")} ({source})";
+        return $"{count} {service switch { Duct => "hanger", Conduit => us ? "strap" : "saddle", CableTray or Busway => us ? "support" : "bracket", _ => "clip" }}{(count == 1 ? string.Empty : "s")}, {(us ? $"{spacing / Foot:0.#} ft" : $"{Units.Metres(spacing, "0.0#")}")} apart at most {(upright ? "up it" : "along it")} ({source})";
     }
 
     /// <summary>What one support costs: a pipe clip or a duct hanger and its fixing.</summary>

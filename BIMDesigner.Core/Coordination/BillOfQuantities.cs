@@ -892,6 +892,20 @@ public static class BillOfQuantities
             take.Add("39.3.1", $"Cable containment; {type?.Name ?? "cable tray"}, {tray.Size(document).Name}; inclusive of all fittings", "m", tray.Length, tray.Id);
         }
 
+        foreach (var conduit in document.All<Conduit>())
+        {
+            var type = document.FindType<ConduitType>(conduit.TypeId);
+            take.Add("39.3.1", $"Cable containment; {type?.Name ?? "conduit"}, {conduit.Size(document).Name}{(type?.Inches == true ? string.Empty : "mm")}; inclusive of all fittings", "m", conduit.Length, conduit.Id);
+        }
+
+        foreach (var busway in document.All<Busway>())
+            take.Add("39.9.1", $"Busbar trunking; {document.FindType<BuswayType>(busway.TypeId)?.Name ?? "busway"}, {busway.Size(document).Name}", "m", busway.Length, busway.Id);
+        foreach (var fitting in CarrierFittings.Of(document))
+            if (fitting.Kind == CarrierFittingKind.Box)
+                take.Add("39.4.1", $"Cable containment; {fitting.Name.ToLowerInvariant()}, {document.FindType<ConduitType>(fitting.Owner.TypeId)?.Name ?? "conduit"}, {fitting.SizeName}", "nr", 1, fitting.Owner.Id);
+            else if (fitting.Owner is Busway)
+                take.Add("39.10.1", $"Extra over busbar trunking; {fitting.Name.ToLowerInvariant()}, {fitting.SizeName}", "nr", 1, fitting.Owner.Id);
+
         foreach (var circuit in document.All<MepSystem>().Where(system => system.Kind == SystemKind.Power))
         {
             if (Circuits.Design(document, circuit) is not { } design) continue;

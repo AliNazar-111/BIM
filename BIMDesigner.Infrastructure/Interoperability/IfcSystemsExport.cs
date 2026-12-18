@@ -101,10 +101,19 @@ public static partial class IfcExport
 
             // The ducts likewise, each a segment with a port at each end - and a damper where one keeps a fire wall it passes through.
             var ducts = new HashSet<Guid>();
-            // The cable trays, ladders, baskets and trunking (round 186), each grouped below with the circuits it carries.
+            // The cable trays, ladders, baskets, trunking and conduits (rounds 186, 245), each grouped below with the circuits it carries; the busways; and their fittings.
             var carriers = new Dictionary<Guid, IfcProduct>();
-            foreach (var tray in _document.All<CableTray>())
-                if (ExportCableTray(tray) is { } carrier) carriers[tray.Id] = carrier;
+            var joints = CarrierFittings.Of(_document);
+            var cuts = CarrierFittings.Trims(joints);
+            foreach (var run in _document.Elements.OfType<ElectricalRun>())
+                if (ExportElectrical(run, cuts.GetValueOrDefault(run.Id)) is { } carrier) carriers[run.Id] = carrier;
+            var jointed = new Dictionary<Guid, List<IfcProduct>>();
+            foreach (var joint in joints)
+                if (ExportCarrierFitting(joint) is { } product)
+                {
+                    (jointed.TryGetValue(joint.Owner.Id, out var list) ? list : jointed[joint.Owner.Id] = new List<IfcProduct>()).Add(product);
+                    if (LibraryClassification.FittingCode(_document, joint) is { } code) _fittingCodes.Add((code, joint.Id));
+                }
 
             foreach (var duct in _document.All<Duct>())
             {
@@ -227,6 +236,31 @@ public static partial class IfcExport
                     });
                 }
 
+            // Each busway with its units and the boards it feeds, as a system of its own (round 245).
+            foreach (var network in Busways.Of(_document))
+            {
+                var on = network.Runs.SelectMany(run => (carriers.TryGetValue(run.Id, out var bar) ? new[] { bar } : Array.Empty<IfcProduct>()).Concat(jointed.GetValueOrDefault(run.Id) ?? new List<IfcProduct>()))
+                    .Concat(network.Taps.Select(tap => _products.GetValueOrDefault(tap.Board.Id)).OfType<IfcProduct>()).Distinct().ToList();
+                if (on.Count == 0) continue;
+                var supply = New<IfcDistributionSystem>(each =>
+                {
+                    each.GlobalId = PartId(network.Runs[0].Id, 0xE4, 0xEC).ToIfc();
+                    each.Name = network.Source is { } source ? $"Busway from {Busways.NameOf(_document, source)}" : "Busway";
+                    each.LongName = "Power";
+                    each.PredefinedType = IfcDistributionSystemEnum.ELECTRICAL;
+                });
+                New<IfcRelAssignsToGroup>(relation =>
+                {
+                    relation.RelatingGroup = supply;
+                    relation.RelatedObjects.AddRange(on);
+                });
+                New<IfcRelServicesBuildings>(relation =>
+                {
+                    relation.RelatingSystem = supply;
+                    relation.RelatedBuildings.Add(building);
+                });
+            }
+
             var systems = _document.All<MepSystem>().ToList();
             if (systems.Count == 0) return;
 
@@ -237,7 +271,7 @@ public static partial class IfcExport
                     .Select(member => _products.TryGetValue(member.Id, out var product) ? product : null).OfType<IfcProduct>()
                     .Concat(PipeNetworks.PipesOf(_document, system).Select(pipe => segments.GetValueOrDefault(pipe.Id)).OfType<IfcProduct>())
                     .Concat(DuctNetworks.DuctsOf(_document, system).Select(duct => segments.GetValueOrDefault(duct.Id)).OfType<IfcProduct>())
-                    .Concat(_document.All<CableTray>().Where(tray => tray.Circuits.Contains(system.Id)).Select(tray => carriers.GetValueOrDefault(tray.Id)).OfType<IfcProduct>())
+                    .Concat(_document.Elements.OfType<CableCarrier>().Where(carrier => carrier.Circuits.Contains(system.Id)).Select(carrier => carriers.GetValueOrDefault(carrier.Id)).OfType<IfcProduct>())
                     .Concat(junctions.GetValueOrDefault(system.Id) ?? new List<IfcProduct>())
                     .Concat(valves.GetValueOrDefault(system.Id) ?? new List<IfcProduct>())
                     .ToList();
@@ -360,44 +394,121 @@ public static partial class IfcExport
         }
 
         /// <summary>
-        /// A cable tray, ladder, basket or trunking as an IfcCableCarrierSegment of its kind on its storey (round 186): its body, its size and type mark in
-        /// Pset_CableCarrierSegmentTypeCommon, its base quantities with the rest.
+        /// A cable tray, ladder, basket, trunking or conduit as an IfcCableCarrierSegment of its kind, or a busway as an IfcCableSegment, a busbar segment, on its storey
+        /// (rounds 186, 245): its body, stopping at its fittings; its type mark in the common set of its class and its size in its kind's; its base quantities with the rest.
         /// </summary>
-        private IfcProduct? ExportCableTray(CableTray tray)
+        private IfcProduct? ExportElectrical(ElectricalRun run, (double Start, double End) trim)
         {
-            if (CableTrayModel.Mesh(_document, tray) is not { } mesh) return null;
-            var storey = StoreyOf(tray);
-            var elevation = _document.FindLevel(tray.LevelId)?.Elevation ?? 0;
-            var type = _document.FindType<CableTrayType>(tray.TypeId);
-            var size = tray.Size(_document);
-            var segment = New<Xbim.Ifc4.ElectricalDomain.IfcCableCarrierSegment>(each =>
+            var mesh = run switch
             {
-                each.GlobalId = tray.Id.ToIfc();
-                each.Name = $"{(type is null ? "Cable tray" : type.Name)} {size.Name}";
-                each.ObjectType = CableTrayType.Title(type?.Kind ?? CarrierKind.Perforated);
-                each.Tag = tray.Mark;
-                each.PredefinedType = (type?.Kind ?? CarrierKind.Perforated) switch
+                CableTray tray => CableTrayModel.Mesh(_document, tray, trim),
+                Conduit conduit => ConduitModel.Mesh(_document, conduit, trim),
+                Busway busway => BuswayModel.Mesh(_document, busway, trim),
+                _ => null
+            };
+            if (mesh is null) return null;
+            var storey = StoreyOf(run);
+            var elevation = _document.FindLevel(run.LevelId)?.Elevation ?? 0;
+            var type = _document.ElementTypes.FirstOrDefault(each => each.Id == run.TypeId);
+            var kind = (type as CableTrayType)?.Kind ?? CarrierKind.Perforated;
+            IfcFlowSegment segment = run is Busway
+                ? New<Xbim.Ifc4.ElectricalDomain.IfcCableSegment>(each => each.PredefinedType = IfcCableSegmentTypeEnum.BUSBARSEGMENT)
+                : New<Xbim.Ifc4.ElectricalDomain.IfcCableCarrierSegment>(each => each.PredefinedType = run is Conduit ? IfcCableCarrierSegmentTypeEnum.CONDUITSEGMENT : kind switch
                 {
                     CarrierKind.Ladder => IfcCableCarrierSegmentTypeEnum.CABLELADDERSEGMENT,
                     CarrierKind.Trunking => IfcCableCarrierSegmentTypeEnum.CABLETRUNKINGSEGMENT,
                     _ => IfcCableCarrierSegmentTypeEnum.CABLETRAYSEGMENT
-                };
-                each.ObjectPlacement = New<IfcLocalPlacement>(placement =>
-                {
-                    placement.PlacementRelTo = storey?.ObjectPlacement;
-                    placement.RelativePlacement = New<IfcAxis2Placement3D>(axis => axis.Location = Point3D(0, 0, 0));
                 });
-                each.Representation = TessellatedBody(new[] { mesh }, point => new BIMDesigner.Core.Geometry.Point3D(point.X, point.Y, point.Z - elevation));
-            });
-            Contain(tray, segment);
-            if (type is not null) MadeOfNamed(segment, CableTrayType.Title(type.Material));
-            WriteSet(segment, "Pset_CableCarrierSegmentTypeCommon", new Dictionary<string, IfcValue?>
+            segment.GlobalId = run.Id.ToIfc();
+            segment.Name = $"{type?.Name ?? (run is Conduit ? "Conduit" : run is Busway ? "Busway" : "Cable tray")} {run.SizeSaid(_document)}";
+            segment.ObjectType = run switch { Conduit => ConduitType.Title((type as ConduitType)?.Material ?? ConduitMaterial.GalvanisedSteel), Busway => "Busbar trunking", _ => CableTrayType.Title(kind) };
+            segment.Tag = run.Mark;
+            segment.ObjectPlacement = New<IfcLocalPlacement>(placement =>
             {
-                ["Reference"] = type is null || string.IsNullOrEmpty(type.TypeMark) ? null : new IfcIdentifier(type.TypeMark),
-                ["NominalWidth"] = new IfcPositiveLengthMeasure(size.Width),
-                ["NominalHeight"] = new IfcPositiveLengthMeasure(size.Height)
+                placement.PlacementRelTo = storey?.ObjectPlacement;
+                placement.RelativePlacement = New<IfcAxis2Placement3D>(axis => axis.Location = Point3D(0, 0, 0));
             });
+            segment.Representation = TessellatedBody(new[] { mesh }, point => new BIMDesigner.Core.Geometry.Point3D(point.X, point.Y, point.Z - elevation));
+            Contain(run, segment);
+            if (IfcMaterials.Of(_document, run) is { } made) MadeOfNamed(segment, made.Name);
+            WriteSet(segment, run is Busway ? "Pset_CableSegmentTypeCommon" : "Pset_CableCarrierSegmentTypeCommon", new Dictionary<string, IfcValue?>
+            {
+                ["Reference"] = type is null || string.IsNullOrEmpty(type.TypeMark) ? null : new IfcIdentifier(type.TypeMark)
+            });
+            var (width, height, _) = run.Section(_document);
+            if (run is Busway bars)
+            {
+                WriteSet(segment, "Pset_CableSegmentTypeBusBarSegment", new Dictionary<string, IfcValue?> { ["IsHorizontalBusbar"] = new IfcBoolean(!run.Upright) });
+                WriteSet(segment, "Pset_ElectricalDeviceCommon", new Dictionary<string, IfcValue?>
+                {
+                    ["RatedCurrent"] = new IfcElectricCurrentMeasure(bars.Size(_document).Rating),
+                    ["RatedVoltage"] = type is BuswayType { Voltage: var volts } ? new IfcElectricVoltageMeasure(volts) : null
+                });
+            }
+            else
+                WriteSet(segment, run is Conduit ? "Pset_CableCarrierSegmentTypeConduitSegment" : kind switch
+                {
+                    CarrierKind.Ladder => "Pset_CableCarrierSegmentTypeCableLadderSegment",
+                    CarrierKind.Trunking => "Pset_CableCarrierSegmentTypeCableTrunkingSegment",
+                    _ => "Pset_CableCarrierSegmentTypeCableTraySegment"
+                }, new Dictionary<string, IfcValue?>
+                {
+                    ["NominalWidth"] = new IfcPositiveLengthMeasure(width),
+                    ["NominalHeight"] = new IfcPositiveLengthMeasure(height),
+                    ["IsRigid"] = run is Conduit ? new IfcBoolean(true) : null
+                });
             return segment;
+        }
+
+        /// <summary>
+        /// A cable tray's, a conduit's or a busway's fitting (round 245), placed at its centre on its owner's storey: a tray's or a conduit's bend, tee, cross or reducer as
+        /// an IfcCableCarrierFitting; a box as an IfcJunctionBox with its size; a busway's elbow, tee, reducer, tap-off or feed unit as an IfcCableFitting.
+        /// </summary>
+        private IfcProduct? ExportCarrierFitting(CarrierFitting fitting)
+        {
+            if (CarrierFittings.Mesh(_document, fitting) is not { } mesh) return null;
+            var storey = StoreyOf(fitting.Owner);
+            var elevation = _document.FindLevel(fitting.Owner.LevelId)?.Elevation ?? 0;
+            var at = fitting.At;
+            IfcFlowFitting product = fitting.Kind == CarrierFittingKind.Box
+                ? New<Xbim.Ifc4.ElectricalDomain.IfcJunctionBox>(each => each.PredefinedType = IfcJunctionBoxTypeEnum.POWER)
+                : fitting.Owner is Busway
+                    ? New<Xbim.Ifc4.ElectricalDomain.IfcCableFitting>(each => each.PredefinedType = fitting.Kind switch
+                    {
+                        CarrierFittingKind.Bend => IfcCableFittingTypeEnum.CONNECTOR,
+                        CarrierFittingKind.Reducer or CarrierFittingKind.EndFeed => IfcCableFittingTypeEnum.TRANSITION,
+                        _ => IfcCableFittingTypeEnum.JUNCTION
+                    })
+                    : New<Xbim.Ifc4.ElectricalDomain.IfcCableCarrierFitting>(each =>
+                    {
+                        each.PredefinedType = fitting.Kind switch
+                        {
+                            CarrierFittingKind.Bend => IfcCableCarrierFittingTypeEnum.BEND,
+                            CarrierFittingKind.Tee => IfcCableCarrierFittingTypeEnum.TEE,
+                            CarrierFittingKind.Cross => IfcCableCarrierFittingTypeEnum.CROSS,
+                            CarrierFittingKind.Reducer => IfcCableCarrierFittingTypeEnum.REDUCER,
+                            _ => IfcCableCarrierFittingTypeEnum.USERDEFINED
+                        };
+                    });
+            product.GlobalId = fitting.Id.ToIfc();
+            product.Name = $"{fitting.Name} {fitting.SizeName}";
+            product.ObjectType = fitting.Name;
+            product.ObjectPlacement = New<IfcLocalPlacement>(placement =>
+            {
+                placement.PlacementRelTo = storey?.ObjectPlacement;
+                placement.RelativePlacement = New<IfcAxis2Placement3D>(axis => axis.Location = Point3D(at.X, at.Y, at.Z - elevation));
+            });
+            product.Representation = TessellatedBody(new[] { mesh }, point => new BIMDesigner.Core.Geometry.Point3D(point.X - at.X, point.Y - at.Y, point.Z - at.Z));
+            Contain(fitting.Owner, product);
+            if (IfcMaterials.Of(_document, fitting.Owner) is { } made) MadeOfNamed(product, made.Name);
+            if (fitting.Kind == CarrierFittingKind.Box && mesh.Bounds() is { } box)
+                WriteSet(product, "Pset_JunctionBoxTypeCommon", new Dictionary<string, IfcValue?>
+                {
+                    ["NominalLength"] = new IfcPositiveLengthMeasure(fitting.Length),
+                    ["NominalWidth"] = new IfcPositiveLengthMeasure(fitting.Length),
+                    ["NominalHeight"] = new IfcPositiveLengthMeasure(box.Max.Z - box.Min.Z)
+                });
+            return product;
         }
 
         /// <summary>A duct as an IfcDuctSegment on its storey: its body - stopping at its fittings - its size and its length.</summary>

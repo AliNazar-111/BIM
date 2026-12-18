@@ -168,10 +168,28 @@ public static class ModelMeshBuilder
             {
                 if (Mep.ServiceFittings.Mesh(fitting) is { } fittingMesh) meshes.Add(fittingMesh);
             });
+
+        // The cable trays, conduits and busways, stopping where their own fittings take them (round 245).
+        IReadOnlyList<Mep.CarrierFitting>? joints = null;
+        IReadOnlyDictionary<Guid, (double Start, double End)>? cuts = null;
+        (double Start, double End) CutOf(Element run) => (cuts ??= Mep.CarrierFittings.Trims(joints ??= Mep.CarrierFittings.Of(document))).GetValueOrDefault(run.Id);
         Each(document.All<Mep.CableTray>(), tray =>
         {
-            if (Mep.CableTrayModel.Mesh(document, tray) is { } trayMesh) meshes.Add(trayMesh);
+            if (Mep.CableTrayModel.Mesh(document, tray, CutOf(tray)) is { } trayMesh) meshes.Add(trayMesh);
         });
+        Each(document.All<Mep.Conduit>(), conduit =>
+        {
+            if (Mep.ConduitModel.Mesh(document, conduit, CutOf(conduit)) is { } conduitMesh) meshes.Add(conduitMesh);
+        });
+        Each(document.All<Mep.Busway>(), busway =>
+        {
+            if (Mep.BuswayModel.Mesh(document, busway, CutOf(busway)) is { } buswayMesh) meshes.Add(buswayMesh);
+        });
+        if (joints is not null)
+            Each(joints.Where(joint => shows(joint.Owner)), joint =>
+            {
+                if (Mep.CarrierFittings.Mesh(document, joint) is { } jointMesh) meshes.Add(jointMesh);
+            });
 
         // Masses, see-through: the shape of the building before it is one.
         Each(document.All<Mass>().Where(m => m.Boundary.Count >= 3), mass => meshes.Add(Masses.Mesh(document, mass)));

@@ -171,7 +171,7 @@ public static class ClashDetective
         };
         var fabric = new[] { BuiltInCategory.Walls, BuiltInCategory.Columns, BuiltInCategory.StructuralColumns, BuiltInCategory.Stairs, BuiltInCategory.Ramps, BuiltInCategory.Railings };
         var built = Enum.GetValues<BuiltInCategory>().Where(Solidly).ToList();
-        var services = new[] { BuiltInCategory.Pipes, BuiltInCategory.Ducts, BuiltInCategory.CableTrays };
+        var services = new[] { BuiltInCategory.Pipes, BuiltInCategory.Ducts, BuiltInCategory.CableTrays, BuiltInCategory.Conduits, BuiltInCategory.Busways };
         ClashTest Insulated(ClashTest test)
         {
             test.AllowInsulation = true;
@@ -231,13 +231,19 @@ public static class ClashDetective
             RunOf(document, run) is { } line && fitting is Component component
             && Mep.Connectors.Placed(document, component).Any(placed => Apart(placed.At, line.Start) <= line.Radius + Mep.PipeNetworks.Touch || Apart(placed.At, line.End) <= line.Radius + Mep.PipeNetworks.Touch);
 
-        return On(SystemOf(a), b) || On(SystemOf(b), a) || AtPort(a, b) || AtPort(b, a);
+        // A busway and the boards it feeds, and the one that feeds it.
+        static bool Feeds(Element run, Element board) => run is Mep.Busway busway && (busway.SourceId == board.Id || busway.Boards.Contains(board.Id));
+
+        return Feeds(a, b) || Feeds(b, a) || On(SystemOf(a), b) || On(SystemOf(b), a) || AtPort(a, b) || AtPort(b, a);
     }
 
     private static (Type, Mep.SystemKind, bool)? Carries(Element element) => element switch
     {
         Mep.Pipe pipe => (typeof(Mep.Pipe), pipe.Kind, pipe.Return),
         Mep.Duct duct => (typeof(Mep.Duct), duct.Kind, false),
+
+        // Trays, conduits and busways go on into each other: a conduit drops out of a tray (round 245).
+        Mep.ElectricalRun => (typeof(Mep.ElectricalRun), Mep.SystemKind.Power, false),
         _ => null
     };
 
@@ -245,6 +251,8 @@ public static class ClashDetective
     {
         Mep.Pipe pipe => pipe.Ends(document) is var (start, end) ? (start, end, pipe.Diameter / 2) : null,
         Mep.Duct duct => duct.Ends(document) is var (start, end) ? (start, end, Math.Max(duct.Width, duct.Height) / 2) : null,
+        Mep.ElectricalRun run => (Line: Mep.CarrierRuns.CentreLine(document, run), Size: run.Section(document)) is var (line, size)
+            ? (line.Start, line.End, Math.Max(size.Width, size.Height) / 2) : null,
         _ => null
     };
 
@@ -259,11 +267,11 @@ public static class ClashDetective
         return Apart(end, new Point3D(run.Start.X + dx * t, run.Start.Y + dy * t, run.Start.Z + dz * t)) <= run.Radius + Mep.PipeNetworks.Touch;
     }
 
-    /// <summary>A pipe or duct through timber floor joists: drilled or notched through them, which the services' notching and drilling rules check rather than a clash test. Steel or concrete joists clash.</summary>
+    /// <summary>A pipe, duct or conduit through timber floor joists: drilled or notched through them, which the services' notching and drilling rules check rather than a clash test. Steel or concrete joists clash.</summary>
     private static bool Drilled(BimDocument document, Element a, Element b)
     {
         bool Timber(Element element) => element is BeamSystem joists && BeamSystems.TypeOf(document, joists).Material == BeamMaterial.Timber;
-        return a is Mep.Pipe or Mep.Duct && Timber(b) || b is Mep.Pipe or Mep.Duct && Timber(a);
+        return a is Mep.Pipe or Mep.Duct or Mep.Conduit && Timber(b) || b is Mep.Pipe or Mep.Duct or Mep.Conduit && Timber(a);
     }
 
     /// <summary>Whether a category is something built, with a solid to clash: not a view, a note or a datum.</summary>

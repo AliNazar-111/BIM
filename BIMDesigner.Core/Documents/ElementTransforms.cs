@@ -64,7 +64,7 @@ public static class ElementTransforms
         Coordination.ModelLink => true,
         Mep.Pipe => true,
         Mep.Duct => true,
-        Mep.CableTray => true,
+        Mep.ElectricalRun => true,
 
         // The ground, with its spot levels; a region of it, and a joist layout, with their outlines.
         Toposurface or GroundRegion or BeamSystem => true,
@@ -238,8 +238,8 @@ public static class ElementTransforms
                 (duct.Start, duct.End) = (duct.Start + delta, duct.End + delta);
                 break;
 
-            case Mep.CableTray tray:
-                (tray.Start, tray.End) = (tray.Start + delta, tray.End + delta);
+            case Mep.ElectricalRun run:
+                (run.Start, run.End) = (run.Start + delta, run.End + delta);
                 break;
 
             case Toposurface ground:
@@ -549,8 +549,8 @@ public static class ElementTransforms
                 (duct.Start, duct.End) = (Reflect(duct.Start), Reflect(duct.End));
                 break;
 
-            case Mep.CableTray tray:
-                (tray.Start, tray.End) = (Reflect(tray.Start), Reflect(tray.End));
+            case Mep.ElectricalRun run:
+                (run.Start, run.End) = (Reflect(run.Start), Reflect(run.End));
                 break;
 
             case Toposurface ground:
@@ -913,8 +913,8 @@ public static class ElementTransforms
                 (duct.Start, duct.End) = (map(duct.Start), map(duct.End));
                 break;
 
-            case Mep.CableTray tray:
-                (tray.Start, tray.End) = (map(tray.Start), map(tray.End));
+            case Mep.ElectricalRun run:
+                (run.Start, run.End) = (map(run.Start), map(run.End));
                 break;
 
             case Toposurface ground:

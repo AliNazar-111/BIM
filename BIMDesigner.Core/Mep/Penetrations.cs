@@ -40,10 +40,20 @@ public static class Penetrations
     {
         Pipe pipe when pipe.Length >= 1 => pipe.Ends(document) is var (start, end) ? (start, end, pipe.Diameter, pipe.Diameter, true, pipe.LevelId) : null,
         Duct duct when duct.Length >= 1 => duct.Ends(document) is var (start, end) ? (start, end, duct.Width, duct.Height, duct.Size(document).Shape == DuctShape.Round, duct.LevelId) : null,
+        ElectricalRun run when run.Length >= 1 => Electrical(document, run),
         _ => null
     };
 
-    /// <summary>Where one pipe or duct passes through walls on its storey and floors anywhere.</summary>
+    /// <summary>A conduit, a cable tray or a busway along its centre; one rising turned as it stands, so many across in plan by so many up it.</summary>
+    private static (Point3D Start, Point3D End, double Width, double Height, bool Round, Guid LevelId) Electrical(BimDocument document, ElectricalRun run)
+    {
+        var (start, end) = CarrierRuns.CentreLine(document, run);
+        var (width, height, round) = run.Section(document);
+        if (run.Upright && !round && Math.Abs(CarrierRuns.Frame(document, run).Across.Y) > 0.7) (width, height) = (height, width);
+        return (start, end, width, height, round, run.LevelId);
+    }
+
+    /// <summary>Where one pipe, duct, conduit, cable tray or busway passes through walls on its storey and floors anywhere.</summary>
     public static IEnumerable<Penetration> Of(BimDocument document, Element service)
     {
         if (Run(document, service) is not var (start, end, width, height, round, levelId)) yield break;
@@ -129,9 +139,13 @@ public static class Penetrations
         return true;
     }
 
-    /// <summary>Every pipe and duct's penetrations.</summary>
+    /// <summary>The services that are asked for openings: pipes, ducts, and the conduits, cable trays and busways (round 245).</summary>
+    private static IEnumerable<Element> Services(BimDocument document) =>
+        document.All<Pipe>().Cast<Element>().Concat(document.All<Duct>()).Concat(document.All<CableTray>()).Concat(document.All<Conduit>()).Concat(document.All<Busway>());
+
+    /// <summary>Every service's penetrations.</summary>
     public static IReadOnlyList<Penetration> All(BimDocument document) =>
-        document.All<Pipe>().Cast<Element>().Concat(document.All<Duct>()).SelectMany(service => Of(document, service)).ToList();
+        Services(document).SelectMany(service => Of(document, service)).ToList();
 
     /// <summary>The opening already cut where a service passes: a wall opening in the wall round the point, or a shaft opening through the floor there.</summary>
     public static Element? OpeningFor(BimDocument document, Penetration hole)
@@ -162,6 +176,9 @@ public static class Penetrations
             {
                 Pipe pipe => $"{pipe.Kind.Title()} pipe {pipe.Diameter:0}",
                 Duct duct => $"{duct.Kind.Title()} duct {duct.Size(document).Name}",
+                Conduit conduit => $"conduit {conduit.SizeSaid(document)}",
+                CableTray tray => $"cable {(tray.Encloses(document) ? "trunking" : "tray")} {tray.SizeSaid(document)}",
+                Busway busway => $"busway {busway.SizeSaid(document)}",
                 _ => "service"
             };
 
@@ -227,6 +244,10 @@ public static class Penetrations
     /// the UK a proprietary seal, fire-stopping round a pipe no larger than Table 9.1 allows, or a sleeve
     /// of PVC-U, lead, aluminium or fibre-cement pipe up to 160 mm in metal pipe 1 m either side; in the
     /// US a listed firestop system (IRC R302.4.1.2).
+    ///
+    /// A conduit, a cable tray or trunking or a busway through one is sealed round it, and inside it, to the fire resistance of what
+    /// it passes (BS 7671 527.2.1, 527.2.2), but for the inside of conduit or trunking of 710 mm² or less (527.2.3); in the US
+    /// firestopped by an approved method (NEC 300.21).
     /// </summary>
     public static IEnumerable<MepProblem> Problems(BimDocument document)
     {
@@ -237,6 +258,9 @@ public static class Penetrations
                 yield return new MepProblem(hole.Service, $"it passes through {Describe(document, hole.Through)} with no opening cut for it - Cut Openings makes one, its size and {Units.Millimetres(Gap, "0")} round it for fire-stopping");
             else if (!hole.Fits)
                 yield return new MepProblem(hole.Service, $"the opening where it passes through {Describe(document, hole.Through)} is too small for it - make it {Units.Bare(hole.Width)} x {Units.Millimetres(hole.Height, "0")}, its size and {Units.Millimetres(Gap, "0")} round it");
+            if (hole.Separating && hole.Service is ElectricalRun { FireStopped: false } run
+                && !(hole.Element is not null && FireSeparating.InShaft(document, run.LevelId, new Point2D(hole.At.X, hole.At.Y))))
+                yield return new MepProblem(run, Unsealed(document, run, hole, us));
             if (!hole.Separating || hole.Service is not Pipe pipe) continue;
 
             // A building other than a home: Volume 2's 10.2 to 10.5 and Table 10.1 (round 125).
@@ -268,6 +292,25 @@ public static class Penetrations
                     break;
             }
         }
+    }
+
+    /// <summary>The largest inside section of a conduit or trunking that is not sealed inside where it passes what keeps fire back, mm² (BS 7671 527.2.3).</summary>
+    public const double UnsealedInside = 710;
+
+    /// <summary>What is asked of a conduit, a cable tray or a busway through a separating wall or floor it is not fire-stopped in.</summary>
+    private static string Unsealed(BimDocument document, ElectricalRun run, Penetration hole, bool us)
+    {
+        var what = hole.Element is { } element ? FireSeparating.Article(element) : hole.Through is Floor ? "a compartment floor" : "a compartment wall";
+        if (us) return $"it passes through {what.Replace("compartment", "fire-resistance-rated")} and is not fire-stopped - NEC 300.21 has the openings round raceways, cables and busways firestopped by an approved method to keep its rating";
+        var inside = run switch
+        {
+            Conduit conduit => conduit.Size(document).Bore,
+            CableTray tray when tray.Encloses(document) => tray.Size(document).Area,
+            Busway => double.MaxValue,
+            _ => 0
+        };
+        return $"it passes through {what} and is not fire-stopped - BS 7671 527.2.1 seals the opening round it to the fire resistance of what it passes"
+               + (inside > UnsealedInside ? ", and 527.2.2 the inside of it as well" : inside > 0 ? "; its inside, 710 mm² or less, need not be (527.2.3)" : string.Empty);
     }
 
     /// <summary>

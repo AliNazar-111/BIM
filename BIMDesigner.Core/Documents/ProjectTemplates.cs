@@ -118,6 +118,7 @@ public static class ProjectTemplates
         "Stair - Concrete Pan, 7 in Rise, 11 in Tread", "Demising Wall - Staggered Studs, 5/8 in Type X Each Side, 1 hr, STC 51",
         "Base Cabinet - 24 in", "Base Cabinet - 36 in", "Sink Base - 36 in", "Roof - Standing Seam Steel on Plywood, 2x8 Rafters",
         "Cable Tray - Ventilated Trough, Galvanized (in)", "Cable Ladder - Aluminum (in)", "Wireway - Steel (in)",
+        "Conduit - EMT (in)", "Conduit - Rigid Metal, RMC (in)", "Conduit - PVC Schedule 40 (in)", "Busway - Copper, Plug-in (in)",
         // The US's equivalents of England's specialist types (2026-12-04 audit).
         "Elevator - Car 80 x 51 in, Door 42 in Centered", "Elevator - Car 68 x 51 in, Door 36 in Side", "Elevator - Car 60 x 60 in, Door 36 in", "Platform Lift - Enclosed 36 x 60 in", "Wheelchair Space - 36 x 48 in", "Wheelchair Space - Side Entry 36 x 60 in", "Service Counter - 36 in Long at 36 in", "Check-out Counter - 38 in", "Assistive Listening - Induction Loop Driver", "Fire Alarm Control Unit - UL 864", "Manual Pull Station - Double Action, UL 38", "Horn/Strobe - Wall, 75 cd", "Strobe - Ceiling, 110 cd", "Smoke Detector - Photoelectric, UL 268", "Heat Detector - Fixed 135 °F, UL 521", "EV Charger - Level 2, 7.7 kW Wall", "EV Charger - Level 2, 2 x 7.7 kW Pedestal", "Grease Interceptor - Hydromechanical 50 gpm", "Grease Interceptor - Gravity 1000 gal", "Exit Sign - LED, UL 924", "Emergency Light - Twin Head, UL 924", "Network Interface Device - Fiber", "Fire Hydrant - Dry Barrel, AWWA C502"
     };
@@ -139,6 +140,7 @@ public static class ProjectTemplates
         "Strip Footing - 450 x 225", "Strip Footing - 600 x 225", "Strip Footing - 750 x 300", "Strip Footing - 900 x 300", "Strip Footing - 1100 x 400",
         "Pad Footing - 600 x 600 x 300", "Pad Footing - 900 x 900 x 350", "Pad Footing - 1200 x 1200 x 450", "Pad Footing - 1500 x 1500 x 600",
         "Cable Tray - Perforated, Galvanised", "Cable Ladder - Galvanised", "Cable Basket - Zinc Plated", "Cable Trunking - Galvanised", "Cable Tray - PVC",
+        "Conduit - Galvanised Steel", "Conduit - PVC, Heavy Gauge", "Busbar Trunking - Aluminium",
         // Types made to England's rules - their descriptions citing the Approved Documents and British Standards - offered to England only (2026-12-04 audit).
         "Lift Landing Door - Sliding 900 x 2100", "Fire Exit Double - Panic Bars 1800 x 2100", "Automatic Sliding Entrance - 2000 x 2200", "Fire Door FD30S Vision Panel - 1000 x 2100",
         "Fire Door FD60S - 1000 x 2100", "Cot - 600 x 1200", "WC - Close Coupled, 480 Seat", "Basin - Finger Rinse 350",

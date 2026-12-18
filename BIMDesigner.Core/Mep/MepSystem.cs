@@ -133,10 +133,9 @@ public sealed class MepSystem : Element
             yield return ParameterValue.BindChoice(MepSystemParameters.Cable, () => Designed()?.Cable.Name ?? Cable,
                 v => { if (Circuits.Sizes(document, this).Any(size => size.Name == v)) Cable = v; },
                 Circuits.Sizes(document, this).Select(size => size.Name).ToArray());
-            if (!us)
-                yield return ParameterValue.BindChoice(MepSystemParameters.Method, () => Method.Title(),
-                    v => { foreach (var method in Enum.GetValues<CableMethod>()) if (method.Title() == v) Method = method; },
-                    Enum.GetValues<CableMethod>().Select(method => method.Title()).ToArray());
+            yield return ParameterValue.BindChoice(MepSystemParameters.Method, () => Circuits.MethodTitle(Method, us),
+                v => { foreach (var (method, title) in Circuits.Methods(us)) if (title == v) Method = method; },
+                Circuits.Methods(us).Select(each => each.Title).ToArray());
             if (MepSystems.SourceOf(document, this) is { } board && document.FindType<ComponentType>(board.TypeId) is { Phases: 3 })
                 yield return ParameterValue.BindChoice(MepSystemParameters.Phase, () => Phase switch { >= 1 and <= 3 => $"L{Phase}", AllPhases => AllPhasesSaid, _ => "Shared out" },
                     v => Phase = v switch { "L1" => 1, "L2" => 2, "L3" => 3, AllPhasesSaid => AllPhases, _ => 0 },

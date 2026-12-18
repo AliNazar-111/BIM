@@ -602,7 +602,7 @@ public static class ServiceFittings
             .ToList();
 
     /// <summary>The sides between two rings of as many corners, facing out from the line between their centres.</summary>
-    private static void Loft(Mesh3D mesh, IReadOnlyList<Point3D> near, Point3D nearCentre, IReadOnlyList<Point3D> far, Point3D farCentre)
+    internal static void Loft(Mesh3D mesh, IReadOnlyList<Point3D> near, Point3D nearCentre, IReadOnlyList<Point3D> far, Point3D farCentre)
     {
         var middle = Mid(nearCentre, farCentre);
         for (var i = 0; i < near.Count; i++)
@@ -613,11 +613,11 @@ public static class ServiceFittings
         }
     }
 
-    private static void Cap(Mesh3D mesh, IReadOnlyList<Point3D> ring, Point3D centre, Point3D facing) =>
+    internal static void Cap(Mesh3D mesh, IReadOnlyList<Point3D> ring, Point3D centre, Point3D facing) =>
         mesh.AddFace(new[] { centre }.Concat(ring).ToList(), Enumerable.Range(1, ring.Count).Select(k => (0, k, k % ring.Count + 1)).ToList(), facing);
 
     /// <summary>A rectangular duct's body straight from one point to another, as its own body is.</summary>
-    private static void Prism(Mesh3D mesh, Point3D from, Point3D to, double width, double height) => Taper(mesh, from, width, height, to, width, height);
+    internal static void Prism(Mesh3D mesh, Point3D from, Point3D to, double width, double height) => Taper(mesh, from, width, height, to, width, height);
 
     /// <summary>A rectangular body from one section to another: a reducer, or a transition to a round duct's diameter square.</summary>
     private static void Taper(Mesh3D mesh, Point3D from, double fromWidth, double fromHeight, Point3D to, double toWidth, double toHeight)
@@ -686,30 +686,30 @@ public static class ServiceFittings
 
     internal static Point3D Along(Point3D from, Point3D way, double distance) => new(from.X + way.X * distance, from.Y + way.Y * distance, from.Z + way.Z * distance);
 
-    private static double Distance(Point3D a, Point3D b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow(a.Z - b.Z, 2));
+    internal static double Distance(Point3D a, Point3D b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow(a.Z - b.Z, 2));
 
-    private static Point3D Minus(Point3D a, Point3D b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+    internal static Point3D Minus(Point3D a, Point3D b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
 
-    private static Point3D Mid(Point3D a, Point3D b) => new((a.X + b.X) / 2, (a.Y + b.Y) / 2, (a.Z + b.Z) / 2);
+    internal static Point3D Mid(Point3D a, Point3D b) => new((a.X + b.X) / 2, (a.Y + b.Y) / 2, (a.Z + b.Z) / 2);
 
-    private static Point3D Negate(Point3D a) => new(-a.X, -a.Y, -a.Z);
+    internal static Point3D Negate(Point3D a) => new(-a.X, -a.Y, -a.Z);
 
-    private static Point3D Scale(Point3D a, double s) => new(a.X * s, a.Y * s, a.Z * s);
+    internal static Point3D Scale(Point3D a, double s) => new(a.X * s, a.Y * s, a.Z * s);
 
-    private static double Dot(Point3D a, Point3D b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+    internal static double Dot(Point3D a, Point3D b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
 
-    private static Point3D Cross(Point3D a, Point3D b) => new(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
+    internal static Point3D Cross(Point3D a, Point3D b) => new(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
 
-    private static Point3D Normalised(Point3D a)
+    internal static Point3D Normalised(Point3D a)
     {
         var length = Math.Sqrt(Dot(a, a));
         return length < 1e-12 ? new Point3D(1, 0, 0) : Scale(a, 1 / length);
     }
 
-    private static Point3D Unit(Point3D from, Point3D to) => Normalised(Minus(to, from));
+    internal static Point3D Unit(Point3D from, Point3D to) => Normalised(Minus(to, from));
 
     /// <summary>The angle between two ways, degrees.</summary>
-    private static double Degrees(Point3D a, Point3D b) => Math.Acos(Math.Clamp(Dot(a, b), -1, 1)) * 180 / Math.PI;
+    internal static double Degrees(Point3D a, Point3D b) => Math.Acos(Math.Clamp(Dot(a, b), -1, 1)) * 180 / Math.PI;
 }
 
 public static class FittingParameters
