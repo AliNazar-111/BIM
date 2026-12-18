@@ -403,6 +403,42 @@ public partial class MainWindow
         return _energyRatingWindow;
     }
 
+    private DynamicOverheatingWindow? _dynamicOverheatingWindow;
+
+    /// <summary>The dynamic overheating method's last result, and how many steps the history had when it was worked out; dropped once the model changes.</summary>
+    private (Core.Energy.DynamicAssessment Assessment, int Depth)? _dynamicOverheating;
+
+    /// <summary>What the dynamic overheating method last found of the model as it now stands: none once it has changed.</summary>
+    internal Core.Energy.DynamicAssessment? DynamicOverheating => _dynamicOverheating?.Assessment;
+
+    /// <summary>Keeps a result of the dynamic method for the reports and the Energy Rating window, until the model changes.</summary>
+    internal void KeepDynamicOverheating(Core.Energy.DynamicAssessment assessment)
+    {
+        _dynamicOverheating = (assessment, _history.Depth);
+        if (_energyRatingWindow is { IsLoaded: true }) _energyRatingWindow.Refresh();
+    }
+
+    /// <summary>Drops the dynamic method's result once a step is done, undone or redone - not when the project is only saved.</summary>
+    private void ForgetDynamicOverheating()
+    {
+        if (_dynamicOverheating is { } kept && kept.Depth != _history.Depth) _dynamicOverheating = null;
+    }
+
+    /// <summary>The dynamic overheating window: the homes run through a year of weather by CIBSE TM59.</summary>
+    internal DynamicOverheatingWindow OpenDynamicOverheating()
+    {
+        if (_dynamicOverheatingWindow is { IsLoaded: true })
+        {
+            _dynamicOverheatingWindow.Activate();
+            return _dynamicOverheatingWindow;
+        }
+
+        _dynamicOverheatingWindow = new DynamicOverheatingWindow(this);
+        if (IsLoaded) _dynamicOverheatingWindow.Owner = this;
+        _dynamicOverheatingWindow.Show();
+        return _dynamicOverheatingWindow;
+    }
+
     private DaylightWindow? _daylightWindow;
 
     private void OnDaylight(object sender, RoutedEventArgs e) => OpenDaylight();

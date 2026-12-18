@@ -183,10 +183,17 @@ public static class HeatLoss
         Climate.DesignOutside(document) is not null ? Of(document)
         : ModelCache.Of(document) is { } kept ? kept.Keep("heat loss survey", document, null, null, () => Work(document, 0)) : Work(document, 0);
 
+    /// <summary>
+    /// The building's rooms with every surface round them - the walls, doors, floors and ceilings between rooms kept at one temperature too, through
+    /// which no heat passes at the design conditions: what working a room's temperature out hour by hour starts from.
+    /// </summary>
+    public static BuildingHeatLoss? EverySurface(BimDocument document) =>
+        ModelCache.Of(document) is { } kept ? kept.Keep("heat loss, every surface", document, null, null, () => Work(document, 0, true)) : Work(document, 0, true);
+
     /// <summary>A slab's heat loss a metre of its exposed edge a kelvin, W/m·K: ASHRAE's F_p of 0.68 Btu/h·ft·°F uninsulated and 0.50 insulated (Fundamentals chapter 18, Table 24, a block wall).</summary>
     public const double SlabEdgeUninsulated = 0.68 * CoolingLoads.WattsPerMetreKelvinPerBtuFootF, SlabEdgeInsulated = 0.50 * CoolingLoads.WattsPerMetreKelvinPerBtuFootF;
 
-    private static BuildingHeatLoss? Work(BimDocument document, double? survey = null)
+    private static BuildingHeatLoss? Work(BimDocument document, double? survey = null, bool every = false)
     {
         if ((Climate.DesignOutside(document) ?? survey) is not { } outside) return null;
         var us = document.ProjectInformation.ClearanceStandard.IsUs();
@@ -211,7 +218,7 @@ public static class HeatLoss
             var notes = new List<string>();
             var volume = (RoomHeadroom.Measure(document, room)?.Volume ?? boundary.Area * room.Height) / 1e9;
             if (temperatures[room] is { } inside)
-                Surfaces(document, room, boundary, inside, outside, ground, volume, levels, temperatures, RoomAt, lines, notes, us);
+                Surfaces(document, room, boundary, inside, outside, ground, volume, levels, temperatures, RoomAt, lines, notes, us, every);
             surveyed.Add((room, boundary, lines, notes, volume));
         }
 
@@ -315,7 +322,7 @@ public static class HeatLoss
     private static void Surfaces(
         BimDocument document, Room room, RoomBoundaryResult boundary, double inside, double outside, double ground, double volume,
         IReadOnlyList<Datums.Level> levels, IReadOnlyDictionary<Room, double?> temperatures, Func<Guid, Point2D, Room, Room?> roomAt,
-        List<HeatLossLine> lines, List<string> notes, bool us)
+        List<HeatLossLine> lines, List<string> notes, bool us, bool every)
     {
         // How much of its floor's edge is exposed: along outside walls and walls to spaces not heated, as ASHRAE counts it for a slab.
         var edge = 0.0;
@@ -344,7 +351,7 @@ public static class HeatLoss
         {
             if (next is null) return (otherwise, otherwise == HeatPath.Outside ? outside : ground, null);
             if (temperatures.GetValueOrDefault(next) is not { } theirs) return (HeatPath.Unheated, ground, next);
-            return Math.Abs(theirs - inside) < 0.05 ? null : (HeatPath.Room, theirs, next);
+            return Math.Abs(theirs - inside) < 0.05 && !every ? null : (HeatPath.Room, theirs, next);
         }
 
         // Its walls, side by side round it: what each faces, and the windows and doors in it.
@@ -380,21 +387,25 @@ public static class HeatLoss
                     var at = wall.PointAt(type.Structure, (spanFrom + spanTo) / 2, 0);
                     var offset = (at - from).Dot(along);
                     if (offset < -50 || offset > length + 50 || Math.Abs((at - from).Dot(outward)) > width / 2 + 100) continue;
-                    if (openingType.HeatTransferCoefficient <= 0)
+                    var openingU = openingType.HeatTransferCoefficient;
+                    if (openingU <= 0)
                     {
-                        var unknown = $"{openingType.Name}'s U-value is not given - taken as the wall it is in";
+                        // A door between two rooms is as good as its wall; one to the outside is not, and its glass lets the sun in and opens.
+                        var (taken, what) = UnknownU(openingType, path == HeatPath.Unheated, us);
+                        var unknown = $"{openingType.Name}'s U-value is not given - " + (path == HeatPath.Room ? AsItsWall : what);
                         if (!notes.Contains(unknown)) notes.Add(unknown);
-                        continue;
+                        if (path == HeatPath.Room) continue;
+                        openingU = taken;
                     }
 
                     var square = opening.WidthOf(openingType) * opening.HeightOf(openingType) / 1e6;
                     openings += square;
-                    Add($"{(opening is Door ? "Door" : "Window")} {openingType.Name}", square, openingType.HeatTransferCoefficient, path, beyond, opening, neighbour,
+                    Add($"{(opening is Door ? "Door" : "Window")} {openingType.Name}", square, openingU, path, beyond, opening, neighbour,
                         opening is Door && !Glazed(openingType) ? HeatSurface.Door : HeatSurface.Window, facing);
                 }
 
-            var what = path switch { HeatPath.Outside => "Wall", HeatPath.Room => $"Wall to {neighbour}", _ => neighbour is null ? "Wall to a space not heated" : $"Wall to {neighbour}, not heated" };
-            if (wallU is { } u) Add($"{what} ({curtain?.Name ?? type!.Name})", Math.Max(0, gross - openings), u, path, beyond, wall, neighbour,
+            var named = path switch { HeatPath.Outside => "Wall", HeatPath.Room => $"Wall to {neighbour}", _ => neighbour is null ? "Wall to a space not heated" : $"Wall to {neighbour}, not heated" };
+            if (wallU is { } u) Add($"{named} ({curtain?.Name ?? type!.Name})", Math.Max(0, gross - openings), u, path, beyond, wall, neighbour,
                 curtain is not null ? HeatSurface.Window : HeatSurface.Wall, facing);
             else notes.Add($"{curtain?.Name ?? type?.Name ?? "a wall"}'s U-value is not known - its layers' materials want their conductivity");
         }
@@ -497,6 +508,38 @@ public static class HeatLoss
             }
         }
         else notes.Add("nothing over it - no roof or floor found, so nothing lost upward is counted");
+    }
+
+    /// <summary>What is said of a door between two rooms whose U-value is not given.</summary>
+    internal const string AsItsWall = "taken as the wall it is in";
+
+    /// <summary>
+    /// The U-value taken for a window or door to the outside, or to a space nobody heats, whose own is not given, W/m²K, and what is said of it:
+    /// SAP's default for what it is (Table 6e) - its glazing air-filled with a 12 mm gap, with low-E glass only where its glazing says so; a
+    /// half-glazed door the mean of its two halves. In the US the IECC's defaults for glazing (Table R303.1.3(1)), and ASHRAE 90.1's for a wood door.
+    /// </summary>
+    public static (double U, string Said) UnknownU(OpeningType type, bool unheated = false, bool us = false)
+    {
+        var glazing = (type as WindowType)?.GlazingType ?? string.Empty;
+        bool Is(string word) => glazing.Contains(word, StringComparison.OrdinalIgnoreCase);
+        var metal = new[] { "alumin", "steel", "metal", "bronze" }.Any(word => type.FrameMaterial.Contains(word, StringComparison.OrdinalIgnoreCase));
+        var (single, triple, coated) = (Is("single"), Is("triple"), Is("low-e") || Is("low e"));
+        var panes = single ? "single glazing" : triple ? "triple glazing" : "double glazing";
+        var half = type is DoorType { LeafDesign: DoorLeafDesign.HalfGlazed };
+        var solid = type is DoorType && !half && !Glazed(type);
+        if (us)
+        {
+            var (pane, wood) = (metal ? single ? 1.20 : 0.80 : single ? 0.95 : 0.55, 0.50);
+            var rated = solid ? wood : half ? (pane + wood) / 2 : pane;
+            return (rated * 5.678263, $"U-{rated:0.00#} is taken, {(solid ? "ASHRAE 90.1's default for a wood door" : $"the IECC's default for {(half ? "a door half " : string.Empty)}{panes} in a {(metal ? "metal" : "wood or vinyl")} frame (Table R303.1.3(1))")}");
+        }
+
+        var glass = single ? metal ? 5.7 : 4.8
+            : triple ? coated ? metal ? 2.1 : 1.7 : metal ? 2.6 : 2.1
+            : coated ? metal ? 2.8 : 2.2 : metal ? 3.4 : 2.8;
+        var leaf = unheated ? 1.4 : 3.0;
+        var u = solid ? leaf : half ? (glass + leaf) / 2 : glass;
+        return (u, $"{u:0.0#} W/m²K is taken, SAP's default for {(solid ? $"a solid door to {(unheated ? "a space not heated" : "the outside")}" : half ? $"a door half of {panes}" : $"{panes} in a {(metal ? "metal" : "wood or PVC-U")} frame")} (Table 6e)");
     }
 
     /// <summary>Whether a door is mostly glass - its gains in summer a window's.</summary>

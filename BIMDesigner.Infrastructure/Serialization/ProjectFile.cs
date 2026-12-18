@@ -1992,7 +1992,9 @@ public static partial class ProjectFile
         YValue = settings.YValue, Psi = settings.Psi.Count > 0 ? new Dictionary<string, double>(settings.Psi) : null,
         WasteWaterRecovery = settings.WasteWaterRecovery, WasteWaterUtilisation = settings.WasteWaterUtilisation, Battery = settings.Battery, Flat = settings.Flat,
         OverheatingLocation = settings.OverheatingLocation == OverheatingLocation.ByPostcode ? null : settings.OverheatingLocation.ToString(),
-        Postcode = string.IsNullOrWhiteSpace(settings.Postcode) ? null : settings.Postcode, Shutters = settings.Shutters, NoisyAtNight = settings.NoisyAtNight
+        Postcode = string.IsNullOrWhiteSpace(settings.Postcode) ? null : settings.Postcode, Shutters = settings.Shutters, NoisyAtNight = settings.NoisyAtNight,
+        WeatherFile = settings.WeatherFile.Length == 0 ? null : settings.WeatherFile, WeatherFileRelative = settings.WeatherFileRelative.Length == 0 ? null : settings.WeatherFileRelative,
+        OverheatingRoute = settings.OverheatingRoute == OverheatingRoute.Natural ? null : settings.OverheatingRoute.ToString(), VulnerableOccupants = settings.VulnerableOccupants
     };
 
     /// <summary>A project's energy settings read back, each within reason.</summary>
@@ -2012,6 +2014,10 @@ public static partial class ProjectFile
         settings.Postcode = (saved.Postcode ?? string.Empty).Trim();
         settings.Shutters = saved.Shutters;
         settings.NoisyAtNight = saved.NoisyAtNight;
+        settings.WeatherFile = (saved.WeatherFile ?? string.Empty).Trim();
+        settings.WeatherFileRelative = (saved.WeatherFileRelative ?? string.Empty).Trim();
+        settings.OverheatingRoute = ParseEnum(saved.OverheatingRoute, OverheatingRoute.Natural);
+        settings.VulnerableOccupants = saved.VulnerableOccupants;
     }
 
     private static BimDocument FromDto(ProjectFileDto dto)

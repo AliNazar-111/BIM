@@ -394,7 +394,7 @@ public static class Overheating
     };
 
     /// <summary>An opening's glass, m²: a window's lights inside their frames, a door's glazed share, a roof window's pane, curtain walling less its framing.</summary>
-    private static double GlassOf(BimDocument document, HeatLossLine line) => line.Through switch
+    internal static double GlassOf(BimDocument document, HeatLossLine line) => line.Through switch
     {
         Window window when document.FindType<WindowType>(window.TypeId) is { } type =>
             WindowLights.Of(type).Sum(light => light.Area) / 1e6 * (window.WidthOf(type) / Math.Max(type.Width, 1)) * (window.HeightOf(type) / Math.Max(type.Height, 1)),
@@ -418,7 +418,7 @@ public static class Overheating
             && railing.Path.Zip(railing.Path.Skip(1), (a, b) => Line2D.DistanceFromSegment(centre, a, b)).DefaultIfEmpty(double.MaxValue).Min() <= 600);
     }
 
-    private static bool Bedroom(BimDocument document, Room room, RoomBoundaryResult boundary) =>
+    internal static bool Bedroom(BimDocument document, Room room, RoomBoundaryResult boundary) =>
         room.Name.Contains("bed", StringComparison.OrdinalIgnoreCase) || Bedrooms.Of(document, room, boundary.Polygon) is not null;
 
     /// <summary>Whether a room serves more than one use - an open-plan kitchen and living room - so it is taken no deeper than 4.5 m from its glazing (Appendix A).</summary>
@@ -512,22 +512,29 @@ public static class Overheating
     /// </summary>
     private static FhsCheck? Communal(BimDocument document, IReadOnlyList<(string Name, IReadOnlyList<Room> Rooms)> units)
     {
+        var run = CommunalPipes(document, units, uprights: false).Values.Sum();
+        return run < 0.05 ? null : new FhsCheck("Communal heating and hot water (1.13)", false,
+            $"{run:0.0} m of a communal heating or hot water system's pipework runs level through the common parts - the simplified method is not suitable for more than one residential unit on such a system (1.13): its main routes through vertical risers, or dynamic thermal modelling to CIBSE TM59 (Section 2)");
+    }
+
+    /// <summary>The pipes of heating and hot water systems serving more than one unit where they run through rooms of no unit, m in each - those that run level, or the risers too.</summary>
+    internal static IReadOnlyDictionary<Room, double> CommunalPipes(BimDocument document, IReadOnlyList<(string Name, IReadOnlyList<Room> Rooms)> units, bool uprights)
+    {
         var unitOf = new Dictionary<Room, string>();
         foreach (var (name, rooms) in units)
             foreach (var room in rooms) unitOf[room] = name;
-        double run = 0;
+        var runs = new Dictionary<Room, double>();
         foreach (var system in document.All<Mep.MepSystem>().Where(system => system.Kind is Mep.SystemKind.Heating or Mep.SystemKind.HotWater))
         {
             var served = Mep.MepSystems.MembersOf(document, system).Select(member => RoomsOf.Of(document, member)).OfType<Room>()
                 .Where(unitOf.ContainsKey).Select(room => unitOf[room]).Distinct().Count();
             if (served < 2) continue;
-            foreach (var pipe in Mep.PipeNetworks.PipesOf(document, system).Where(pipe => !pipe.Upright))
+            foreach (var pipe in Mep.PipeNetworks.PipesOf(document, system).Where(pipe => uprights || !pipe.Upright))
                 if (RoomsOf.Containing(document, pipe.LevelId, pipe.Start + (pipe.End - pipe.Start) * 0.5) is { } room && !unitOf.ContainsKey(room))
-                    run += pipe.Length / 1000;
+                    runs[room] = runs.GetValueOrDefault(room) + pipe.Length / 1000;
         }
 
-        return run < 0.05 ? null : new FhsCheck("Communal heating and hot water (1.13)", false,
-            $"{run:0.0} m of a communal heating or hot water system's pipework runs level through the common parts - the simplified method is not suitable for more than one residential unit on such a system (1.13): its main routes through vertical risers, or dynamic thermal modelling to CIBSE TM59 (Section 2)");
+        return runs;
     }
 
     /// <summary>A residential unit checked by the simplified method: its rooms' heated ones; null where none is enclosed.</summary>
@@ -559,10 +566,12 @@ public static class Overheating
                 var glass = line.Kind == HeatSurface.Window ? GlassOf(document, line) : 0;
                 if (glass > 0) glazing[FacadeOf(bearing)] = glazing.GetValueOrDefault(FacadeOf(bearing)) + glass;
 
-                var lights = Lights(document, line.Through!).ToList();
+                // The entrance door is taken shut, as the dynamic method has it (2.6d): nobody leaves it open to cool the home.
+                var entrance = line.Through is Door front && Security.Main(document, front, room.Room);
+                var lights = entrance ? new List<(double Hinge, double Across, double Angle, int Slides)>() : Lights(document, line.Through!).ToList();
                 if (lights.Count == 0)
                 {
-                    if (glass > 0) openings.Add(new OverheatingOpening(line.Through!, room.Room, line.What, glass, 0, 0, bearing, "does not open"));
+                    if (glass > 0) openings.Add(new OverheatingOpening(line.Through!, room.Room, line.What, glass, 0, 0, bearing, entrance ? "the entrance door, taken shut" : "does not open"));
                     continue;
                 }
 

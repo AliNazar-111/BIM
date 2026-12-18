@@ -125,8 +125,16 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         Overheating("Postcode", _postcode, "The site's postcode, or its district (SW1A); left empty, the one in the project's address");
         _shutters.ToolTip = "External shutters with means of ventilation on the glazing, lockable: shading it (1.9) and keeping it secure open at night (3.7)";
         _noisy.ToolTip = "Noise at night will keep the windows shut - as the planning authority found: only dynamic thermal modelling (TM59) can then show compliance (3.1 to 3.3)";
+        _noisy.Margin = new Thickness(0, 0, 18, 0);
         overheating.Children.Add(_shutters);
         overheating.Children.Add(_noisy);
+        var dynamic = new Button
+        {
+            Content = "Dynamic Method...", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(0, 4, 0, 4),
+            ToolTip = "Approved Document O's other way (Section 2): the homes run hour by hour through a year of weather by CIBSE TM59 - where the simplified method will not do, or finds too much glass or too little opening"
+        };
+        dynamic.Click += (_, _) => _main.OpenDynamicOverheating();
+        overheating.Children.Add(dynamic);
 
         var close = new Button { Content = "Close" };
         close.Click += (_, _) => Close();
@@ -184,7 +192,7 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
     {
         try
         {
-            if (Export.EnergyReport.Build(_main.Document, MainWindow.AppVersion, DateTime.Today) is not { } report) return;
+            if (Export.EnergyReport.Build(_main.Document, MainWindow.AppVersion, DateTime.Today, _main.DynamicOverheating) is not { } report) return;
             Export.EnergyReport.ToPdf(report, path);
             DialogLook.Say(_problem, $"Saved {System.IO.Path.GetFileName(path)}: {report.PageCount} pages.");
         }
@@ -253,6 +261,7 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
 
             // A care home's or student hall's units, a shop's flats: Part O reaches them (2026-12-04 audit).
             OverheatingParts(Overheating.All(document));
+            DynamicPart();
             return;
         }
 
@@ -297,6 +306,14 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
             });
         }
 
+        if (_main.DynamicOverheating is { } run)
+        {
+            var (said, tone) = Export.OverheatingReport.Verdict(run);
+            var line = new TextBlock { Text = said.Contains("dynamic method", StringComparison.Ordinal) ? said : $"Dynamic method: {char.ToLowerInvariant(said[0])}{said[1..]}", FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) };
+            if (tone != Export.ReportTone.Plain) line.Foreground = tone == Export.ReportTone.Met ? Met : Unmet;
+            verdict.Children.Add(line);
+        }
+
         verdict.Children.Add(Wrapped($"£{rating.Cost:#,0} a year at SAP's prices; {rating.SpaceHeating / rating.FloorArea:0} kWh/m² of space heating. " +
                                      "SAP 10.3, UK average climate; Approved Document L 2026, in force from 24 March 2027; Approved Document O 2021.", 0.75));
         _ratings.Children.Add(verdict);
@@ -313,6 +330,7 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         _tree.Items.Add(checks);
 
         OverheatingParts(overheating);
+        DynamicPart();
 
         // What was taken that the model does not say.
         var model = assessment.Model;
@@ -436,7 +454,6 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         return panel;
     }
 
-    /// <summary>The nearest of the sixteen compass points to a bearing from true north.</summary>
     /// <summary>Part O's checks for each residential unit, and each room and opening as the simplified method counts them.</summary>
     private void OverheatingParts(IReadOnlyList<OverheatingAssessment> all)
     {
@@ -466,6 +483,26 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         }
     }
 
+    /// <summary>What the dynamic method last found of the model as it stands, room by room; nothing where it has not been run since the model changed.</summary>
+    private void DynamicPart()
+    {
+        if (_main.DynamicOverheating is not { } run) return;
+        var rooms = run.Units.SelectMany(unit => unit.Rooms.Select(room => (Unit: unit, Room: room))).ToList();
+        var part = Item($"Overheating - Approved Document O, dynamic method (TM59), {run.Weather.Name}  -  {rooms.Count(each => each.Room.Complies)} of {rooms.Count} rooms within the limits", null, !run.Complies);
+        foreach (var (unit, room) in rooms)
+            foreach (var check in room.Checks)
+            {
+                var item = Item($"{(check.Met ? "✓" : "✗")} {(run.Units.Count > 1 ? $"{unit.Said}, " : string.Empty)}{room.Name}: {check.Requirement} - {check.Detail}", room.Room);
+                ((TextBlock)item.Header).Foreground = check.Met ? Met : Unmet;
+                part.Items.Add(item);
+            }
+
+        foreach (var room in run.Corridors)
+            part.Items.Add(Item($"{room.Name}, shared: {room.Checks[0].Requirement} - {room.Checks[0].Detail}", room.Room));
+        _tree.Items.Add(part);
+    }
+
+    /// <summary>The nearest of the sixteen compass points to a bearing from true north.</summary>
     internal static string Compass(double bearing)
     {
         var points = new[] { "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW" };

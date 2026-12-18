@@ -15,7 +15,7 @@ namespace BIMDesigner.UI.Export;
 /// and environmental impact ratings on their bands; its emission, primary energy and fabric energy efficiency
 /// rates against the notional home's targets and each other thing Approved Document L 2026 asks; the home as
 /// SAP takes it, its fabric, its thermal bridges and its solar arrays; what was taken that the model does not
-/// say; its overheating by Approved Document O's simplified method, room by room and opening by opening; and,
+/// say; its overheating by Approved Document O's simplified method, room by room and opening by opening, and by the dynamic method where it has been run; and,
 /// as appendices, the worksheets box by box. It says plainly that it is a design-stage calculation, not an
 /// accredited assessor's: the as-designed and as-built SAP calculations and their BREL reports are theirs.
 /// </summary>
@@ -39,8 +39,8 @@ public static class EnergyReport
         : FutureHomesStandard.Of(document) is null ? SapSurvey.Of(document).Notes.FirstOrDefault() ?? "There is no heated room enclosed by walls to rate yet."
         : null;
 
-    /// <summary>The report laid out, or null where the project has none.</summary>
-    public static ReportDocument? Build(BimDocument document, string version, DateTime on)
+    /// <summary>The report laid out, or null where the project has none; with what Approved Document O's dynamic method found of the model as it stands, where it has been run.</summary>
+    public static ReportDocument? Build(BimDocument document, string version, DateTime on, DynamicAssessment? dynamic = null)
     {
         if (WhyNot(document) is not null || FutureHomesStandard.Of(document) is not { } assessment) return null;
         var units = Overheating.All(document);
@@ -61,7 +61,7 @@ public static class EnergyReport
             ("The home", $"{(home.Flat ? "A flat" : "A house")} of {home.Storeys} storey{(home.Storeys == 1 ? string.Empty : "s")}, {F(home.FloorArea, "0.0")} m² of floor"),
             ("Date", on.ToString("d MMMM yyyy", CultureInfo.CurrentCulture)),
             ("Worked out by", $"BIMDesigner {version}, from the building model"),
-            ("Method", "SAP 10.3 (12 June 2026), UK average climate; Approved Document L, Volume 1, 2026 edition (the Future Homes Standard, in force from 24 March 2027); Approved Document O, 2021 edition, simplified method")
+            ("Method", "SAP 10.3 (12 June 2026), UK average climate; Approved Document L, Volume 1, 2026 edition (the Future Homes Standard, in force from 24 March 2027); Approved Document O, 2021 edition, simplified method" + (dynamic is null ? string.Empty : " and dynamic method, to CIBSE TM59:2017"))
         });
         report.Paragraph(
             "This is a design-stage calculation, worked from the building model as it stands. It is not an accredited SAP assessment: for building control, " +
@@ -81,6 +81,12 @@ public static class EnergyReport
                     ? $"{(overheating.Unit.Length == 0 ? "It" : overheating.Unit)} meets requirement O1 by Approved Document O's simplified method."
                     : $"{(overheating.Unit.Length == 0 ? "It" : overheating.Unit)} does not meet requirement O1 by Approved Document O's simplified method: {overheating.Checks.Count(check => !check.Met)} of its {overheating.Checks.Count} checks are not met.",
                 overheating.Complies ? ReportTone.Met : ReportTone.Unmet, 10.5);
+
+        if (dynamic is not null)
+        {
+            var (said, tone) = OverheatingReport.Verdict(dynamic);
+            report.Paragraph($"By its dynamic method: {char.ToLowerInvariant(said[0])}{said[1..]}", tone, 10.5);
+        }
 
         report.Block(150, (dc, area) =>
         {
@@ -183,6 +189,8 @@ public static class EnergyReport
                     $"{opening.Name}{(opening.Bearing is { } way ? $", facing {EnergyRatingWindow.Compass(way)}" : string.Empty)}", opening.Room.Name, F(opening.Glazing, "0.00"), F(opening.Equivalent, "0.00"), F(opening.NightEquivalent, "0.00"), opening.Note
                 }));
         }
+
+        if (dynamic is not null) OverheatingReport.Section(report, dynamic, version);
 
         // ---- the worksheets -----------------------------------------------------------------
         var appendices = new[]

@@ -144,7 +144,7 @@ public static partial class Security
     /// Whether an outside door is a house's main door: the one its approach path comes to; with none, one whose type is named front or entrance;
     /// with none of those either, one into a hall, an entrance or a porch.
     /// </summary>
-    private static bool Main(BimDocument document, Door door, Room? inside)
+    internal static bool Main(BimDocument document, Door door, Room? inside)
     {
         if (inside is null || Dwellings.Of(inside).Length > 0 && FireDesign.UseOf(document) == BuildingUse.Flats) return false;
         var outside = document.All<Door>().Where(each => document.FindType<DoorType>(each.TypeId) is { } type && Doors.External(document, each, type)).ToList();
@@ -175,6 +175,33 @@ public static partial class Security
         return false;
     }
 
+    /// <summary>What a span outside - a door's or window's bottom and top at a point - is easily accessible from: the ground, or a low roof; none where it is out of reach (Appendix A).</summary>
+    private static string? ReachedFrom(BimDocument document, Point2D outside, double bottom, double top)
+    {
+        var ground = GroundAt(document, outside);
+        return Gap(bottom, top, ground) <= Reach + 0.5 ? "the ground"
+            : LowRoofAt(document, outside, ground) is { } roof && Gap(bottom, top, roof) <= Reach + 0.5 ? "a low roof outside it"
+            : null;
+    }
+
+    /// <summary>Whether a window, a door or a roof window to the outside is easily accessible: any part of it within 2 m vertically of the ground or of a low roof outside, or a roof window in one (Appendix A).</summary>
+    internal static bool EasilyAccessible(BimDocument document, Elements.Element element)
+    {
+        if (element is RoofWindow roofWindow)
+        {
+            if (RoofWindows.Frame(document, roofWindow) is not { } frame) return false;
+            var ground = GroundAt(document, frame.Centre);
+            return Gap(frame.Corners.Min(frame.Top), frame.Corners.Max(frame.Top), ground) <= Reach + 0.5 || LowRoofAt(document, frame.Centre, ground) is not null;
+        }
+
+        if (element is not Opening opening || document.Find<Wall>(opening.HostWallId) is not { } wall || document.GetWallType(wall) is not { } wallType) return false;
+        var reach = wallType.Structure.TotalWidth / 2 + 300;
+        var sides = new[] { reach, -reach }.Select(d => wall.PointAt(wallType.Structure, opening.DistanceAlongWall, d)).ToArray();
+        var floor = document.FindLevel(opening.LevelId)?.Elevation ?? 0;
+        var (sill, height) = opening.Placed(document, document.FindType<OpeningType>(opening.TypeId), wall);
+        return sides.Where(side => RoomsOf.Containing(document, wall.LevelId, side) is null).Any(side => ReachedFrom(document, side, floor + sill, floor + sill + height) is not null);
+    }
+
     /// <summary>What a window in an outside wall falls short of in Approved Document Q: easily accessible, not a secure window.</summary>
     internal static IEnumerable<(string Said, string Rule)> Problems(BimDocument document, Window window, WindowType type)
     {
@@ -187,12 +214,7 @@ public static partial class Security
 
         var floor = document.FindLevel(window.LevelId)?.Elevation ?? 0;
         var (sill, height) = window.Placed(document, type, wall);
-        var (bottom, top) = (floor + sill, floor + sill + height);
-        var ground = GroundAt(document, outside);
-        var what = Gap(bottom, top, ground) <= Reach + 0.5 ? "the ground"
-            : LowRoofAt(document, outside, ground) is { } roof && Gap(bottom, top, roof) <= Reach + 0.5 ? "a low roof outside it"
-            : null;
-        if (what is null) yield break;
+        if (ReachedFrom(document, outside, floor + sill, floor + sill + height) is not { } what) yield break;
         yield return ($"it is easily accessible - within 2 m of {what}{(type.Security.Length > 0 ? $" - its security '{type.Security}'" : " - no security standard given")}.",
             "Approved Document Q (2.1, 2.2) asks a ground floor, basement or other easily accessible window to be a secure window - PAS 24, or STS 204, LPS 1175 SR1 or LPS 2081 A: its type's Security.");
     }

@@ -172,7 +172,7 @@ public static class SapSurvey
                 sides[i] = (envelope, party, from, to);
 
                 // The heat it holds: an inside wall from both faces, as each room sees its own; the envelope's from inside.
-                var openings = OpeningsIn(document, wall, type, from, to);
+                var openings = OpeningsIn(document, wall, type, from, to, envelope);
                 var net = Math.Max(0, length * height - openings.Sum(opening => opening.Width * opening.Height));
                 if (curtain is null && type is not null)
                     capacity += net * (envelope || party ? Kappa(document, type.Structure, fromStart: false)
@@ -383,8 +383,8 @@ public static class SapSurvey
         return area;
     }
 
-    /// <summary>The windows and doors in a wall along a side of a room: each one's width and height, m, and whether it is a window.</summary>
-    private static List<(double Width, double Height, bool Window)> OpeningsIn(BimDocument document, Wall wall, WallType? type, Point2D from, Point2D to)
+    /// <summary>The windows and doors in a wall along a side of a room, as the heat loss counts them: each one's width and height, m, and whether it is a window.</summary>
+    private static List<(double Width, double Height, bool Window)> OpeningsIn(BimDocument document, Wall wall, WallType? type, Point2D from, Point2D to, bool envelope)
     {
         var found = new List<(double, double, bool)>();
         if (type is null || document.FindType<CurtainWallType>(wall.TypeId) is not null) return found;
@@ -393,7 +393,7 @@ public static class SapSurvey
         var outward = new Vector2D(along.Y, -along.X);
         foreach (var opening in WallOpenings.Of(document, wall))
         {
-            if (document.FindType<OpeningType>(opening.TypeId) is not { } openingType || openingType.HeatTransferCoefficient <= 0) continue;
+            if (document.FindType<OpeningType>(opening.TypeId) is not { } openingType || openingType.HeatTransferCoefficient <= 0 && !envelope) continue;
             var (spanFrom, spanTo) = opening.GetSpan(openingType);
             var at = wall.PointAt(type.Structure, (spanFrom + spanTo) / 2, 0);
             var offset = (at - from).Dot(along);
@@ -452,7 +452,7 @@ public static class SapSurvey
     }
 
     /// <summary>A material's specific heat, J/kgK, by what it is: masonry, concrete and plaster 840, timber 1600, insulation 1450, glass 750, steel 450.</summary>
-    private static double SpecificHeat(Material material)
+    internal static double SpecificHeat(Material material)
     {
         bool Is(params string[] words) => words.Any(word => material.Name.Contains(word, StringComparison.OrdinalIgnoreCase));
         if (material.Density < 5) return 1000;
@@ -469,7 +469,7 @@ public static class SapSurvey
         type.Structure.Layers.Any(layer => layer.Function == LayerFunction.ThermalAir && document.FindMaterial(layer.MaterialId) is { Density: < 5 }) ? 0.2 : 0;
 
     /// <summary>A glazed opening's solar transmittance, frame factor and light transmittance (Tables 6b and 6c), whether triple glazed, and whether curtain walling.</summary>
-    private static (double G, double Frame, double Light, bool Triple, bool Curtain) GlazingOf(BimDocument document, Element? through)
+    internal static (double G, double Frame, double Light, bool Triple, bool Curtain) GlazingOf(BimDocument document, Element? through)
     {
         static double FrameFactor(string material) =>
             new[] { "alumin", "steel", "metal", "bronze" }.Any(word => material.Contains(word, StringComparison.OrdinalIgnoreCase)) ? 0.8 : 0.7;

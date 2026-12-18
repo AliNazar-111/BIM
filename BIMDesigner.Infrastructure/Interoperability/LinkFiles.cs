@@ -25,6 +25,8 @@ public static class LinkFiles
         var folder = Path.GetDirectoryName(Path.GetFullPath(projectPath)) ?? ".";
         foreach (var link in document.All<ModelLink>().Where(link => link.Path.Length > 0))
             link.RelativePath = Path.GetRelativePath(folder, link.Path);
+        var energy = document.ProjectInformation.Energy;
+        energy.WeatherFileRelative = energy.WeatherFile.Length > 0 ? Path.GetRelativePath(folder, energy.WeatherFile) : string.Empty;
     }
 
     /// <summary>
@@ -36,6 +38,12 @@ public static class LinkFiles
         var folder = Path.GetDirectoryName(Path.GetFullPath(projectPath));
         foreach (var link in document.All<ModelLink>())
             if (ModelLinks.FileOf(link, folder) is { } found) link.Path = found;
+
+        // The weather file, where it was or where it is from the project; not found, its name is kept to say which is missing.
+        var energy = document.ProjectInformation.Energy;
+        if (energy.WeatherFile.Length > 0 && !File.Exists(energy.WeatherFile) && folder is not null && energy.WeatherFileRelative.Length > 0
+            && Path.GetFullPath(Path.Combine(folder, energy.WeatherFileRelative)) is var beside && File.Exists(beside))
+            energy.WeatherFile = beside;
 
         foreach (var underlay in document.All<CadUnderlay>().Where(underlay => underlay.Linked))
         {

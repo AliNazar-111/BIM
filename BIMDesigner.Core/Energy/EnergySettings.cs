@@ -53,6 +53,17 @@ public sealed class EnergySettings
     /// <summary>Whether noise at night will keep its windows shut - as the planning authority found - so only dynamic thermal modelling can show it does not overheat (3.1 to 3.3).</summary>
     public bool NoisyAtNight { get; set; }
 
+    /// <summary>The weather file Part O's dynamic method is run with - CIBSE's design summer year for the nearest place - where it is, and from the project's folder; not kept in the project itself.</summary>
+    public string WeatherFile { get; set; } = string.Empty;
+
+    public string WeatherFileRelative { get; set; } = string.Empty;
+
+    /// <summary>Which of TM59's criteria the homes are judged by: as naturally ventilated, or - their windows not to be relied on - as mechanically.</summary>
+    public OverheatingRoute OverheatingRoute { get; set; }
+
+    /// <summary>Whether its occupants are vulnerable - old, ill or very young - and so judged by a limit a degree lower (TM52's Category I).</summary>
+    public bool VulnerableOccupants { get; set; }
+
     /// <summary>A copy, to change and put back as one step.</summary>
     public EnergySettings Copy()
     {
@@ -60,7 +71,8 @@ public sealed class EnergySettings
         {
             Overshading = Overshading, ShelteredSides = ShelteredSides, Bridging = Bridging, YValue = YValue,
             WasteWaterRecovery = WasteWaterRecovery, WasteWaterUtilisation = WasteWaterUtilisation, Battery = Battery, Flat = Flat,
-            OverheatingLocation = OverheatingLocation, Postcode = Postcode, Shutters = Shutters, NoisyAtNight = NoisyAtNight
+            OverheatingLocation = OverheatingLocation, Postcode = Postcode, Shutters = Shutters, NoisyAtNight = NoisyAtNight,
+            WeatherFile = WeatherFile, WeatherFileRelative = WeatherFileRelative, OverheatingRoute = OverheatingRoute, VulnerableOccupants = VulnerableOccupants
         };
         foreach (var (code, psi) in Psi) copy.Psi[code] = psi;
         return copy;
@@ -71,7 +83,8 @@ public sealed class EnergySettings
         Overshading == other.Overshading && ShelteredSides == other.ShelteredSides && Bridging == other.Bridging && YValue.Equals(other.YValue)
         && WasteWaterRecovery.Equals(other.WasteWaterRecovery) && WasteWaterUtilisation.Equals(other.WasteWaterUtilisation) && Battery.Equals(other.Battery)
         && Flat == other.Flat && Psi.Count == other.Psi.Count && Psi.All(entry => other.Psi.TryGetValue(entry.Key, out var psi) && psi.Equals(entry.Value))
-        && OverheatingLocation == other.OverheatingLocation && Postcode == other.Postcode && Shutters == other.Shutters && NoisyAtNight == other.NoisyAtNight;
+        && OverheatingLocation == other.OverheatingLocation && Postcode == other.Postcode && Shutters == other.Shutters && NoisyAtNight == other.NoisyAtNight
+        && WeatherFile == other.WeatherFile && OverheatingRoute == other.OverheatingRoute && VulnerableOccupants == other.VulnerableOccupants;
 
     /// <summary>Takes on another's settings.</summary>
     public void CopyFrom(EnergySettings other)
@@ -88,6 +101,8 @@ public sealed class EnergySettings
         Postcode = other.Postcode;
         Shutters = other.Shutters;
         NoisyAtNight = other.NoisyAtNight;
+        (WeatherFile, WeatherFileRelative) = (other.WeatherFile, other.WeatherFileRelative);
+        (OverheatingRoute, VulnerableOccupants) = (other.OverheatingRoute, other.VulnerableOccupants);
         Psi.Clear();
         foreach (var (code, psi) in other.Psi) Psi[code] = psi;
     }

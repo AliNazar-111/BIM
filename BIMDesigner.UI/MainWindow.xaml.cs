@@ -524,6 +524,10 @@ public partial class MainWindow : Window
         PlanGroundPicker.ItemsSource ??= new[] { "Ground: plain", "Ground: by slope", "Ground: by height", "Ground: cut and fill" };
         if (PlanGroundPicker.SelectedIndex < 0) PlanGroundPicker.SelectedIndex = 0;
 
+        // The last project's overheating is not this one's.
+        _dynamicOverheatingWindow?.Close();
+        _dynamicOverheating = null;
+
         _history = new UndoStack();
         WatchForWorkToKeep();
 
@@ -558,6 +562,7 @@ public partial class MainWindow : Window
         {
             // What a step added or took away, refreshed once it is done.
             if (_modelRefreshWaiting) RefreshForModel();
+            ForgetDynamicOverheating();
 
             // Roof edges picked off walls go wherever their walls now are - after a move, a
             // change of type, an undo. Worked out afresh rather than carried by each command,

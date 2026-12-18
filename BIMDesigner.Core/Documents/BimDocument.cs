@@ -992,6 +992,7 @@ public sealed class BimDocument
             PanelMaterial = "Pine, Glazed",
             FrameMaterial = "Pine",
             Function = DoorFunction.Exterior,
+            HeatTransferCoefficient = 1.4,
             Cost = 980m
         };
 
@@ -1029,6 +1030,7 @@ public sealed class BimDocument
             PanelMaterial = "Walnut",
             FrameMaterial = "Walnut",
             Function = DoorFunction.Exterior,
+            HeatTransferCoefficient = 1.4,
             FireRating = "30 min",
             TrimWidth = 90,
             Cost = 1450m

@@ -1592,6 +1592,12 @@ internal sealed class EnergyDto
     public string? Postcode { get; set; }
     public bool Shutters { get; set; }
     public bool NoisyAtNight { get; set; }
+
+    /// <summary>Its dynamic method (round 247): the weather file and where it is from the project, the criteria judged by (none - naturally ventilated), vulnerable occupants.</summary>
+    public string? WeatherFile { get; set; }
+    public string? WeatherFileRelative { get; set; }
+    public string? OverheatingRoute { get; set; }
+    public bool VulnerableOccupants { get; set; }
 }
 
 internal sealed class ProjectInformationDto

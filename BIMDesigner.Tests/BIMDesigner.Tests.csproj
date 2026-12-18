@@ -29,6 +29,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Denver's typical year (TMY3, NREL, public domain), which ASHRAE Standard 140's test buildings are run through. -->
+    <EmbeddedResource Include="Data\Denver-TMY3.epw.gz" LogicalName="Denver-TMY3.epw.gz" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\BIMDesigner.Core\BIMDesigner.Core.csproj" />
     <ProjectReference Include="..\BIMDesigner.Infrastructure\BIMDesigner.Infrastructure.csproj" />
     <ProjectReference Include="..\BIMDesigner.UI\BIMDesigner.UI.csproj" />

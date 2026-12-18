@@ -529,6 +529,38 @@ public class HeatingTests
     }
 
     [Fact]
+    public void AnOutsideDoorWithNoUValueIsCountedAtThePublishedDefaultForItsKind()
+    {
+        // SAP's Table 6e: solid to outside 3.0 and to a space not heated 1.4; double glazing 12 mm apart 2.8 in wood, 3.4 in metal; half-glazed the mean.
+        var document = BimDocument.CreateDefault();
+        DoorType Leaf(DoorLeafDesign design, string frame = "Pine") => new("A door", 900, 2100) { LeafDesign = design, FrameMaterial = frame };
+        Assert.Equal((3.0, 1.4), (HeatLoss.UnknownU(Leaf(DoorLeafDesign.Panelled)).U, HeatLoss.UnknownU(Leaf(DoorLeafDesign.Panelled), unheated: true).U));
+        Assert.Equal((2.8, 3.4), (HeatLoss.UnknownU(Leaf(DoorLeafDesign.FrenchGlazed)).U, HeatLoss.UnknownU(Leaf(DoorLeafDesign.FullGlass, "Aluminium")).U));
+        Assert.Equal(2.9, HeatLoss.UnknownU(Leaf(DoorLeafDesign.HalfGlazed)).U, 9);
+        double Pane(string glazing, string frame = "Timber") => HeatLoss.UnknownU(new WindowType("A window", 900, 900) { GlazingType = glazing, FrameMaterial = frame }).U;
+        Assert.Equal(new[] { 4.8, 2.8, 2.2, 2.1, 1.7 }, new[] { Pane("Single glazed"), Pane("Double glazed"), Pane("Double glazed, low-E"), Pane("Triple glazed"), Pane("Triple glazed, low-E, argon") });
+        Assert.Equal(5.7, Pane("Single glazed", "Steel"));
+
+        // The US: U-0.55 for double glazing in wood, U-0.50 for a wood door.
+        Assert.Equal((0.55, 0.50), (Math.Round(HeatLoss.UnknownU(Leaf(DoorLeafDesign.Glazed), us: true).U / 5.678263, 6), Math.Round(HeatLoss.UnknownU(Leaf(DoorLeafDesign.Flush), us: true).U / 5.678263, 6)));
+
+        // French doors 1.5 by 2.1 m whose type says nothing of their U-value, in the north wall: 3.15 m² lost through at 2.8, out of the wall's area.
+        Floor floor;
+        (document, var rooms, var walls, floor, _) = Storey();
+        var before = HeatLoss.Of(document)!.Rooms.Single();
+        var type = document.TypesOf<DoorType>().First(each => each.Name == "French Double - 1500 x 2100");
+        type.HeatTransferCoefficient = 0;
+        document.Add(new Door { TypeId = type.Id, LevelId = floor.LevelId, HostWallId = walls[2].Id, DistanceAlongWall = walls[2].Length / 2 });
+        var after = HeatLoss.Of(document)!.Rooms.Single();
+        var line = Assert.Single(after.Lines, each => each.Through is Door);
+        Assert.Equal((3.15, 2.8, HeatSurface.Window), (Math.Round(line.Area, 6), line.Bare, line.Kind));
+        double Walls(RoomHeatLoss room) => room.Lines.Where(each => each.Kind == HeatSurface.Wall).Sum(each => each.Area);
+        Assert.Equal(Walls(before) - 3.15, Walls(after), 6);
+        Assert.Contains(after.Notes, note => note == "French Double - 1500 x 2100's U-value is not given - 2.8 W/m²K is taken, SAP's default for double glazing in a wood or PVC-U frame (Table 6e)");
+        Assert.Same(rooms[0], after.Room);
+    }
+
+    [Fact]
     public void TheIfcCarriesEachSpacesHeatLossTheHeatPumpAndTheRadiatorsOutput()
     {
         var (document, rooms, _, _, _) = Storey();

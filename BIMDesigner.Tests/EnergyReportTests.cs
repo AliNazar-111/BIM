@@ -4,7 +4,9 @@ using System.Windows;
 using System.Windows.Media;
 using BIMDesigner.Core.Architecture;
 using BIMDesigner.Core.Documents;
+using BIMDesigner.Core.Energy;
 using BIMDesigner.UI;
+using BIMDesigner.UI.Controls;
 using BIMDesigner.UI.Export;
 using BimWindow = BIMDesigner.Core.Architecture.Window;
 
@@ -118,6 +120,67 @@ public class EnergyReportTests
         Assert.StartsWith("%PDF-1.4", written);
         Assert.Contains($"/Type /Pages /Count {pages}", written);
         Assert.Contains("/MediaBox [ 0 0 595.28 841.89 ]", written);
+    }
+
+    [Fact]
+    public void TheDynamicMethodsReportTellsTheBuildingControlBodyWhatItAsks()
+    {
+        // Run through a still 12 °C year: within every limit, with weather that shows nothing by it.
+        var document = Home();
+        var found = DynamicOverheating.Prepare(document, WeatherYears.Still(12))!.Run();
+        Assert.Equal(ReportTone.Plain, OverheatingReport.Verdict(found).Tone);
+        Assert.Contains("does not show compliance", OverheatingReport.Verdict(found).Said);
+        var (alone, whole) = OnUiThread(() => (OverheatingReport.Build(document, found, "1.2.3", new DateTime(2026, 12, 18)).Drawings().Select(Words).ToList(),
+            EnergyReport.Build(document, "1.2.3", new DateTime(2026, 12, 18), found)!.Drawings().Select(Words).ToList()));
+
+        // By itself: the verdict, each room against its limits, and Appendix B Part 2b's list - the program and its version, the weather file, the people, the equipment, the windows.
+        Assert.Contains(Bare("Plot 7, 7 Mill Lane, Leeds LS1 4AP"), alone[0]);
+        var all = string.Join(" ", alone);
+        foreach (var said in new[] { "It is not the file TM59 asks for", "1 Living Room", "2 Bedroom 1", "Over 26 °C from 10 pm to 7 am (b)", "How it was modelled (Appendix B, Part 2b)", "BIMDesigner 1.2.3", "Still.epw", "Window opening",
+                     "g-value", "Mechanical cooling", "None", "The warmest rooms' warmest weeks" })
+            Assert.Contains(Bare(said), all);
+
+        // In the energy report, after the simplified method, with its verdict at the front; none where it has not been run.
+        var energy = string.Join(" ", whole);
+        Assert.Contains(Bare("By its dynamic method: every room is within"), whole[0] + whole[1]);
+        Assert.True(energy.IndexOf(Bare("Approved Document O, simplified method"), StringComparison.Ordinal) < energy.LastIndexOf(Bare("Approved Document O, dynamic method (CIBSE TM59)"), StringComparison.Ordinal));
+        Assert.DoesNotContain(Bare("dynamic method (CIBSE TM59)"), OnUiThread(() => string.Join(" ", EnergyReport.Build(document, "1", DateTime.Today)!.Drawings().Select(Words))));
+
+        // With the weather it asks for it says so; too hot, how many rooms.
+        Assert.Equal(("The home meets requirement O1 by the dynamic method: every room is within CIBSE TM59's limits.", ReportTone.Met), OverheatingReport.Verdict(DynamicOverheating.Prepare(document, WeatherYears.Still(12, "London_LHR_DSY1_2020High50.epw"))!.Run()));
+        var hot = DynamicOverheating.Prepare(document, WeatherYears.Made((day, _) => day is >= 120 and < 273 ? 29 : 12))!.Run();
+        Assert.Equal(ReportTone.Unmet, OverheatingReport.Verdict(hot).Tone);
+        Assert.Contains("of 2 rooms", OverheatingReport.Verdict(hot).Said);
+    }
+
+    [Fact]
+    public void ARoomsChartIsOfTheWeekRoundItsWarmestHourWithItsLimits()
+    {
+        // Warm from the 200th day to the 219th: the warmest hour is in it, and the week starts at a midnight three days before.
+        var document = Home();
+        var found = DynamicOverheating.Prepare(document, WeatherYears.Made((day, _) => day is >= 200 and < 220 ? 27 : 12))!.Run();
+        var bedroom = found.Units[0].Rooms.Single(room => room.Room.Name == "Bedroom 1");
+        var first = TemperatureChart.First(bedroom);
+        Assert.Equal(0, first % 24);
+        Assert.InRange(bedroom.Warmest.Hour - first, 3 * 24, 4 * 24 - 1);
+        Assert.Equal("20 July", TemperatureChart.Day(200 * 24));
+
+        // By day the summer's limit; at night a bedroom's 26 °C too; in winter the night's alone; a living room's only the summer's.
+        Assert.Equal(new[] { "Summer limit" }, TemperatureChart.Limits(found, bedroom, 210 * 24 + 12).Select(limit => limit.Name));
+        Assert.Equal(new[] { found.Limit(210), 26 }, TemperatureChart.Limits(found, bedroom, 210 * 24 + 2).Select(limit => limit.Most));
+        Assert.Equal(new[] { "Night limit" }, TemperatureChart.Limits(found, bedroom, 2).Select(limit => limit.Name));
+        var living = found.Units[0].Rooms.Single(room => room.Room.Name == "Living Room");
+        Assert.Empty(TemperatureChart.Limits(found, living, 2));
+        Assert.Contains("outside 27.0", TemperatureChart.Read(found, living, 210 * 24 + 12));
+
+        // Drawn, with an hour read out.
+        var said = OnUiThread(() =>
+        {
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen()) TemperatureChart.Draw(dc, new Rect(0, 0, 600, 200), found, bedroom, TemperatureChart.Paper, 10, 1, 80);
+            return Words(visual.Drawing);
+        });
+        foreach (var what in new[] { "The room", "Outside", "Summer limit", "Night limit", "°C", "outside 27.0" }) Assert.Contains(Bare(what), said);
     }
 
     [Fact]
