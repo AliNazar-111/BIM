@@ -73,9 +73,21 @@ internal sealed class AnalysisWindow : System.Windows.Window
     private readonly Button _report = new() { Content = "Calculations PDF...", IsEnabled = false, ToolTip = "The loads, analysis, sway and every check, as a PDF for whoever checks them" };
     private bool _stale;
 
+    /// <summary>The project as it was when analysed: read again since, what it was built of is no longer what is in it.</summary>
+    private Core.Documents.BimDocument _analysed;
+
+    /// <summary>Whether the project has been read again since it was analysed, and said so: nothing can be given to members that are no longer in it.</summary>
+    private bool ReadAgain()
+    {
+        if (ReferenceEquals(_analysed, _main.Document)) return false;
+        DialogLook.Warn(_said, "The project has been read again since it was analysed: Analyse Again first.");
+        return true;
+    }
+
     /// <summary>The concrete members' bars fitted from this analysis and put on them, as one step; said in the window's line.</summary>
     internal IReadOnlyList<FittedBars> GiveConcreteBars()
     {
+        if (ReadAgain()) return Array.Empty<FittedBars>();
         if (_analysis.Unsupported)
         {
             _said.Text = "Nothing holds the structure up - no footing, pile or raft under it - so it has no forces to give bars for: give it its foundations first.";
@@ -98,6 +110,7 @@ internal sealed class AnalysisWindow : System.Windows.Window
     /// <summary>The steel beams' end joints and steel columns' base plates fitted from this analysis and put on them, as one step; said in the window's line (round 182).</summary>
     internal IReadOnlyList<FittedJoint> GiveSteelJoints()
     {
+        if (ReadAgain()) return Array.Empty<FittedJoint>();
         if (_analysis.Unsupported)
         {
             _said.Text = "Nothing holds the structure up - no footing, pile or raft under it - so it has no forces to design its joints for: give it its foundations first.";
@@ -121,6 +134,7 @@ internal sealed class AnalysisWindow : System.Windows.Window
     {
         _main = main;
         _analysis = analysis;
+        _analysed = main.Document;
         DialogLook.Apply(this, "Structural Analysis", 1100, 620);
         MinWidth = 700;
         MinHeight = 340;
@@ -216,10 +230,10 @@ internal sealed class AnalysisWindow : System.Windows.Window
         root.Children.Add(tabs);
         Content = root;
 
-        _main.History.Changed += OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
         Closed += (_, _) =>
         {
-            _main.History.Changed -= OnHistoryChanged;
+            _main.HistoryChanged -= OnHistoryChanged;
             _main.ShowDeflected(null);
         };
         Show(analysis);
@@ -854,6 +868,7 @@ internal sealed class AnalysisWindow : System.Windows.Window
     internal void Show(StructuralAnalysis analysis)
     {
         _analysis = analysis;
+        _analysed = _main.Document;
         _stale = false;
         WorkOutStrength();
         var picked = (_under.SelectedItem as ComboBoxItem)?.Content as string;

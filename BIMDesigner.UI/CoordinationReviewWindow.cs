@@ -36,8 +36,8 @@ internal sealed class CoordinationReviewWindow : System.Windows.Window
         root.Children.Add(new ScrollViewer { Content = _rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         Content = root;
 
-        _main.History.Changed += OnHistoryChanged;
-        Closed += (_, _) => _main.History.Changed -= OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
+        Closed += (_, _) => _main.HistoryChanged -= OnHistoryChanged;
     }
 
     private void OnHistoryChanged(object? sender, EventArgs e) => Refresh();

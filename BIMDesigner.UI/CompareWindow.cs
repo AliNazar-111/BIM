@@ -101,10 +101,10 @@ internal sealed class CompareWindow : System.Windows.Window
         root.Children.Add(list);
         Content = root;
 
-        _main.History.Changed += OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
         Closed += (_, _) =>
         {
-            _main.History.Changed -= OnHistoryChanged;
+            _main.HistoryChanged -= OnHistoryChanged;
             _main.ShowComparison(null);
         };
         Sources();

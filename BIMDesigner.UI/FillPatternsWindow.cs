@@ -97,8 +97,8 @@ internal sealed class FillPatternsWindow : System.Windows.Window
         _list.SelectionChanged += (_, _) => Preview(_list.SelectedItem is ListBoxItem { Tag: CustomFillPattern pattern } ? pattern : null);
         foreach (var box in new[] { _angle, _spacing }) box.TextChanged += (_, _) => Preview(Simple());
         _crossed.Click += (_, _) => Preview(Simple());
-        _main.History.Changed += OnHistoryChanged;
-        Closed += (_, _) => _main.History.Changed -= OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
+        Closed += (_, _) => _main.HistoryChanged -= OnHistoryChanged;
     }
 
     private void OnHistoryChanged(object? sender, EventArgs e) => Refresh();

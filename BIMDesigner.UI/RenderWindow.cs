@@ -116,11 +116,11 @@ internal sealed class RenderWindow : System.Windows.Window
         root.Children.Add(new Border { Background = new SolidColorBrush(Color.FromRgb(0x20, 0x22, 0x26)), Margin = new Thickness(12, 4, 12, 8), Child = _image });
         Content = root;
 
-        _main.History.Changed += OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
         Closed += (_, _) =>
         {
             _cancel?.Cancel();
-            _main.History.Changed -= OnHistoryChanged;
+            _main.HistoryChanged -= OnHistoryChanged;
         };
         Fill();
         DialogLook.Say(_problem, "Render makes a picture of the 3D view as it looks now.");

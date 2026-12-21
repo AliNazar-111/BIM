@@ -30,8 +30,8 @@ internal sealed class DaylightWindow : System.Windows.Window
     /// <summary>The days sunlight may be counted on: BS EN 17037's from 1 February to 21 March.</summary>
     private static readonly (string Name, int Month, int Day)[] Days = { ("1 February", 2, 1), ("15 February", 2, 15), ("1 March", 3, 1), ("21 March", 3, 21) };
 
-    private static readonly Brush Unmet = new SolidColorBrush(Color.FromRgb(0xE0, 0x5A, 0x4A));
-    private static readonly Brush Met = new SolidColorBrush(Color.FromRgb(0x3E, 0xA8, 0x5C));
+    private static readonly Brush Unmet = DialogLook.Colour(0xE0, 0x5A, 0x4A);
+    private static readonly Brush Met = DialogLook.Colour(0x3E, 0xA8, 0x5C);
 
     /// <summary>The result last worked out, as the plan draws it.</summary>
     public DaylightResult? Result { get; private set; }
@@ -115,10 +115,10 @@ internal sealed class DaylightWindow : System.Windows.Window
         root.Children.Add(lists);
         Content = root;
 
-        _main.History.Changed += OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
         Closed += (_, _) =>
         {
-            _main.History.Changed -= OnHistoryChanged;
+            _main.HistoryChanged -= OnHistoryChanged;
             _cancel?.Cancel();
             _main.ShowDaylight(null);
         };

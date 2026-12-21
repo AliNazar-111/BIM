@@ -486,7 +486,15 @@ public partial class MainWindow : Window
         LoadDocument(BimDocument.CreateDefault(), path: null, seedExample: true);
     }
 
+    /// <summary>A project opened in place of the one open, whose windows close with it - while it is still here for them to put away what they show of it.</summary>
     private void LoadDocument(BimDocument document, string? path, bool seedExample)
+    {
+        CloseToolWindows();
+        TakeIn(document, path, seedExample);
+    }
+
+    /// <summary>A project taken in: another, or the one open read again - after sharing, synchronising or reloading it - whose windows stay.</summary>
+    private void TakeIn(BimDocument document, string? path, bool seedExample)
     {
         // A central model opened makes a local copy to work in; a local copy is taken up as shared.
         (document, path, var sharedSaid) = Shared(document, path);
@@ -501,7 +509,7 @@ public partial class MainWindow : Window
         RoofSketch.FollowWalls(document);
         Dormers.FollowRoofs(document);
 
-        // The library browses the project open: one open on the last project goes with it.
+        // The library browses one reading of the project: read again, it is opened again on that.
         _library?.Close();
 
         _document = document;
@@ -524,8 +532,7 @@ public partial class MainWindow : Window
         PlanGroundPicker.ItemsSource ??= new[] { "Ground: plain", "Ground: by slope", "Ground: by height", "Ground: cut and fill" };
         if (PlanGroundPicker.SelectedIndex < 0) PlanGroundPicker.SelectedIndex = 0;
 
-        // The last project's overheating is not this one's.
-        _dynamicOverheatingWindow?.Close();
+        // The last project's overheating is not this one's, nor this one's as it was before it was read again.
         _dynamicOverheating = null;
 
         _history = new UndoStack();
@@ -628,8 +635,14 @@ public partial class MainWindow : Window
         _history.Clear();
         _history.MarkClean();
 
+        // From here on every step is told to the windows open beside the plan, last, once the main window has followed it.
+        _history.Changed += (_, _) => RaiseHistoryChanged();
+
         RefreshProjectBrowser();
         RefreshProperties();
+
+        // The schedule open under the plan is this project's now: its rows are typed into.
+        RefreshSchedule();
         RefreshTitle();
         Remember();
 
@@ -1010,7 +1023,7 @@ public partial class MainWindow : Window
     private BarScheduleWindow? _barScheduleWindow;
 
     /// <summary>Foundation panel: the bar schedule of the foundations' steel, opened or brought forward.</summary>
-    private void OnBarSchedule(object sender, RoutedEventArgs e) => Open(ref _barScheduleWindow, () => new BarScheduleWindow(this), this).Refresh();
+    private void OnBarSchedule(object sender, RoutedEventArgs e) => Open(ref _barScheduleWindow, () => new BarScheduleWindow(this)).Refresh();
 
     /// <summary>Foundation panel: footings under the selected walls and structural columns that have none.</summary>
     private void OnAddFootings(object sender, RoutedEventArgs e)
@@ -3130,15 +3143,11 @@ public partial class MainWindow : Window
     private void OnComponentLibrary(object sender, RoutedEventArgs e) => ShowComponentLibrary();
 
     /// <summary>The component library (round 242): what is placed from it picked in the Component tool, and the library closed for the click in the plan.</summary>
-    internal ComponentLibraryWindow ShowComponentLibrary()
-    {
-        if (_library is { } open)
-        {
-            open.Activate();
-            return open;
-        }
+    internal ComponentLibraryWindow ShowComponentLibrary() => Open(ref _library, MakeComponentLibrary);
 
-        var library = new ComponentLibraryWindow(_document, _history) { Owner = this };
+    private ComponentLibraryWindow MakeComponentLibrary()
+    {
+        var library = new ComponentLibraryWindow(_document, _history);
         library.FamiliesChanged += (_, _) => AfterTypesChanged();
         library.PlaceRequested += (_, type) =>
         {
@@ -3152,8 +3161,6 @@ public partial class MainWindow : Window
             StatusHint.Text = $"{type.Name} picked from the library: click in the plan to put one down. Space turns it first.";
         };
         library.Closed += (_, _) => _library = null;
-        _library = library;
-        library.Show();
         return library;
     }
 
@@ -6342,7 +6349,7 @@ public partial class MainWindow : Window
     /// <summary>The Room Colours window, opened or brought forward, on the plan open.</summary>
     internal RoomColoursWindow OpenRoomColours()
     {
-        var window = Open(ref _roomColoursWindow, () => new RoomColoursWindow(this), this);
+        var window = Open(ref _roomColoursWindow, () => new RoomColoursWindow(this));
         window.Refresh();
         return window;
     }
@@ -7743,7 +7750,16 @@ public partial class MainWindow : Window
     {
         if (SchedulePanel.Visibility != Visibility.Visible) return;
         ShowKeyButtons(SchedulePicker.SelectedItem as ScheduleDefinition);
-        if (SchedulePicker.SelectedItem is not ScheduleDefinition definition) return;
+        if (SchedulePicker.SelectedItem is not ScheduleDefinition definition)
+        {
+            // The project has no schedule: nothing of the last one shown is left to type into.
+            _scheduleResult = null;
+            ScheduleGrid.ItemsSource = null;
+            ScheduleGrid.Columns.Clear();
+            ScheduleSummary.Text = ScheduleTotals.Text = string.Empty;
+            ScheduleProblem.Visibility = Visibility.Collapsed;
+            return;
+        }
 
         var result = Core.Schedules.Schedule.Run(_document, definition);
         _scheduleResult = result;

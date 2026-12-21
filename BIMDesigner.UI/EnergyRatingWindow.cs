@@ -36,8 +36,8 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
     private readonly CheckBox _noisy = new() { Content = "Noisy at night", VerticalAlignment = VerticalAlignment.Center };
     private bool _filling;
 
-    private static readonly Brush Unmet = new SolidColorBrush(Color.FromRgb(0xE0, 0x5A, 0x4A));
-    private static readonly Brush Met = new SolidColorBrush(Color.FromRgb(0x3E, 0xA8, 0x5C));
+    private static readonly Brush Unmet = DialogLook.Colour(0xE0, 0x5A, 0x4A);
+    private static readonly Brush Met = DialogLook.Colour(0x3E, 0xA8, 0x5C);
 
     // The bands' colours, A to G, as an energy performance certificate draws them.
     internal static readonly Color[] CostColours =
@@ -160,8 +160,8 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         root.Children.Add(lists);
         Content = root;
 
-        _main.History.Changed += OnHistoryChanged;
-        Closed += (_, _) => _main.History.Changed -= OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
+        Closed += (_, _) => _main.HistoryChanged -= OnHistoryChanged;
         Refresh();
     }
 

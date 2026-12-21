@@ -59,7 +59,7 @@ public partial class MainWindow
     /// <summary>The Fill Patterns window, opened or brought forward.</summary>
     internal FillPatternsWindow OpenFillPatterns()
     {
-        var window = Open(ref _fillPatternsWindow, () => new FillPatternsWindow(this), this);
+        var window = Open(ref _fillPatternsWindow, () => new FillPatternsWindow(this));
         window.Refresh();
         return window;
     }

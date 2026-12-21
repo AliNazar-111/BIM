@@ -59,8 +59,8 @@ internal sealed class ReadinessWindow : System.Windows.Window
         root.Children.Add(_list);
         Content = root;
 
-        _main.History.Changed += OnHistoryChanged;
-        Closed += (_, _) => _main.History.Changed -= OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
+        Closed += (_, _) => _main.HistoryChanged -= OnHistoryChanged;
         Refresh();
     }
 

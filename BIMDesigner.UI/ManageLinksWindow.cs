@@ -27,7 +27,7 @@ internal sealed class ManageLinksWindow : System.Windows.Window
     private readonly Button _unload = new() { Content = "Unload", IsEnabled = false };
     private readonly Button _remove = new() { Content = "Remove", IsEnabled = false };
 
-    private static readonly Brush Unmet = new SolidColorBrush(Color.FromRgb(0xE0, 0x5A, 0x4A));
+    private static readonly Brush Unmet = DialogLook.Colour(0xE0, 0x5A, 0x4A);
 
     public ManageLinksWindow(MainWindow main)
     {
@@ -112,8 +112,8 @@ internal sealed class ManageLinksWindow : System.Windows.Window
         root.Children.Add(border);
         Content = root;
 
-        _main.History.Changed += OnHistoryChanged;
-        Closed += (_, _) => _main.History.Changed -= OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
+        Closed += (_, _) => _main.HistoryChanged -= OnHistoryChanged;
         Refresh();
     }
 

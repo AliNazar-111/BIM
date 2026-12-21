@@ -55,8 +55,8 @@ internal sealed class ElectricalWindow : System.Windows.Window
         root.Children.Add(lists);
         Content = root;
 
-        _main.History.Changed += OnHistoryChanged;
-        Closed += (_, _) => _main.History.Changed -= OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
+        Closed += (_, _) => _main.HistoryChanged -= OnHistoryChanged;
         Refresh();
     }
 
@@ -64,7 +64,7 @@ internal sealed class ElectricalWindow : System.Windows.Window
 
     private static TextBlock Wrapped(string text, double opacity = 1) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Opacity = opacity };
 
-    private static readonly Brush Wanting = new SolidColorBrush(Color.FromRgb(0xE0, 0x5A, 0x4A));
+    private static readonly Brush Wanting = DialogLook.Colour(0xE0, 0x5A, 0x4A);
 
     /// <summary>Works the electrics out again, as the model now stands.</summary>
     public void Refresh()

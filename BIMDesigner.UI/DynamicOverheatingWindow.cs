@@ -37,8 +37,8 @@ internal sealed class DynamicOverheatingWindow : System.Windows.Window
     /// <summary>The weather file last read, by its path and when it was written.</summary>
     private (string Path, DateTime Written, WeatherFile? File, string? Wrong) _read = (string.Empty, default, null, null);
 
-    private static readonly Brush Unmet = new SolidColorBrush(Color.FromRgb(0xE0, 0x5A, 0x4A));
-    private static readonly Brush Met = new SolidColorBrush(Color.FromRgb(0x3E, 0xA8, 0x5C));
+    private static readonly Brush Unmet = DialogLook.Colour(0xE0, 0x5A, 0x4A);
+    private static readonly Brush Met = DialogLook.Colour(0x3E, 0xA8, 0x5C);
 
     private static CheckBox Tick(string text, string tip) => new() { Content = text, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 18, 4), ToolTip = tip };
 
@@ -107,12 +107,11 @@ internal sealed class DynamicOverheatingWindow : System.Windows.Window
         root.Children.Add(lists);
         Content = root;
 
-        var history = _main.History;
-        _depth = history.Depth;
-        history.Changed += OnHistoryChanged;
+        _seen = (_main.History, _main.History.Depth);
+        _main.HistoryChanged += OnHistoryChanged;
         Closed += (_, _) =>
         {
-            history.Changed -= OnHistoryChanged;
+            _main.HistoryChanged -= OnHistoryChanged;
             _cancel?.Cancel();
         };
         Fill();
@@ -123,13 +122,14 @@ internal sealed class DynamicOverheatingWindow : System.Windows.Window
     /// <summary>How many times the model has changed while this window was open: a result worked out across one is said to be out of date.</summary>
     private int _changes;
 
-    /// <summary>How many steps the history had when it was last looked at: the project saved, it has as many still, and nothing has changed.</summary>
-    private int _depth;
+    /// <summary>The history, and how many steps it had, when last looked at: the project saved, both are the same still, and nothing has changed. The project read again has another.</summary>
+    private (Core.Documents.Commands.UndoStack History, int Depth) _seen;
 
     private void OnHistoryChanged(object? sender, EventArgs e)
     {
-        if (_main.History.Depth == _depth) return;
-        _depth = _main.History.Depth;
+        var now = (_main.History, _main.History.Depth);
+        if (now == _seen) return;
+        _seen = now;
         _changes++;
         Fill();
         if (Result is null) return;

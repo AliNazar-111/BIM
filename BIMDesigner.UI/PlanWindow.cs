@@ -66,8 +66,8 @@ internal sealed class PlanWindow : Window
         Plan.ModelChanged += (_, _) => _main.ChangedElsewhere();
         Plan.HintChanged += (_, hint) => _hint.Text = hint;
         PreviewKeyDown += OnKey;
-        main.History.Changed += OnHistoryChanged;
-        Closed += (_, _) => main.History.Changed -= OnHistoryChanged;
+        main.HistoryChanged += OnHistoryChanged;
+        Closed += (_, _) => main.HistoryChanged -= OnHistoryChanged;
         Loaded += (_, _) =>
         {
             Plan.ZoomToFit();

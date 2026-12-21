@@ -24,7 +24,7 @@ public partial class MainWindow : ICoordinationHost
 
     IReadOnlyList<Element> ICoordinationHost.Selected => Plan.SelectedElements;
 
-    /// <summary>Raised when the coordination may have changed: every step done or undone, and a project opened.</summary>
+    /// <summary>Raised when the coordination may have changed: every step done or undone, and the project read.</summary>
     public event EventHandler? CoordinationChanged;
 
     private void RaiseCoordinationChanged() => CoordinationChanged?.Invoke(this, EventArgs.Empty);
@@ -35,32 +35,17 @@ public partial class MainWindow : ICoordinationHost
         if (Model3D.ConstructionDate is not null) Refresh3D();
     }
 
-    private static T Open<T>(ref T? window, Func<T> make, System.Windows.Window owner) where T : System.Windows.Window
-    {
-        if (window is { IsLoaded: true })
-        {
-            window.Activate();
-            return window;
-        }
-
-        var made = make();
-        if (owner.IsLoaded) made.Owner = owner;
-        made.Show();
-        window = made;
-        return made;
-    }
-
-    private void OnClashDetective(object sender, RoutedEventArgs e) => Open(ref _clashWindow, () => new ClashDetectiveWindow(this), this);
+    private void OnClashDetective(object sender, RoutedEventArgs e) => Open(ref _clashWindow, () => new ClashDetectiveWindow(this));
 
     private void OnRunClashTests(object sender, RoutedEventArgs e)
     {
-        var window = Open(ref _clashWindow, () => new ClashDetectiveWindow(this), this);
+        var window = Open(ref _clashWindow, () => new ClashDetectiveWindow(this));
         window.Run(all: true);
     }
 
-    private void OnConstructionProgramme(object sender, RoutedEventArgs e) => Open(ref _programmeWindow, () => new ConstructionScheduleWindow(this), this);
+    private void OnConstructionProgramme(object sender, RoutedEventArgs e) => Open(ref _programmeWindow, () => new ConstructionScheduleWindow(this));
 
-    private void OnCostPlan(object sender, RoutedEventArgs e) => Open(ref _costWindow, () => new CostPlanWindow(this), this);
+    private void OnCostPlan(object sender, RoutedEventArgs e) => Open(ref _costWindow, () => new CostPlanWindow(this));
 
     void ICoordinationHost.ShowClash(Clash clash)
     {
@@ -215,14 +200,14 @@ public partial class MainWindow : ICoordinationHost
 
     private IssuesWindow? _issuesWindow;
 
-    private void OnIssues(object sender, RoutedEventArgs e) => Open(ref _issuesWindow, () => new IssuesWindow(this), this);
+    private void OnIssues(object sender, RoutedEventArgs e) => Open(ref _issuesWindow, () => new IssuesWindow(this));
 
     /// <summary>The Issues window, opened or brought forward.</summary>
-    internal IssuesWindow OpenIssues() => Open(ref _issuesWindow, () => new IssuesWindow(this), this);
+    internal IssuesWindow OpenIssues() => Open(ref _issuesWindow, () => new IssuesWindow(this));
 
     void ICoordinationHost.Select(IEnumerable<Element> elements)
     {
-        var list = elements.ToList();
+        var list = Present(elements);
         Plan.SelectMany(list);
         Model3D.SetSelection(list.Select(element => element.Id));
         RefreshProperties();

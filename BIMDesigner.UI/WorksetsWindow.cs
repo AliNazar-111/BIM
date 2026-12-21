@@ -84,8 +84,8 @@ internal sealed class WorksetsWindow : System.Windows.Window
         root.Children.Add(_list);
         Content = root;
 
-        _main.History.Changed += OnHistoryChanged;
-        Closed += (_, _) => _main.History.Changed -= OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
+        Closed += (_, _) => _main.HistoryChanged -= OnHistoryChanged;
     }
 
     private void OnHistoryChanged(object? sender, EventArgs e) => Refresh();

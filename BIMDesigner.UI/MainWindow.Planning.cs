@@ -18,7 +18,7 @@ public partial class MainWindow
     /// <summary>The Planning Drawings window, opened or brought forward.</summary>
     internal PlanningWindow OpenPlanning()
     {
-        var window = Open(ref _planningWindow, () => new PlanningWindow(this), this);
+        var window = Open(ref _planningWindow, () => new PlanningWindow(this));
         window.Fill();
         return window;
     }
@@ -40,7 +40,7 @@ public partial class MainWindow
     private void OnExportSignedSet(object sender, RoutedEventArgs e) => OpenSignedSet();
 
     /// <summary>The window to sign the drawing set with, opened or brought forward.</summary>
-    internal SignedSetWindow OpenSignedSet() => Open(ref _signedSetWindow, () => new SignedSetWindow(this), this);
+    internal SignedSetWindow OpenSignedSet() => Open(ref _signedSetWindow, () => new SignedSetWindow(this));
 
     /// <summary>Every sheet, in drawing-number order: what a set is issued as.</summary>
     internal IReadOnlyList<Core.Sheets.Sheet> SheetsOfTheSet() => SheetsInOrder();

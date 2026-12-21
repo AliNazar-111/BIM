@@ -11,19 +11,7 @@ public partial class MainWindow
     private void OnMaterials(object sender, RoutedEventArgs e) => OpenMaterials();
 
     /// <summary>The Materials window: each material's colours and the pattern its face is laid in.</summary>
-    internal MaterialsWindow OpenMaterials()
-    {
-        if (_materialsWindow is { IsLoaded: true })
-        {
-            _materialsWindow.Activate();
-            return _materialsWindow;
-        }
-
-        _materialsWindow = new MaterialsWindow(this);
-        if (IsLoaded) _materialsWindow.Owner = this;
-        _materialsWindow.Show();
-        return _materialsWindow;
-    }
+    internal MaterialsWindow OpenMaterials() => Open(ref _materialsWindow, () => new MaterialsWindow(this));
 
     private void OnRender(object sender, RoutedEventArgs e) => OpenRender();
 
@@ -31,15 +19,6 @@ public partial class MainWindow
     internal RenderWindow OpenRender()
     {
         if (ModelPanel.Visibility != Visibility.Visible || Model3D.Elevation is not null) Show3D();
-        if (_renderWindow is { IsLoaded: true })
-        {
-            _renderWindow.Activate();
-            return _renderWindow;
-        }
-
-        _renderWindow = new RenderWindow(this, Model3D);
-        if (IsLoaded) _renderWindow.Owner = this;
-        _renderWindow.Show();
-        return _renderWindow;
+        return Open(ref _renderWindow, () => new RenderWindow(this, Model3D));
     }
 }

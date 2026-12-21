@@ -95,7 +95,7 @@ public partial class MainWindow
     private void OnManageLinks(object sender, RoutedEventArgs e) => OpenLinks();
 
     /// <summary>The Manage Links window, opened or brought forward.</summary>
-    internal ManageLinksWindow OpenLinks() => Open(ref _linksWindow, () => new ManageLinksWindow(this), this);
+    internal ManageLinksWindow OpenLinks() => Open(ref _linksWindow, () => new ManageLinksWindow(this));
 
     /// <summary>A linked model read again from its file.</summary>
     internal void ReloadLink(ModelLink link)
@@ -206,7 +206,7 @@ public partial class MainWindow
     /// <summary>The Coordination Review, opened or brought forward: what has changed in the levels and gridlines followed.</summary>
     internal CoordinationReviewWindow OpenCoordinationReview()
     {
-        var window = Open(ref _reviewWindow, () => new CoordinationReviewWindow(this), this);
+        var window = Open(ref _reviewWindow, () => new CoordinationReviewWindow(this));
         window.Refresh();
         return window;
     }

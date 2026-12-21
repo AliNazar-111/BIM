@@ -389,19 +389,7 @@ public partial class MainWindow
     private void OnEnergyRating(object sender, RoutedEventArgs e) => OpenEnergyRating();
 
     /// <summary>The Energy Rating window: the home's SAP 10.3 rating and its Future Homes Standard check.</summary>
-    internal EnergyRatingWindow OpenEnergyRating()
-    {
-        if (_energyRatingWindow is { IsLoaded: true })
-        {
-            _energyRatingWindow.Activate();
-            return _energyRatingWindow;
-        }
-
-        _energyRatingWindow = new EnergyRatingWindow(this);
-        if (IsLoaded) _energyRatingWindow.Owner = this;
-        _energyRatingWindow.Show();
-        return _energyRatingWindow;
-    }
+    internal EnergyRatingWindow OpenEnergyRating() => Open(ref _energyRatingWindow, () => new EnergyRatingWindow(this));
 
     private DynamicOverheatingWindow? _dynamicOverheatingWindow;
 
@@ -425,38 +413,14 @@ public partial class MainWindow
     }
 
     /// <summary>The dynamic overheating window: the homes run through a year of weather by CIBSE TM59.</summary>
-    internal DynamicOverheatingWindow OpenDynamicOverheating()
-    {
-        if (_dynamicOverheatingWindow is { IsLoaded: true })
-        {
-            _dynamicOverheatingWindow.Activate();
-            return _dynamicOverheatingWindow;
-        }
-
-        _dynamicOverheatingWindow = new DynamicOverheatingWindow(this);
-        if (IsLoaded) _dynamicOverheatingWindow.Owner = this;
-        _dynamicOverheatingWindow.Show();
-        return _dynamicOverheatingWindow;
-    }
+    internal DynamicOverheatingWindow OpenDynamicOverheating() => Open(ref _dynamicOverheatingWindow, () => new DynamicOverheatingWindow(this));
 
     private DaylightWindow? _daylightWindow;
 
     private void OnDaylight(object sender, RoutedEventArgs e) => OpenDaylight();
 
     /// <summary>The Daylight window: each habitable room's daylight and sunlight by BS EN 17037, drawn over the plan.</summary>
-    internal DaylightWindow OpenDaylight()
-    {
-        if (_daylightWindow is { IsLoaded: true })
-        {
-            _daylightWindow.Activate();
-            return _daylightWindow;
-        }
-
-        _daylightWindow = new DaylightWindow(this);
-        if (IsLoaded) _daylightWindow.Owner = this;
-        _daylightWindow.Show();
-        return _daylightWindow;
-    }
+    internal DaylightWindow OpenDaylight() => Open(ref _daylightWindow, () => new DaylightWindow(this));
 
     /// <summary>The daylight drawn over the plan, or taken off it.</summary>
     internal void ShowDaylight(Core.Energy.DaylightResult? result) => Plan.DaylightMap = result;
@@ -466,19 +430,7 @@ public partial class MainWindow
     private void OnHeatLoss(object sender, RoutedEventArgs e) => OpenHeatLoss();
 
     /// <summary>The Heat Loss window: each room's heat loss and what heats it, the building's load and its heat sources.</summary>
-    internal HeatLossWindow OpenHeatLoss()
-    {
-        if (_heatLossWindow is { IsLoaded: true })
-        {
-            _heatLossWindow.Activate();
-            return _heatLossWindow;
-        }
-
-        _heatLossWindow = new HeatLossWindow(this);
-        if (IsLoaded) _heatLossWindow.Owner = this;
-        _heatLossWindow.Show();
-        return _heatLossWindow;
-    }
+    internal HeatLossWindow OpenHeatLoss() => Open(ref _heatLossWindow, () => new HeatLossWindow(this));
 
     private void OnCutOpenings(object sender, RoutedEventArgs e) => StatusHint.Text = CutOpenings();
 
@@ -502,19 +454,7 @@ public partial class MainWindow
     private void OnElectrical(object sender, RoutedEventArgs e) => OpenElectrical();
 
     /// <summary>The Electrical window: each board's supply and demand, its circuits' breakers and cables, and each room's light.</summary>
-    internal ElectricalWindow OpenElectrical()
-    {
-        if (_electricalWindow is { IsLoaded: true })
-        {
-            _electricalWindow.Activate();
-            return _electricalWindow;
-        }
-
-        _electricalWindow = new ElectricalWindow(this);
-        if (IsLoaded) _electricalWindow.Owner = this;
-        _electricalWindow.Show();
-        return _electricalWindow;
-    }
+    internal ElectricalWindow OpenElectrical() => Open(ref _electricalWindow, () => new ElectricalWindow(this));
 
     private void OnSizeCircuits(object sender, RoutedEventArgs e) => StatusHint.Text = SizeCircuits();
 
@@ -588,7 +528,7 @@ public partial class MainWindow
             return;
         }
 
-        new DrainSectionWindow(section) { Owner = IsLoaded ? this : null }.Show();
+        Stand(new DrainSectionWindow(section));
         StatusHint.Text = $"{section.System.Name}: {Core.Units.Metres(section.Length, "0.0")} of drain, {section.Accesses.Count} access point{(section.Accesses.Count == 1 ? string.Empty : "s")} along it.";
     }
 
@@ -640,23 +580,13 @@ public partial class MainWindow
 
     private void OnSystemBrowser(object sender, RoutedEventArgs e) => OpenSystemBrowser();
 
-    internal SystemsWindow OpenSystemBrowser()
-    {
-        if (_systemsWindow is { IsLoaded: true })
-        {
-            _systemsWindow.Activate();
-            return _systemsWindow;
-        }
-
-        _systemsWindow = new SystemsWindow(this);
-        if (IsLoaded) _systemsWindow.Owner = this;
-        _systemsWindow.Show();
-        return _systemsWindow;
-    }
+    internal SystemsWindow OpenSystemBrowser() => Open(ref _systemsWindow, () => new SystemsWindow(this));
 
     /// <summary>Selects what was picked in the System Browser: a fitting on its own storey's plan, a system for its Properties.</summary>
     internal void SelectFromBrowser(Element? element)
     {
+        // As the project now has it: a list not yet filled again may hold it as it was before the project was read again, or since deleted.
+        if (element is not null && (element = _document.FindElement(element.Id)) is null) StatusHint.Text = "It is no longer in the model.";
         if (element is not null and not MepSystem && _document.FindLevel(element.LevelId) is { } level && level.Id != Plan.ActiveLevelId)
             LevelPicker.SelectedItem = level;
         Plan.Select(element);

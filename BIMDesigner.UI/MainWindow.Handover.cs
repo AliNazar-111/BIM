@@ -16,7 +16,7 @@ public partial class MainWindow
 {
     private HandoverWindow? _handoverWindow;
 
-    private void OnHandover(object sender, RoutedEventArgs e) => Open(ref _handoverWindow, () => new HandoverWindow(this), this).Refresh();
+    private void OnHandover(object sender, RoutedEventArgs e) => Open(ref _handoverWindow, () => new HandoverWindow(this)).Refresh();
 
     /// <summary>Each asset's tag written into its mark where it has none, as one step.</summary>
     internal void OnTagAssets(object sender, RoutedEventArgs e)

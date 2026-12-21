@@ -81,11 +81,11 @@ internal sealed class WarningsWindow : System.Windows.Window
             _again.Stop();
             if (IsLoaded) Check();
         };
-        _main.History.Changed += OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
         Closed += (_, _) =>
         {
             _again.Stop();
-            _main.History.Changed -= OnHistoryChanged;
+            _main.HistoryChanged -= OnHistoryChanged;
         };
         Check();
     }

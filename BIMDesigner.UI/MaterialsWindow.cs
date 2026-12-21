@@ -160,8 +160,8 @@ internal sealed class MaterialsWindow : System.Windows.Window
         root.Children.Add(body);
         Content = root;
 
-        _main.History.Changed += OnHistoryChanged;
-        Closed += (_, _) => _main.History.Changed -= OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
+        Closed += (_, _) => _main.HistoryChanged -= OnHistoryChanged;
         Fill();
         if (_list.Items.Count > 0) _list.SelectedIndex = 0;
     }
@@ -180,6 +180,9 @@ internal sealed class MaterialsWindow : System.Windows.Window
         var picked = Selected;
         _filling = true;
         _list.Items.Clear();
+
+        // Each face's picture is drawn the first time it is seen, which takes a while for a hundred of them: all at once, not one after another.
+        Parallel.ForEach(_main.Document.Materials.Select(material => material.Finish).Distinct(), finish => SurfaceTextures.Of(finish));
         var find = _search.Text.Trim();
         foreach (var material in _main.Document.Materials.Where(material => find.Length == 0 || material.Name.Contains(find, StringComparison.OrdinalIgnoreCase))
                      .OrderBy(material => material.Name, StringComparer.OrdinalIgnoreCase))
@@ -191,7 +194,7 @@ internal sealed class MaterialsWindow : System.Windows.Window
                 Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { swatch, new TextBlock { Text = material.Name, VerticalAlignment = VerticalAlignment.Center } } }
             };
             _list.Items.Add(item);
-            if (ReferenceEquals(material, picked)) _list.SelectedItem = item;
+            if (material.Id == picked?.Id) _list.SelectedItem = item;
         }
 
         _filling = false;

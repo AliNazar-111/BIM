@@ -29,7 +29,7 @@ public partial class MainWindow
     /// <summary>The Compare window, opened or brought forward, its choices as they now are.</summary>
     internal CompareWindow OpenCompare()
     {
-        var window = Open(ref _compareWindow, () => new CompareWindow(this), this);
+        var window = Open(ref _compareWindow, () => new CompareWindow(this));
         window.Sources();
         return window;
     }

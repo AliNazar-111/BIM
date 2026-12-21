@@ -118,8 +118,8 @@ internal sealed class HandoverWindow : System.Windows.Window
         root.Children.Add(tabs);
         Content = root;
 
-        _main.History.Changed += OnHistoryChanged;
-        Closed += (_, _) => _main.History.Changed -= OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
+        Closed += (_, _) => _main.HistoryChanged -= OnHistoryChanged;
         Refresh();
     }
 

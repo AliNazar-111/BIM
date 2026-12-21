@@ -62,7 +62,7 @@ public partial class MainWindow
 
     private void OnKeyboardShortcuts(object sender, RoutedEventArgs e) => OpenKeyboardShortcuts();
 
-    internal KeyboardShortcutsWindow OpenKeyboardShortcuts() => Open(ref _shortcutsWindow, () => new KeyboardShortcutsWindow(this), this);
+    internal KeyboardShortcutsWindow OpenKeyboardShortcuts() => Open(ref _shortcutsWindow, () => new KeyboardShortcutsWindow(this), ofProject: false);
 
     /// <summary>The ribbon's buttons and tools, each a command - its id its name where it has one, else its tab, panel and label.</summary>
     private List<ShortcutCommand> GatherCommands()

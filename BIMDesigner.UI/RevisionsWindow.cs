@@ -12,6 +12,14 @@ namespace BIMDesigner.UI;
 /// <summary>Dialogs built in code share the main window's look.</summary>
 internal static class DialogLook
 {
+    /// <summary>A colour kept for every window that shows it: frozen, so none of them owns it.</summary>
+    public static System.Windows.Media.Brush Colour(byte red, byte green, byte blue)
+    {
+        var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(red, green, blue));
+        brush.Freeze();
+        return brush;
+    }
+
     public static void Apply(System.Windows.Window window, string title, double width, double height)
     {
         window.Title = title;
@@ -55,7 +63,7 @@ internal static class DialogLook
     }
 
     /// <summary>The red what is wrong is said in.</summary>
-    private static readonly Brush Problem = new SolidColorBrush(Color.FromRgb(0xE0, 0x5A, 0x4A));
+    private static readonly Brush Problem = DialogLook.Colour(0xE0, 0x5A, 0x4A);
 
     /// <summary>Says something in a footer that is news, not a fault - saved, made, how many - in the muted text colour.</summary>
     public static void Say(TextBlock line, string text)

@@ -25,7 +25,7 @@ public partial class MainWindow
     /// <summary>The Model Readiness window, opened or brought forward, its report as the model now stands (round 185).</summary>
     internal ReadinessWindow OpenReadiness()
     {
-        var window = Open(ref _readinessWindow, () => new ReadinessWindow(this), this);
+        var window = Open(ref _readinessWindow, () => new ReadinessWindow(this));
         window.Refresh();
         return window;
     }
@@ -37,20 +37,20 @@ public partial class MainWindow
     /// <summary>The Bill of Quantities window, opened or brought forward, the model measured by NRM2 as it now stands (round 188).</summary>
     internal BillWindow OpenBill()
     {
-        var window = Open(ref _billWindow, () => new BillWindow(this), this);
+        var window = Open(ref _billWindow, () => new BillWindow(this));
         window.Refresh();
         return window;
     }
 
     /// <summary>The Warnings window, opened or brought forward.</summary>
-    internal WarningsWindow OpenWarnings() => Open(ref _warningsWindow, () => new WarningsWindow(this), this);
+    internal WarningsWindow OpenWarnings() => Open(ref _warningsWindow, () => new WarningsWindow(this));
 
     private void OnPurgeUnused(object sender, RoutedEventArgs e) => OpenPurge();
 
     /// <summary>The Purge Unused window, opened or brought forward, listing what is unused now.</summary>
     internal PurgeWindow OpenPurge()
     {
-        var window = Open(ref _purgeWindow, () => new PurgeWindow(this), this);
+        var window = Open(ref _purgeWindow, () => new PurgeWindow(this));
         window.Refresh();
         return window;
     }
@@ -97,7 +97,7 @@ public partial class MainWindow
     /// </summary>
     internal void GoTo(IReadOnlyList<Element> elements)
     {
-        var present = elements.Where(element => _document.FindElement(element.Id) is not null).ToList();
+        var present = Present(elements);
         if (present.Count == 0) return;
 
         // Its storey: its own, or for a door or window its wall's.

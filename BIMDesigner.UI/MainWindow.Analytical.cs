@@ -35,7 +35,7 @@ public partial class MainWindow
                 : $"The analytical model: {model.Members.Count} member{(model.Members.Count == 1 ? "" : "s")} and {model.Panels.Count} plate{(model.Panels.Count == 1 ? "" : "s")} on {model.Nodes.Count} nodes, held by {model.Supports.Count} support{(model.Supports.Count == 1 ? "" : "s")}{(model.Panels.Any(panel => panel.Subgrade is not null) ? " and the ground" : "")}{(model.Problems.Count > 0 ? $" - {model.Problems.Count} thing{(model.Problems.Count == 1 ? "" : "s")} not joined up, in Warnings" : "")}.";
     }
 
-    private void OnAnalyticalLoads(object sender, RoutedEventArgs e) => Open(ref _analyticalWindow, () => new AnalyticalModelWindow(this), this).Refresh();
+    private void OnAnalyticalLoads(object sender, RoutedEventArgs e) => Open(ref _analyticalWindow, () => new AnalyticalModelWindow(this)).Refresh();
 
     private AnalysisWindow? _analysisWindow;
 
@@ -60,7 +60,7 @@ public partial class MainWindow
         }
 
         if (_analysisWindow is { IsLoaded: true } open) open.Show(analysis);
-        else Open(ref _analysisWindow, () => new AnalysisWindow(this, analysis), this);
+        else Open(ref _analysisWindow, () => new AnalysisWindow(this, analysis));
         StatusHint.Text = $"Analysed in {(DateTime.Now - started).TotalSeconds:0.0} s: {analysis.Solver.NodeCount} nodes, {analysis.Solver.Beams.Count} beams, {analysis.Solver.Shells.Count} triangles" +
                           (analysis.Problems.Count > 0 ? $" - {analysis.Problems[0]}" : ".");
     }

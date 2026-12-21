@@ -196,7 +196,7 @@ public partial class MainWindow
         return border;
     }
 
-    private static readonly Brush AccentBrush = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xD6));
+    private static readonly Brush AccentBrush = DialogLook.Colour(0x3B, 0x82, 0xD6);
 
     /// <summary>
     /// A tab closed, and its view put away where it is in sight. The plan stays, for it is where

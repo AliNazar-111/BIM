@@ -113,11 +113,17 @@ public partial class MainWindow
     private void TakeUpShared(WorkshareSession session, string said)
     {
         var level = _document.FindLevel(Plan.ActiveLevelId)?.Id;
-        LoadDocument(session.Document, session.LocalPath, seedExample: false);
+        var schedule = (SchedulePicker.SelectedItem as Core.Schedules.ScheduleDefinition)?.Id;
+        TakeIn(session.Document, session.LocalPath, seedExample: false);
         _workshare = session;
         if (level is { } id && _document.FindLevel(id) is { } same) LevelPicker.SelectedItem = same;
+        if (schedule is { } picked && _document.FindSchedule(picked) is { } shown) SchedulePicker.SelectedItem = shown;
         _shareSaid = (session.Document.Worksharing.BaseVersion, 0);
         RefreshCollaborate();
+
+        // The same project, read again: the windows open on it stay, and show it as it now is.
+        if (_requestsWindow is { IsLoaded: true }) _requestsWindow.Refresh();
+        RaiseHistoryChanged();
         StatusHint.Text = said;
     }
 
@@ -207,7 +213,7 @@ public partial class MainWindow
 
     internal WorksetsWindow OpenWorksets()
     {
-        var window = Open(ref _worksetsWindow, () => new WorksetsWindow(this), this);
+        var window = Open(ref _worksetsWindow, () => new WorksetsWindow(this));
         window.Refresh();
         return window;
     }
@@ -216,7 +222,7 @@ public partial class MainWindow
 
     internal EditingRequestsWindow OpenEditingRequests()
     {
-        var window = Open(ref _requestsWindow, () => new EditingRequestsWindow(this), this);
+        var window = Open(ref _requestsWindow, () => new EditingRequestsWindow(this));
         window.Refresh();
         return window;
     }

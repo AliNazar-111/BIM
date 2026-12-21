@@ -62,8 +62,8 @@ internal sealed class PurgeWindow : System.Windows.Window
         root.Children.Add(list);
         Content = root;
 
-        _main.History.Changed += OnHistoryChanged;
-        Closed += (_, _) => _main.History.Changed -= OnHistoryChanged;
+        _main.HistoryChanged += OnHistoryChanged;
+        Closed += (_, _) => _main.HistoryChanged -= OnHistoryChanged;
     }
 
     private void OnHistoryChanged(object? sender, EventArgs e)
