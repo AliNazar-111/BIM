@@ -424,11 +424,13 @@ public static class Footings
     }
 
     /// <summary>How far a footing's underside is below the ground beside it, mm: the least of its runs' - each run's lower side.</summary>
-    public static double? DepthBelowGround(BimDocument document, WallFooting footing)
+    public static double? DepthBelowGround(BimDocument document, WallFooting footing) => DepthBelowGround(document, footing, Runs(document, footing));
+
+    /// <summary>How far a footing's underside is below the ground beside it, its runs worked out already.</summary>
+    internal static double? DepthBelowGround(BimDocument document, WallFooting footing, IReadOnlyList<FootingRun> runs)
     {
         if (Outline(document, footing) is not { } outline) return null;
         var level = document.Find<Wall>(footing.WallId) is { } wall ? document.FindLevel(wall.LevelId)?.Elevation ?? 0 : 0;
-        var runs = Runs(document, footing);
         if (runs.Count == 0) return null;
         return runs.Min(run => Ground(document, outline, run.From, run.To, level) - run.Bottom);
     }
@@ -486,7 +488,8 @@ public static class Footings
     /// stepped and the ground rises along it - then in runs at least <see cref="LeastRun"/> long, each
     /// as shallow as the ground over it lets it be, set out in <see cref="StepIncrement"/>s, no step
     /// higher than the footing is thick (Approved Document A 2E2(e); in the US, its underside level in each
-    /// run, IRC R403.1.5). None at its own depth is shallower than the depth it is given.
+    /// run, IRC R403.1.5) - and none coming up under a floor laid over it. None at its own depth is
+    /// shallower than the depth it is given.
     /// </summary>
     public static IReadOnlyList<FootingRun> Runs(BimDocument document, WallFooting footing)
     {
@@ -499,12 +502,13 @@ public static class Footings
         var level = document.Find<Wall>(footing.WallId) is { } wall ? document.FindLevel(wall.LevelId)?.Elevation ?? 0 : 0;
         var count = (int)Math.Floor(length / LeastRun(type.Thickness));
         var asked = DepthAsked(document, type);
+        var highest = HighestUnderside(document, footing, type) ?? double.MaxValue;
         var increment = StepIncrement(document);
         var bottoms = new double[count];
         for (var i = 0; i < count; i++)
         {
             var (from, to) = (length * i / count, length * (i + 1) / count);
-            var allowed = Ground(document, outline, from, to, level) - asked;
+            var allowed = Math.Min(Ground(document, outline, from, to, level) - asked, highest);
             bottoms[i] = Math.Max(lowest, lowest + Math.Floor((allowed - lowest) / increment) * increment);
         }
 
@@ -705,7 +709,54 @@ public static class Footings
         // The lowest ground along a strip, not only at its corners: a dip half way along takes it down too.
         var ground = footing is WallFooting && outline is { Count: 4 } box ? Ground(document, box, 0, box[0].DistanceTo(box[1]), level)
             : outline is { Count: > 0 } ? Math.Min(level, outline.Min(point => GroundAt(document, point, level))) : level;
-        return Math.Ceiling((asked + level - ground) / 50) * 50;
+        var depth = Math.Ceiling((asked + level - ground) / 50) * 50;
+
+        // Under a floor, down far enough that the floor's slab and what it is laid on go over it.
+        return HighestUnderside(document, footing, type) is { } highest ? Math.Max(depth, Math.Ceiling((level - highest) / 50 - 1e-9) * 50) : depth;
+    }
+
+    /// <summary>
+    /// The highest a footing's underside may be, mm (round 253): its top no higher than the underside of the floors on its storey that lie
+    /// over any of it - their slab and what it is laid on go over the footing, not through it. None where no floor lies over it.
+    /// </summary>
+    public static double? HighestUnderside(BimDocument document, Element footing, FootingType type)
+    {
+        var outline = footing switch
+        {
+            WallFooting strip => Outline(document, strip),
+            PadFooting pad => Outline(document, pad),
+            _ => null
+        };
+        if (outline is not { Count: >= 3 }) return null;
+        var levelId = LevelOf(document, footing);
+        var box = BoundingBox2D.Around(outline);
+        double? under = null;
+        foreach (var floor in document.All<Floor>())
+        {
+            if (floor.LevelId != levelId || floor.Boundary.Count < 3) continue;
+            var around = BoundingBox2D.Around(floor.Boundary);
+            if (around.MinX >= box.MaxX || box.MinX >= around.MaxX || around.MinY >= box.MaxY || box.MinY >= around.MaxY) continue;
+            if (PlacedLoads.Overlap(outline, floor.Boundary) >= 1) under = Math.Min(under ?? double.MaxValue, floor.GetBottomElevation(document));
+        }
+
+        return under - type.Thickness;
+    }
+
+    /// <summary>How far a footing's top stands up above the underside of a floor laid over it, mm: 0 where it is under it, or no floor is.</summary>
+    public static double AboveFloorUnder(BimDocument document, Element footing) =>
+        AboveFloorUnder(document, footing, footing is WallFooting strip ? Runs(document, strip) : null);
+
+    /// <summary>How far a footing's top stands up into a floor laid over it, a strip's runs worked out already.</summary>
+    internal static double AboveFloorUnder(BimDocument document, Element footing, IReadOnlyList<FootingRun>? runs)
+    {
+        if (document.FindType<FootingType>(footing.TypeId) is not { } type || HighestUnderside(document, footing, type) is not { } highest) return 0;
+        var bottom = footing switch
+        {
+            WallFooting when runs is { Count: > 0 } => runs.Max(run => run.Bottom),
+            PadFooting pad when Heights(document, pad) is var (padBottom, _) => padBottom,
+            _ => double.MinValue
+        };
+        return Math.Max(0, bottom - highest);
     }
 
     /// <summary>

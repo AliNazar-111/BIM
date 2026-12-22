@@ -367,6 +367,11 @@ public static class StructureRules
         return over.Count == 0 ? Array.Empty<(string, string)>() : new[] { ($"Its {string.Join(", ", over.Select(each => each.Name.ToLowerInvariant()))} is more than it can take. {check.Limits}", rule) };
     }
 
+    /// <summary>A footing standing up into the floor laid over it (round 253).</summary>
+    private static (string Said, string Rule) UnderFloor(double up) =>
+        ($"its top stands {up:0} up above the underside of the floor over it.",
+            "A floor's slab and what it is laid on go over a footing, not through it: the footing's top no higher than their underside - it is to go deeper.");
+
     private static IReadOnlyList<(string Said, string Rule)> StripProblems(BimDocument document, WallFooting footing, ClearanceStandard standard)
     {
         var problems = new List<(string, string)>();
@@ -374,7 +379,9 @@ public static class StructureRules
         var project = document.ProjectInformation;
         var thickness = Footings.WallThickness(document, wall);
         var projection = (type.Width - thickness) / 2;
-        var depth = Footings.DepthBelowGround(document, footing) ?? footing.Depth;
+        var runs = Footings.Runs(document, footing);
+        var depth = Footings.DepthBelowGround(document, footing, runs) ?? footing.Depth;
+        if (Footings.AboveFloorUnder(document, footing, runs) is var up and > 0.5) problems.Add(UnderFloor(up));
 
         if (!standard.IsUs())
         {
@@ -455,6 +462,7 @@ public static class StructureRules
         var area = type.Width * type.Length / 1e6;
         var load = PadLoad(document, pad);
         var depth = Footings.DepthBelowGround(document, pad) ?? pad.Depth;
+        if (Footings.AboveFloorUnder(document, pad) is var up and > 0.5) problems.Add(UnderFloor(up));
         var pier = Footings.PierOutline(document, pad) is { } outline ? (outline[0].DistanceTo(outline[1]), outline[1].DistanceTo(outline[2])) : (0.0, 0.0);
         var projection = Math.Max((type.Width - Math.Min(pier.Item1, pier.Item2)) / 2, (type.Length - Math.Max(pier.Item1, pier.Item2)) / 2);
 

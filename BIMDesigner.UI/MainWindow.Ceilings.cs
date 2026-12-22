@@ -53,11 +53,11 @@ public partial class MainWindow
                 FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
                 IsSelected = active
             };
-            item.MouseLeftButtonUp += (_, args) =>
+            OnPicked(item, (sender, args) =>
             {
                 ShowCeilingPlan(level);
                 args.Handled = true;
-            };
+            });
             plans.Items.Add(item);
         }
 

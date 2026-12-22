@@ -627,11 +627,11 @@ public partial class MainWindow
             {
                 var active = Plan.ActiveDiscipline == discipline && level.Id == Plan.ActiveLevelId && Plan.ActiveCallout is null;
                 var item = new TreeViewItem { Header = level.Name, FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal, IsSelected = active };
-                item.MouseLeftButtonUp += (_, args) =>
+                OnPicked(item, (sender, args) =>
                 {
                     ShowServicesPlan(level, discipline);
                     args.Handled = true;
-                };
+                });
                 group.Items.Add(item);
             }
 

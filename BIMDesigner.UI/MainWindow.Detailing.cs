@@ -112,11 +112,11 @@ public partial class MainWindow
             var drawn = _document.Elements.Count(element => element.LevelId == view.Id);
             var item = new TreeViewItem { Header = $"{view.Name}  —  {(drawn == 0 ? "empty" : drawn == 1 ? "1 item" : $"{drawn} items")}", Tag = view };
             if (ReferenceEquals(Plan.ActiveDrafting, view)) item.FontWeight = FontWeights.SemiBold;
-            item.MouseLeftButtonUp += (_, args) =>
+            OnPicked(item, (sender, args) =>
             {
                 OpenDrafting(view);
                 args.Handled = true;
-            };
+            });
             item.ContextMenu = DraftingMenu(view);
             group.Items.Add(item);
         }

@@ -417,6 +417,33 @@ public static class HorizontalEscape
         return Walk(document, outlines, Escape.Links(document, outlines.Keys.ToHashSet()), stair, Shaft, PurposeGroup.ResidentialOther, level);
     }
 
+    /// <summary>
+    /// Whether an outline is convex - no corner turning back, its straight corners allowed: between two points well inside one, a straight line
+    /// stays inside it.
+    /// </summary>
+    private static bool Convex(IReadOnlyList<Point2D> outline)
+    {
+        var turning = Math.Sign(Polygon2D.SignedArea(outline));
+        if (turning == 0 || outline.Count < 3) return false;
+        for (var i = 0; i < outline.Count; i++)
+        {
+            var (a, b, c) = (outline[i], outline[(i + 1) % outline.Count], outline[(i + 2) % outline.Count]);
+            var (ab, bc) = (b - a, c - b);
+            if (turning * ab.Cross(bc) < -1e-9 * ab.Length * bc.Length) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether a point is inside an outline and more than a millimetre from its edges.</summary>
+    private static bool WellInside(IReadOnlyList<Point2D> outline, Point2D at)
+    {
+        if (!Polygon2D.Contains(outline, at)) return false;
+        for (var i = 0; i < outline.Count; i++)
+            if (Line2D.DistanceFromSegment(at, outline[i], outline[(i + 1) % outline.Count]) <= 1) return false;
+        return true;
+    }
+
     /// <summary>Whether a straight line between two points stays inside an outline.</summary>
     private static bool Clear(IReadOnlyList<Point2D> outline, Point2D a, Point2D b)
     {
@@ -439,10 +466,17 @@ public static class HorizontalEscape
         var nodes = new List<(Room Room, Point2D At)>();
         var edges = new List<List<(int To, double Length)>>();
         var inRoom = new Dictionary<Room, List<int>>();
+
+        // Whether each point is well inside a convex room: between two such, nothing can block the sight (round 254) - worked out once a
+        // point, not edge by edge of the room for each pair, which on a long corridor met by many walls cost seconds a storey.
+        var convex = rooms.ToDictionary(entry => entry.Key, entry => Convex(entry.Value));
+        var open = new List<bool>();
         int Node(Room room, Point2D at)
         {
             nodes.Add((room, at));
-            edges.Add(new List<(int, double)>());
+            // Room for the 36 points within 1000 of a point on a 300 grid, so its list is made once.
+            edges.Add(new List<(int, double)>(40));
+            open.Add(convex.GetValueOrDefault(room) && rooms.TryGetValue(room, out var outline) && WellInside(outline, at));
             if (!inRoom.TryGetValue(room, out var list)) inRoom[room] = list = new List<int>();
             list.Add(nodes.Count - 1);
             return nodes.Count - 1;
@@ -454,6 +488,8 @@ public static class HorizontalEscape
             edges[b].Add((a, length));
         }
 
+        bool Sight(IReadOnlyList<Point2D> outline, int a, int b) => open[a] && open[b] || Clear(outline, nodes[a].At, nodes[b].At);
+
         var walked = rooms.Keys.Where(room => !stair(room) && !shaft(room)).ToList();
         var grid = new Dictionary<Room, List<int>>();
 
@@ -462,7 +498,7 @@ public static class HorizontalEscape
         foreach (var room in walked)
         {
             var outline = rooms[room];
-            var points = Energy.Daylight.Grid(outline, Spacing).Where(point => !voids.Any(hole => Polygon2D.Contains(hole, point))).Select(point => Node(room, point)).ToList();
+            var points = Energy.Daylight.Grid(outline, Spacing).Where(point => voids.Count == 0 || !voids.Any(hole => Polygon2D.Contains(hole, point))).Select(point => Node(room, point)).ToList();
             grid[room] = points;
             var buckets = points.GroupBy(node => ((int)Math.Floor(nodes[node].At.X / Join), (int)Math.Floor(nodes[node].At.Y / Join))).ToDictionary(bucket => bucket.Key, bucket => bucket.ToList());
             foreach (var node in points)
@@ -470,18 +506,22 @@ public static class HorizontalEscape
                 var (bx, by) = ((int)Math.Floor(nodes[node].At.X / Join), (int)Math.Floor(nodes[node].At.Y / Join));
                 for (var dx = -1; dx <= 1; dx++)
                 for (var dy = -1; dy <= 1; dy++)
-                    foreach (var other in buckets.GetValueOrDefault((bx + dx, by + dy)) ?? new List<int>())
-                        if (other > node && nodes[node].At.DistanceTo(nodes[other].At) <= Join && Clear(outline, nodes[node].At, nodes[other].At)
-                            && !voids.Any(hole => Polygon2D.Contains(hole, nodes[node].At.MidpointTo(nodes[other].At))))
+                {
+                    if (!buckets.TryGetValue((bx + dx, by + dy), out var bucket)) continue;
+                    foreach (var other in bucket)
+                        if (other > node && nodes[node].At.DistanceTo(nodes[other].At) <= Join && Sight(outline, node, other)
+                            && (voids.Count == 0 || !voids.Any(hole => Polygon2D.Contains(hole, nodes[node].At.MidpointTo(nodes[other].At)))))
                             Edge(node, other, nodes[node].At.DistanceTo(nodes[other].At));
+                }
             }
         }
 
         // Each door's two sides, joined to the points in sight within 900 of them; its storey exits - outside, or into a stair.
         void Near(int door, Room room)
         {
-            foreach (var node in grid.GetValueOrDefault(room) ?? new List<int>())
-                if (nodes[node].At.DistanceTo(nodes[door].At) <= 900 && Clear(rooms[room], nodes[node].At, nodes[door].At))
+            if (!grid.TryGetValue(room, out var points)) return;
+            foreach (var node in points)
+                if (nodes[node].At.DistanceTo(nodes[door].At) <= 900 && Sight(rooms[room], node, door))
                     Edge(door, node, nodes[node].At.DistanceTo(nodes[door].At));
         }
 

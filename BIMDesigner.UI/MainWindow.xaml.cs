@@ -67,6 +67,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+
+        // An area plan scheme opened in the Project Browser: its storeys measured then (round 254).
+        ProjectBrowser.AddHandler(TreeViewItem.ExpandedEvent, new RoutedEventHandler(OnBrowserEntryOpened));
         StartLinks();
         Cube.Model = Model3D;
 
@@ -5263,9 +5266,9 @@ public partial class MainWindow : Window
                 IsSelected = isActive
             };
 
-            item.MouseLeftButtonUp += (_, args) =>
+            OnPicked(item, (sender, args) =>
             {
-                if (item.Tag is not Core.Datums.Level picked) return;
+                if (((TreeViewItem)sender).Tag is not Core.Datums.Level picked) return;
 
                 // The whole plan, not a callout of it - and the storey's own, not one of its services plans.
                 Plan.ActiveCallout = null;
@@ -5273,7 +5276,7 @@ public partial class MainWindow : Window
                 LevelPicker.SelectedItem = picked;
                 ShowPlanView();
                 args.Handled = true;
-            };
+            });
 
             plans.Items.Add(item);
         }
@@ -5290,13 +5293,13 @@ public partial class MainWindow : Window
                 Tag = marker
             };
 
-            item.MouseLeftButtonUp += (_, args) =>
+            OnPicked(item, (sender, args) =>
             {
-                if (item.Tag is not SectionMarker picked) return;
+                if (((TreeViewItem)sender).Tag is not SectionMarker picked) return;
                 ShowSection(picked);
                 Plan.Select(picked);
                 args.Handled = true;
-            };
+            });
 
             sections.Items.Add(item);
         }
@@ -5307,11 +5310,11 @@ public partial class MainWindow : Window
         foreach (var side in Elevations.All)
         {
             var item = new TreeViewItem { Header = Elevations.Name(side), Tag = side };
-            item.MouseLeftButtonUp += (_, args) =>
+            OnPicked(item, (sender, args) =>
             {
                 ShowElevation(side);
                 args.Handled = true;
-            };
+            });
             elevations.Items.Add(item);
         }
 
@@ -5320,11 +5323,11 @@ public partial class MainWindow : Window
             {
                 var reference = ViewReference.InteriorElevation(marker.Id, arrow);
                 var item = new TreeViewItem { Header = marker.ViewName(arrow), Tag = marker };
-                item.MouseLeftButtonUp += (_, args) =>
+                OnPicked(item, (sender, args) =>
                 {
                     ShowInteriorElevation(reference);
                     args.Handled = true;
-                };
+                });
                 elevations.Items.Add(item);
             }
 
@@ -5342,12 +5345,12 @@ public partial class MainWindow : Window
                 Tag = sheet
             };
 
-            item.MouseLeftButtonUp += (_, args) =>
+            OnPicked(item, (sender, args) =>
             {
-                if (item.Tag is not Sheet picked) return;
+                if (((TreeViewItem)sender).Tag is not Sheet picked) return;
                 ShowSheet(picked);
                 args.Handled = true;
-            };
+            });
 
             sheets.Items.Add(item);
         }
@@ -5367,12 +5370,12 @@ public partial class MainWindow : Window
                 var item = new TreeViewItem { Header = $"{type.Name}  ({instances})", Tag = type };
                 // A type with a Type Properties dialog of its own - a deck, a beam, a door - opens it on a double-click, as Revit's browser does.
                 if (TypeDuplicates.CanDuplicate(type))
-                    item.MouseDoubleClick += (_, args) =>
+                    OnDoublePicked(item, (sender, args) =>
                     {
-                        if (!item.IsSelected) return;
+                        if (!((TreeViewItem)sender).IsSelected) return;
                         ShowTypeProperties(type);
                         args.Handled = true;
-                    };
+                    });
                 family.Items.Add(item);
             }
 
@@ -5395,11 +5398,11 @@ public partial class MainWindow : Window
         foreach (var view in Views3D.All(_document))
         {
             var item = new TreeViewItem { Header = view.Perspective && view.Camera is { } camera && !ReferenceEquals(view, _document.Default3D) ? $"{view.Name}  —  camera" : view.Name, Tag = view };
-            item.MouseLeftButtonUp += (_, args) =>
+            OnPicked(item, (sender, args) =>
             {
                 Show3D(view);
                 args.Handled = true;
-            };
+            });
             item.ContextMenu = ViewMenu(view);
             views3D.Items.Add(item);
         }
@@ -5410,11 +5413,11 @@ public partial class MainWindow : Window
         foreach (var walk in _document.All<Walkthrough>().OrderBy(walk => walk.Name, StringComparer.OrdinalIgnoreCase))
         {
             var item = new TreeViewItem { Header = $"{walk.Name}  —  {Core.Units.Metres(walk.Length, "0.0")}, {walk.Duration:0} s", Tag = walk };
-            item.MouseLeftButtonUp += (_, args) =>
+            OnPicked(item, (sender, args) =>
             {
                 ShowWalkthrough(walk);
                 args.Handled = true;
-            };
+            });
             item.ContextMenu = ViewMenu(walk);
             walkthroughs.Items.Add(item);
         }
@@ -5431,11 +5434,11 @@ public partial class MainWindow : Window
                 Tag = callout,
                 FontWeight = ReferenceEquals(Plan.ActiveCallout, callout) ? FontWeights.SemiBold : FontWeights.Normal
             };
-            item.MouseLeftButtonUp += (_, args) =>
+            OnPicked(item, (sender, args) =>
             {
                 ShowCallout(callout);
                 args.Handled = true;
-            };
+            });
             callouts.Items.Add(item);
         }
 
@@ -5448,11 +5451,11 @@ public partial class MainWindow : Window
         foreach (var schedule in _document.Schedules.OrderBy(schedule => schedule.Name, StringComparer.OrdinalIgnoreCase))
         {
             var item = new TreeViewItem { Header = schedule.Name, Tag = schedule, ContextMenu = ScheduleMenu(schedule) };
-            item.MouseLeftButtonUp += (_, args) =>
+            OnPicked(item, (sender, args) =>
             {
                 ShowSchedule(schedule);
                 args.Handled = true;
-            };
+            });
             schedules.Items.Add(item);
         }
 
@@ -5461,8 +5464,7 @@ public partial class MainWindow : Window
         project.Items.Add(families);
         project.Items.Add(materials);
 
-        ProjectBrowser.Items.Clear();
-        ProjectBrowser.Items.Add(project);
+        ShowInBrowser(project);
     }
 
     // ---- sheets ----------------------------------------------------------------

@@ -55,13 +55,25 @@ public partial class MainWindow
         return $"{level.Name} {AreaPlans.Title(_document, scheme)}: {AreaPlans.Said(scheme, measure.Area)}{(measure.BelowGrade && scheme == AreaScheme.Finished ? ", below grade" : string.Empty)}{(notes.Length > 0 ? $" - {notes}" : string.Empty)}. {AreaPlans.Code(scheme)}";
     }
 
-    /// <summary>The Project Browser's area plans: each scheme's storeys, those with anything to measure.</summary>
+    /// <summary>
+    /// The Project Browser's area plans: each scheme's storeys, those with anything to measure - measured only while the scheme is
+    /// open to be seen (round 254): measuring every storey's areas after every edit cost seconds on a large building.
+    /// </summary>
     private TreeViewItem AreaPlansItem()
     {
         var areas = new TreeViewItem { Header = "Area Plans", IsExpanded = Plan.ActiveAreaScheme is not null };
+        var seen = areas.IsExpanded || ShownEntry("Area Plans")?.IsExpanded == true;
         foreach (var scheme in AreaPlans.Schemes(_document))
         {
-            var group = new TreeViewItem { Header = AreaPlans.Title(_document, scheme), IsExpanded = Plan.ActiveAreaScheme == scheme };
+            var title = AreaPlans.Title(_document, scheme);
+            var group = new TreeViewItem { Header = title, IsExpanded = Plan.ActiveAreaScheme == scheme };
+            if (!seen || !group.IsExpanded && ShownEntry("Area Plans", title)?.IsExpanded != true)
+            {
+                group.Items.Add(new TreeViewItem { Header = "...", Tag = NotYetWorkedOut, IsEnabled = false });
+                areas.Items.Add(group);
+                continue;
+            }
+
             foreach (var level in _document.Levels.OrderByDescending(level => level.Elevation))
             {
                 var measure = AreaPlans.Measure(_document, level.Id, scheme);
@@ -73,11 +85,11 @@ public partial class MainWindow
                     FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
                     IsSelected = active
                 };
-                item.MouseLeftButtonUp += (_, args) =>
+                OnPicked(item, (sender, args) =>
                 {
                     ShowAreaPlan(level, scheme);
                     args.Handled = true;
-                };
+                });
                 group.Items.Add(item);
             }
 
