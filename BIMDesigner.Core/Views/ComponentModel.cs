@@ -1579,6 +1579,12 @@ public static class ComponentModel
                 Add(-halfW * 0.55, halfW * 0.55, halfD - 4, halfD, h * 0.25, h * 0.8, PartFinish.White);
                 break;
 
+            case ComponentForm.VisualAlarm when type.Placement != ComponentPlacement.FaceBased:
+                // A ceiling strobe: its base up against the ceiling, its lens under it.
+                Add(-halfW, halfW, -halfD, halfD, h * 0.5, h);
+                Add(-halfW * 0.7, halfW * 0.7, -halfD * 0.7, halfD * 0.7, 0, h * 0.5, PartFinish.Glass, PartShape.Upright);
+                break;
+
             case ComponentForm.FireAlarmSounder or ComponentForm.VisualAlarm:
                 // Its base on the wall, and the sounder's horn - or the beacon's lens - standing out of it.
                 Add(-halfW, halfW, -halfD, -halfD + halfD * 0.5, 0, h);
@@ -2834,7 +2840,7 @@ public static class ComponentModel
     public static bool HangsFromCeiling(ComponentType type) =>
         type.Form is ComponentForm.CeilingLight or ComponentForm.SmokeAlarm or ComponentForm.HeatAlarm or ComponentForm.CarbonMonoxideAlarm or ComponentForm.Sprinkler or ComponentForm.EmergencyLight
             or ComponentForm.SmokeDetector or ComponentForm.HeatDetector
-        || type.Form == ComponentForm.SmokeOutlet && type.Placement != ComponentPlacement.FaceBased;
+        || type.Form is ComponentForm.SmokeOutlet or ComponentForm.VisualAlarm && type.Placement != ComponentPlacement.FaceBased;
 
     /// <summary>An armchair's arms and back, how thick, and the height of its seat - 450 or so on a 950 chair.</summary>
     private static (double Arm, double Back, double Seat) ArmchairOf(ComponentType type) =>

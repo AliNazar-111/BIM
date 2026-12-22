@@ -1001,13 +1001,13 @@
 
                         <HeaderedContentControl Header="Framing" Style="{StaticResource RibbonPanel}">
                             <StackPanel>
-                                <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.Framing}" Content="Frame Walls"
+                                <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.Framing}" Content="Frame"
                                         Click="OnFrameWalls"
-                                        ToolTip="Frame the selected walls with studs - timber, or steel for a metal stud wall - laid out with their openings: plates, studs at the spacing, kings, jacks, headers, sills, cripples, corner studs and noggings"/>
+                                        ToolTip="Frame what is selected in timber: walls with studs (steel for a metal stud wall), plates, headers and noggings; a floor with its joists, and double ones round its openings; a pitched roof with its rafters, ridge, hips, valleys, ceiling joists and plates"/>
                                 <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.Schedule}" Content="Cut List" Click="OnCutList"
                                         ToolTip="List every member of the selected frames - or all of them - by section and length, with how many; export it as CSV"/>
                                 <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.Delete}" Content="Remove Framing" Click="OnRemoveFraming"
-                                        ToolTip="Take the frame out of the selected walls"/>
+                                        ToolTip="Take the frame out of the selected walls, floors and roofs"/>
                             </StackPanel>
                         </HeaderedContentControl>
 
@@ -1574,12 +1574,12 @@
                             <StackPanel Orientation="Horizontal">
                                 <Button x:Name="ContextFrameWalls" Style="{StaticResource RibbonButton}" Tag="{StaticResource Icon.Framing}" Content="Frame Walls"
                                         Click="OnFrameWalls"
-                                        ToolTip="Frame the selected walls with studs - timber, or steel for a metal stud wall - laid out with their openings. The frames are selected after, so their Spacing, Section and plates are in Properties"/>
+                                        ToolTip="Frame what is selected: walls with studs, a floor with joists, a roof with rafters - laid out with its openings. The frame is selected after, so its Section, Spacing and the rest are in Properties"/>
                                 <StackPanel>
                                     <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.Schedule}" Content="Cut List" Click="OnCutList"
                                             ToolTip="List every member of the selected frames by section and length, with how many; export it as CSV"/>
                                     <Button x:Name="ContextRemoveFraming" Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.Delete}" Content="Remove Framing" Click="OnRemoveFraming"
-                                            ToolTip="Take the frame out of the selected walls"/>
+                                            ToolTip="Take the frame out of the selected walls, floors and roofs"/>
                                 </StackPanel>
                             </StackPanel>
                         </HeaderedContentControl>

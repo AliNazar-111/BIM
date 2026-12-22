@@ -293,6 +293,8 @@ public static partial class IfcExport
             foreach (var footing in _document.Elements.Where(Footings.IsFoundation).ToList()) ExportFooting(footing);
             foreach (var ground in _document.All<Toposurface>()) ExportGround(ground);
             foreach (var system in _document.All<BeamSystem>()) ExportBeamSystem(system);
+            foreach (var framing in _document.All<SlabFraming>()) ExportSlabFraming(framing);
+            foreach (var framing in _document.All<WallFraming>()) ExportWallFraming(framing);
             foreach (var truss in _document.All<Truss>()) ExportTruss(truss);
             Step("Fittings and furniture", 0.45);
             foreach (var component in _document.All<Component>()) ExportComponent(component);
@@ -2918,6 +2920,128 @@ public static partial class IfcExport
                     b.Representation = TessellatedBody(new[] { mesh }, storeyElevation);
                 }));
             }
+        }
+
+        /// <summary>
+        /// A floor's or roof's timber frame as an IfcElementAssembly (round 251) - a floor's a BEAM_GRID, a roof's one of its own - made up of
+        /// its timbers: joists as IfcBeams, JOISTs; rafters, hips, valleys, plates, collars, purlins and strutting as IfcMembers of their kinds;
+        /// each its own body, size, grade, length and slope.
+        /// </summary>
+        private void ExportSlabFraming(SlabFraming framing)
+        {
+            var meshes = SlabFramings.MemberMeshes(_document, framing);
+            if (meshes.Count == 0 || SlabFramings.Host(_document, framing) is not { } host) return;
+
+            var us = _document.ProjectInformation.ClearanceStandard.IsUs();
+            var pitched = host is Roof roof && SlabFramings.IsPitched(_document, roof);
+            var assembly = Frame(framing, host, SlabFramings.Description(_document, framing), pitched ? "ROOF_FRAME" : null);
+            WriteSet(assembly, "Timber Framing", new Dictionary<string, IfcValue?>
+            {
+                ["Section"] = new IfcLabel(framing.SectionSize.Name),
+                ["Spacing"] = new IfcPositiveLengthMeasure(framing.Spacing),
+                ["Timbers"] = new IfcCountMeasure(meshes.Count),
+                ["LongestClearSpan"] = SlabFramings.LongestSpan(_document, framing) is var longest and > 0 ? new IfcPositiveLengthMeasure(Math.Round(longest)) : null,
+                ["RafterTies"] = pitched ? new IfcLabel(EnumText.Humanise(framing.Ties)) : null,
+                ["Regulations"] = new IfcText(SlabFramings.Verdict(_document, framing))
+            });
+
+            var index = 0;
+            foreach (var (member, mesh) in meshes)
+            {
+                var name = SlabFramings.Name(member.Role, us, pitched);
+                var joist = member.Role is FrameRole.Joist or FrameRole.RimJoist or FrameRole.CeilingJoist || !pitched && member.Role is FrameRole.Trimmer or FrameRole.Header;
+                Timber(assembly, framing.Id, index++, name, member.Section.Name, joist ? null : member.Role switch
+                {
+                    FrameRole.Rafter or FrameRole.HipRafter or FrameRole.ValleyRafter or FrameRole.Trimmer => IfcMemberTypeEnum.RAFTER,
+                    FrameRole.Purlin => IfcMemberTypeEnum.PURLIN,
+                    FrameRole.WallPlate => IfcMemberTypeEnum.PLATE,
+                    FrameRole.CollarTie => IfcMemberTypeEnum.COLLAR,
+                    FrameRole.Strutting => IfcMemberTypeEnum.STRUT,
+                    _ => IfcMemberTypeEnum.MEMBER
+                }, member.Role == FrameRole.Header ? IfcBeamTypeEnum.BEAM : IfcBeamTypeEnum.JOIST, mesh, host, member.Length, member.Section.Thickness * member.Section.Depth,
+                    member.Level is null ? Math.Acos(Math.Clamp(1 / member.Stretch, -1, 1)) : 0, member.Role != FrameRole.Strutting, "Softwood Timber");
+            }
+        }
+
+        /// <summary>
+        /// A wall's frame as an IfcElementAssembly made up of its members (round 251: until then a frame did not go out at all): studs, plates,
+        /// noggings and sills as IfcMembers, the headers over its openings as IfcBeams, LINTELs.
+        /// </summary>
+        private void ExportWallFraming(WallFraming framing)
+        {
+            var meshes = WallFramings.MemberMeshes(_document, framing);
+            if (meshes.Count == 0 || WallFramings.Host(_document, framing) is not { } wall) return;
+
+            var section = framing.SectionSize;
+            var steel = framing.Material == FramingMaterial.Steel;
+            var assembly = Frame(framing, wall, $"Studs {section.Name} at {framing.Spacing:0}", "STUD_WALL");
+            WriteSet(assembly, steel ? "Steel Framing" : "Timber Framing", new Dictionary<string, IfcValue?>
+            {
+                ["Section"] = new IfcLabel(section.Name),
+                ["Spacing"] = new IfcPositiveLengthMeasure(framing.Spacing),
+                ["Studs"] = new IfcCountMeasure(meshes.Count(built => built.Member.IsUpright))
+            });
+
+            // Whether the wall carries anything: its studs do, or only stand there.
+            var bearing = wall.StructuralUsage != StructuralUsage.NonBearing;
+            var index = 0;
+            foreach (var (member, mesh) in meshes)
+            {
+                var header = member.Kind == FramingMemberKind.Header;
+                var area = steel ? 0 : section.Thickness * (header ? member.Top - member.Bottom : section.Depth);
+                Timber(assembly, framing.Id, index++, EnumText.Humanise(member.Kind), section.Name, header ? null : member.Kind switch
+                {
+                    FramingMemberKind.BottomPlate or FramingMemberKind.TopPlate => IfcMemberTypeEnum.PLATE,
+                    FramingMemberKind.Nogging or FramingMemberKind.Sill => IfcMemberTypeEnum.MEMBER,
+                    _ => IfcMemberTypeEnum.STUD
+                }, IfcBeamTypeEnum.LINTEL, mesh, wall, member.Length, area, member.IsUpright ? Math.PI / 2 : 0, bearing && member.Kind != FramingMemberKind.Nogging, steel ? "Structural Steel" : "Softwood Timber");
+            }
+        }
+
+        /// <summary>A frame's assembly, on its host's storey: a grid of joists, or a kind of its own said.</summary>
+        private IfcElementAssembly Frame(Element framing, Element host, string name, string? kind)
+        {
+            var assembly = New<IfcElementAssembly>(a =>
+            {
+                a.GlobalId = framing.Id.ToIfc();
+                a.Name = name;
+                a.Tag = framing.Mark;
+                a.PredefinedType = kind is null ? IfcElementAssemblyTypeEnum.BEAM_GRID : IfcElementAssemblyTypeEnum.USERDEFINED;
+                if (kind is not null) a.ObjectType = kind;
+                a.AssemblyPlace = IfcAssemblyPlaceEnum.SITE;
+                a.ObjectPlacement = AtStorey(host);
+            });
+            Contain(framing, assembly, StoreyOf(host));
+            return assembly;
+        }
+
+        private IfcObjectPlacement AtStorey(Element element) => New<IfcLocalPlacement>(placement =>
+        {
+            placement.PlacementRelTo = StoreyOf(element)?.ObjectPlacement;
+            placement.RelativePlacement = Placement(Point3D(0, 0, 0));
+        });
+
+        /// <summary>One member of a frame, part of its assembly: an IfcMember of a kind, or a beam of one where it has none - its body, its material, what it is and how much of it there is.</summary>
+        private void Timber(IfcElementAssembly assembly, Guid framing, int index, string name, string section, IfcMemberTypeEnum? member, IfcBeamTypeEnum beam, Mesh3D mesh, Element host,
+            double length, double area, double slope, bool bearing, string material)
+        {
+            var id = IfcGloballyUniqueId.ConvertToBase64(Derived(framing, "member", index));
+            var body = TessellatedBody(new[] { mesh }, _document.FindLevel(host.LevelId)?.Elevation ?? 0);
+            IfcElement part = member is { } kind
+                ? New<IfcMember>(m => { m.GlobalId = id; m.Name = name; m.Description = section; m.PredefinedType = kind; m.ObjectPlacement = AtStorey(host); m.Representation = body; })
+                : New<IfcBeam>(b => { b.GlobalId = id; b.Name = name; b.Description = section; b.PredefinedType = beam; b.ObjectPlacement = AtStorey(host); b.Representation = body; });
+            Aggregate(assembly, part);
+            MadeOfNamed(part, material);
+            WriteSet(part, member is null ? "Pset_BeamCommon" : "Pset_MemberCommon", new Dictionary<string, IfcValue?>
+            {
+                ["Reference"] = new IfcIdentifier(section),
+                ["Span"] = new IfcPositiveLengthMeasure(Math.Max(1, Math.Round(length))),
+                ["Slope"] = new IfcPlaneAngleMeasure(slope),
+                ["LoadBearing"] = new IfcBoolean(bearing),
+                ["IsExternal"] = new IfcBoolean(false)
+            });
+            if (area > 0)
+                WriteQuantities(part, member is null ? "Qto_BeamBaseQuantities" : "Qto_MemberBaseQuantities", LengthQuantity("Length", length), AreaQuantity("CrossSectionArea", area / 1e6), VolumeQuantity("GrossVolume", area * length / 1e9));
         }
 
         /// <summary>

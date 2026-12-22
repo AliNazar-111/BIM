@@ -16,6 +16,9 @@ namespace BIMDesigner.UI;
 /// Document L 2026 asks; what was taken that the model does not say, with the settings for it; its
 /// surfaces and its junctions - each junction's ψ to be given from its calculated detail - and the
 /// worksheets of the home and of the notional home. Anything picked is selected in the model.
+///
+/// A building of several homes opens on the building: every home's ratings and rates in a table, what is asked of the building as one, and what each home
+/// misses - and any home picked, there or at the top, is shown as a home by itself is (round 249).
 /// </summary>
 internal sealed class EnergyRatingWindow : System.Windows.Window
 {
@@ -34,7 +37,19 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
     private readonly TextBox _postcode = new() { Width = 90 };
     private readonly CheckBox _shutters = new() { Content = "External shutters", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
     private readonly CheckBox _noisy = new() { Content = "Noisy at night", VerticalAlignment = VerticalAlignment.Center };
+    private readonly ComboBox _showing = new() { MinWidth = 170, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel _picker = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 12, 16, 0), Visibility = Visibility.Collapsed };
+    private readonly ComboBox _supply = new() { Width = 220 };
+    private FrameworkElement _supplyOption = null!;
+    private FhsBuilding? _building;
+    private IReadOnlyList<OverheatingAssessment> _overheating = Array.Empty<OverheatingAssessment>();
+
+    /// <summary>The home shown, by its name; the building as a whole where none is.</summary>
+    private string? _home;
     private bool _filling;
+
+    private const string Whole = "The building";
+    private static readonly string[] Supplies = { "The landlord's supply", "Each flat's own supply", "Straight to every flat, none sold" };
 
     private static readonly Brush Unmet = DialogLook.Colour(0xE0, 0x5A, 0x4A);
     private static readonly Brush Met = DialogLook.Colour(0x3E, 0xA8, 0x5C);
@@ -80,7 +95,13 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         _bridging.SelectionChanged += (_, _) => Change(settings => settings.Bridging = (ThermalBridging)Math.Max(0, _bridging.SelectedIndex));
         _yValue.LostFocus += (_, _) => Number(_yValue, 0, 1, value => Change(settings => settings.YValue = value));
         _recovery.LostFocus += (_, _) => Number(_recovery, 0, 100, value => Change(settings => settings.WasteWaterRecovery = value / 100));
-        _battery.LostFocus += (_, _) => Number(_battery, 0, 100, value => Change(settings => settings.Battery = value));
+        _battery.LostFocus += (_, _) => Number(_battery, 0, 1000, value => Change(settings => settings.Battery = value));
+        _supply.ItemsSource = Supplies;
+        _supply.SelectionChanged += (_, _) => Change(settings => settings.SolarSupply = (SolarSupply)Math.Max(0, _supply.SelectedIndex));
+        _showing.SelectionChanged += (_, _) =>
+        {
+            if (!_filling) ShowHome(_showing.SelectedIndex <= 0 ? null : _showing.SelectedItem as string);
+        };
         _flat.Click += (_, _) => Change(settings => settings.Flat = _flat.IsChecked == true);
         _location.SelectionChanged += (_, _) => Change(settings => settings.OverheatingLocation = (OverheatingLocation)Math.Max(0, _location.SelectedIndex));
         _postcode.LostFocus += (_, _) => Change(settings => settings.Postcode = _postcode.Text.Trim().ToUpperInvariant());
@@ -94,20 +115,25 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         _noisy.Click += (_, _) => Change(settings => settings.NoisyAtNight = _noisy.IsChecked == true);
 
         var options = new WrapPanel { Margin = new Thickness(16, 2, 16, 6) };
-        void Option(string label, FrameworkElement control, string tip)
+        FrameworkElement Option(string label, FrameworkElement control, string tip)
         {
             var pair = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 18, 4), ToolTip = tip };
             pair.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), Opacity = 0.85 });
             pair.Children.Add(control);
             options.Children.Add(pair);
+            return pair;
         }
 
         Option("Overshading", _overshading, "How much the windows are shaded by what is round the home (Table 6d); 'very little' is taken as average for the regulations");
-        Option("Sheltered sides", _sheltered, "Sides sheltered by buildings or trees as tall as the home within ten times its height (box 19)");
+        Option("Sheltered sides", _sheltered, "Sides sheltered by buildings or trees as tall as the home within ten times its height (box 19); a side wholly against the rest of the building is counted anyway (2.6)");
         Option("Thermal bridges", _bridging, "How each junction's ψ is taken where its own is not given below");
         Option("y-value", _yValue, "W/m²K over the area facing outside, where the bridges are taken as a y-value");
         Option("Shower heat recovery (%)", _recovery, "Instantaneous waste water heat recovery on the showers: its efficiency; 0 for none");
-        Option("Battery (kWh)", _battery, "A battery's usable capacity for the solar electricity; 0 for none");
+        Option("Battery (kWh)", _battery, "A battery's usable capacity for the solar electricity; 0 for none - in a block, the building's, shared out as its arrays are");
+        _supplyOption = Option("Solar to", _supply, "What the solar arrays on a building of flats feed (SAP Appendix M1). The landlord's supply: each flat is given its share of the building's whole floor, " +
+                                                    "towards its emissions and primary energy, not its costs or its SAP rating. Each flat's own supply: its share of the flats' floor, towards all three. " +
+                                                    "Straight to every flat, with no connection to the grid or the landlord's supply: the same, none of it sold");
+        _flat.ToolTip = "Whether the home is a flat, where what is over or under it is not drawn; one with another home, a shop or a common part over or under it is taken as one anyway";
         options.Children.Add(_flat);
 
         // What Part O asks that the model does not say.
@@ -149,11 +175,16 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         Grid.SetRow(border, 1);
         lists.Children.Add(border);
 
+        _picker.Children.Add(new TextBlock { Text = "Showing", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        _picker.Children.Add(_showing);
+
         var root = new DockPanel();
+        DockPanel.SetDock(_picker, Dock.Top);
         DockPanel.SetDock(_ratings, Dock.Top);
         DockPanel.SetDock(options, Dock.Top);
         DockPanel.SetDock(overheating, Dock.Top);
         root.Children.Add(DialogLook.Footer(_problem, report, close));
+        root.Children.Add(_picker);
         root.Children.Add(_ratings);
         root.Children.Add(options);
         root.Children.Add(overheating);
@@ -235,6 +266,7 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         _recovery.Text = (settings.WasteWaterRecovery * 100).ToString("0", CultureInfo.CurrentCulture);
         _battery.Text = settings.Battery.ToString("0.#", CultureInfo.CurrentCulture);
         _flat.IsChecked = settings.Flat;
+        _supply.SelectedIndex = (int)settings.SolarSupply;
         _location.SelectedIndex = (int)settings.OverheatingLocation;
         _postcode.Text = settings.Postcode;
         _shutters.IsChecked = settings.Shutters;
@@ -244,6 +276,8 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         _tree.Items.Clear();
         _ratings.Children.Clear();
         _problem.Text = string.Empty;
+        _building = null;
+        _picker.Visibility = _supplyOption.Visibility = Visibility.Collapsed;
         if (document.ProjectInformation.ClearanceStandard.IsUs())
         {
             var us = Wrapped("SAP and the Future Homes Standard rate new homes in England; this is a US project. Its heating and cooling loads are in Heat Loss.");
@@ -252,7 +286,7 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
             return;
         }
 
-        if (Core.Architecture.Domestic.NotHomes(document) is { } notHomes)
+        if (!Domestic.HasHomes(document) && Domestic.NotHomes(document) is { } notHomes)
         {
             // The ratings lie side by side: the note held to the window's width so it wraps.
             var note = Wrapped(notHomes + " Its heat loss is in Heat Loss.");
@@ -265,12 +299,203 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
             return;
         }
 
-        var assessment = FutureHomesStandard.Of(document);
-        if (assessment is null)
+        var building = FutureHomesStandard.Building(document);
+        if (building.Homes.Count == 0)
         {
             _ratings.Children.Add(Wrapped(SapSurvey.Of(document).Notes.FirstOrDefault() ?? "Nothing to rate yet."));
             return;
         }
+
+        // Its homes to pick from, the one shown kept where it is still there.
+        _building = building;
+        _overheating = Overheating.All(document);
+        _supplyOption.Visibility = building.Homes.Any(home => home.Model.Block) ? Visibility.Visible : Visibility.Collapsed;
+        if (building.Named)
+        {
+            _filling = true;
+            _showing.ItemsSource = building.Homes.Select(home => home.Name).Prepend(Whole).ToList();
+            _picker.Visibility = Visibility.Visible;
+            _filling = false;
+        }
+
+        ShowHome(_home);
+    }
+
+    /// <summary>One home of the building shown, by its name - or, none asked for or it gone, the building as a whole; a home on its own as it is.</summary>
+    internal void ShowHome(string? name)
+    {
+        if (_building is not { } building) return;
+        var assessment = building.Named ? building.Homes.FirstOrDefault(home => home.Name == name) : building.Homes[0];
+        _home = building.Named ? assessment?.Name : name;
+        _filling = true;
+        if (building.Named) _showing.SelectedIndex = assessment is null ? 0 : building.Homes.ToList().IndexOf(assessment) + 1;
+        _filling = false;
+        _tree.Items.Clear();
+        _ratings.Children.Clear();
+        if (assessment is null) ShowBuilding(building);
+        else ShowHome(building, assessment);
+    }
+
+    /// <summary>The building as a whole: its homes in a table, what is asked of it as one, what was taken, and what each home misses.</summary>
+    private void ShowBuilding(FhsBuilding building)
+    {
+        var behind = building.Homes.Where(home => building.Missed(home).Count > 0).ToList();
+        var asked = building.Checks.Count(check => !check.Met);
+        // The ratings lie side by side: this held to the window's width so it wraps.
+        var panel = new StackPanel { MaxWidth = 840 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = building.Complies ? $"{(building.Homes.Count == 1 ? $"{building.Homes[0].Name} meets" : $"All {building.Homes.Count} homes meet")} the Future Homes Standard"
+                : "Does not meet the Future Homes Standard - " + string.Join(", ", new[]
+                {
+                    behind.Count > 0 ? $"{behind.Count} of {building.Homes.Count} homes fall{(behind.Count == 1 ? "s" : string.Empty)} short" : string.Empty,
+                    asked > 0 ? $"{asked} of {building.Checks.Count} things asked of the building not met" : string.Empty,
+                    building.Unrated.Count > 0 ? $"{building.Unrated.Count} not rated yet" : string.Empty
+                }.Where(part => part.Length > 0)),
+            FontWeight = FontWeights.SemiBold, FontSize = 15, TextWrapping = TextWrapping.Wrap, Foreground = building.Complies ? Met : Unmet, Margin = new Thickness(0, 0, 0, 6)
+        });
+        panel.Children.Add(new ScrollViewer { Content = Homes(building), MaxHeight = 236, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        var overheating = _overheating;
+        if (overheating.Count > 0)
+        {
+            var hot = overheating.Count(each => !each.Complies);
+            panel.Children.Add(new TextBlock
+            {
+                Text = hot == 0 ? $"All {overheating.Count} units meet Part O by the simplified method" : $"{hot} of {overheating.Count} units do not meet Part O by the simplified method",
+                FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = hot == 0 ? Met : Unmet, Margin = new Thickness(0, 8, 0, 2)
+            });
+        }
+
+        DynamicVerdict(panel);
+        panel.Children.Add(Wrapped("Each rate against its target: emissions in kgCO2e/m², primary energy and fabric energy efficiency in kWh/m² a year. SAP 10.3, UK average climate; Approved Document L 2026, in force from 24 March 2027.", 0.75));
+        _ratings.Children.Add(panel);
+
+        if (building.Checks.Count > 0)
+        {
+            var checks = Item($"What Approved Document L 2026 asks of the building as one  -  {building.Checks.Count - asked} of {building.Checks.Count} met", null, true);
+            foreach (var check in building.Checks) checks.Items.Add(CheckItem(check));
+            _tree.Items.Add(checks);
+        }
+
+        // Each home, and what it misses.
+        var homes = Item($"The homes  -  {building.Homes.Count - behind.Count} of {building.Homes.Count} meet what is asked of a home", null, true);
+        foreach (var home in building.Homes)
+        {
+            var missed = building.Missed(home);
+            var item = Item($"{(missed.Count == 0 ? "✓" : "✗")} {home.Name}: {(home.Model.Home.Flat ? "a flat" : "a house")} of {home.Model.Home.FloorArea:0.0} m², {home.Model.Home.Heating.Name}  -  " +
+                            (missed.Count > 0 ? $"{missed.Count} of {home.Checks.Count} checks not met" : home.Complies ? "every check met" : "every check met, its own targets by the building's averages"), null);
+            ((TextBlock)item.Header).Foreground = missed.Count == 0 ? Met : Unmet;
+            foreach (var check in missed) item.Items.Add(CheckItem(check));
+            homes.Items.Add(item);
+        }
+
+        foreach (var home in building.Unrated)
+        {
+            var item = Item($"✗ {home.Notes.FirstOrDefault() ?? $"{home.Name} could not be rated."}", null);
+            ((TextBlock)item.Header).Foreground = Unmet;
+            homes.Items.Add(item);
+        }
+
+        _tree.Items.Add(homes);
+        Taken("What was taken of every home that the model does not say", building.Block.Notes.Concat(building.Alike).ToList());
+        if (building.Block.Arrays.Count > 0) ArraysItem($"Solar arrays on the building  -  {building.Block.Arrays.Sum(array => array.PeakPower):0.00} kWp", building.Block.Arrays);
+        OverheatingParts(overheating);
+        DynamicPart();
+    }
+
+    /// <summary>The homes of a building in a table, their ratings and each rate over its target - and the flats' averages. A home's name shows it.</summary>
+    private Grid Homes(FhsBuilding building)
+    {
+        var table = new Grid { Margin = new Thickness(0, 0, 14, 0) };
+        var headings = new[] { "Home", "Floor, m²", "SAP", "Impact", "Emissions / target", "Primary energy / target", "Fabric / target" };
+        foreach (var _ in headings) table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var row = 0;
+        void Put(int column, FrameworkElement cell)
+        {
+            cell.Margin = new Thickness(0, 2, 22, 2);
+            cell.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetRow(cell, row);
+            Grid.SetColumn(cell, column);
+            table.Children.Add(cell);
+        }
+
+        void Say(int column, string text, Brush? colour = null, bool strong = false)
+        {
+            var block = new TextBlock { Text = text, FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal, HorizontalAlignment = column == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right };
+            if (colour is not null) block.Foreground = colour;
+            Put(column, block);
+        }
+
+        void Against(int column, double ours, double theirs, bool strong = false) =>
+            Say(column, $"{(Math.Round(ours, 2) <= Math.Round(theirs, 2) ? "✓" : "✗")} {ours:0.00} / {theirs:0.00}", Math.Round(ours, 2) <= Math.Round(theirs, 2) ? Met : Unmet, strong);
+
+        table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (var i = 0; i < headings.Length; i++) Say(i, headings[i], strong: true);
+        foreach (var home in building.Homes)
+        {
+            row++;
+            table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(home.Name)) { ToolTip = $"Show {home.Name}: its checks, its surfaces, its junctions and its worksheets" };
+            link.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "Accent");
+            link.Click += (_, _) => ShowHome(home.Name);
+            Put(0, new TextBlock(link));
+            Say(1, $"{home.Model.Home.FloorArea:0.0}");
+            Say(2, $"{home.Rating.SapRating} {SapCalculation.Band(home.Rating.SapRating)}");
+            Say(3, $"{home.Rating.EnvironmentalImpact} {SapCalculation.Band(home.Rating.EnvironmentalImpact)}");
+            Against(4, home.DwellingEmissionRate, home.TargetEmissionRate);
+            Against(5, home.DwellingPrimaryEnergyRate, home.TargetPrimaryEnergyRate);
+            Against(6, home.DwellingFabricEnergyEfficiency, home.TargetFabricEnergyEfficiency);
+        }
+
+        if (building.Averages is not { } mean || building.Homes.Count(home => home.Model.Block) < 2) return table;
+        row++;
+        table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Say(0, "The flats, on average", strong: true);
+        Say(1, $"{mean.FloorArea:0.0}", strong: true);
+        Against(4, mean.EmissionRate, mean.TargetEmissionRate, true);
+        Against(5, mean.PrimaryEnergyRate, mean.TargetPrimaryEnergyRate, true);
+        Against(6, mean.FabricEnergyEfficiency, mean.TargetFabricEnergyEfficiency, true);
+        return table;
+    }
+
+    private static TreeViewItem CheckItem(FhsCheck check)
+    {
+        var item = Item($"{(check.Met ? "✓" : "✗")} {check.Requirement}: {check.Detail}", check.Element);
+        ((TextBlock)item.Header).Foreground = check.Met ? Met : Unmet;
+        return item;
+    }
+
+    /// <summary>What was taken that the model does not say, a line each.</summary>
+    private void Taken(string title, IReadOnlyList<string> said)
+    {
+        if (said.Count == 0) return;
+        var notes = Item($"{title}  -  {said.Count}", null, true);
+        foreach (var note in said) notes.Items.Add(Item(note, null));
+        _tree.Items.Add(notes);
+    }
+
+    private void ArraysItem(string title, IReadOnlyList<SapPhotovoltaic> arrays)
+    {
+        var item = Item(title, null);
+        foreach (var array in arrays)
+            item.Items.Add(Item($"{array.Name}: {array.PeakPower:0.00} kWp facing {Compass(array.Orientation)} at {array.Tilt:0}°, overshading factor {array.Shading:0.00}", array.Source));
+        _tree.Items.Add(item);
+    }
+
+    /// <summary>What the dynamic method last found, in a line, where it has been run.</summary>
+    private void DynamicVerdict(Panel verdict)
+    {
+        if (_main.DynamicOverheating is not { } run) return;
+        var (said, tone) = Export.OverheatingReport.Verdict(run);
+        var line = new TextBlock { Text = said.Contains("dynamic method", StringComparison.Ordinal) ? said : $"Dynamic method: {char.ToLowerInvariant(said[0])}{said[1..]}", FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) };
+        if (tone != Export.ReportTone.Plain) line.Foreground = tone == Export.ReportTone.Met ? Met : Unmet;
+        verdict.Children.Add(line);
+    }
+
+    /// <summary>A home by itself: its ratings, its checks, what was taken, its surfaces, its junctions, its arrays and its worksheets.</summary>
+    private void ShowHome(FhsBuilding building, FhsAssessment assessment)
+    {
+        var settings = _main.Document.ProjectInformation.Energy;
 
         // The ratings, as an energy performance certificate shows them, and the verdict beside them.
         var rating = assessment.Rating;
@@ -278,14 +503,16 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         _ratings.Children.Add(Chart("Environmental impact", rating.EnvironmentalImpact, ImpactColours));
         var verdict = new StackPanel { Margin = new Thickness(18, 0, 0, 0), MaxWidth = 380 };
         var unmet = assessment.Checks.Count(check => !check.Met);
+        var missed = building.Missed(assessment).Count;
         verdict.Children.Add(new TextBlock
         {
-            Text = assessment.Complies ? "Meets the Future Homes Standard" : $"Does not meet the Future Homes Standard - {unmet} of {assessment.Checks.Count} checks not met",
-            FontWeight = FontWeights.SemiBold, FontSize = 15, TextWrapping = TextWrapping.Wrap, Foreground = assessment.Complies ? Met : Unmet, Margin = new Thickness(0, 0, 0, 8)
+            Text = missed > 0 ? $"Does not meet the Future Homes Standard - {missed} of {assessment.Checks.Count} checks not met"
+                : assessment.Complies ? "Meets the Future Homes Standard" : "Meets the Future Homes Standard - its own targets missed, but the building's met on average (2.6b)",
+            FontWeight = FontWeights.SemiBold, FontSize = 15, TextWrapping = TextWrapping.Wrap, Foreground = missed == 0 ? Met : Unmet, Margin = new Thickness(0, 0, 0, 8)
         });
         foreach (var check in assessment.Checks.Take(3))
             verdict.Children.Add(new TextBlock { Text = $"{(check.Met ? "✓" : "✗")} {check.Requirement}: {check.Detail}", TextWrapping = TextWrapping.Wrap, Foreground = check.Met ? Met : Unmet, Margin = new Thickness(0, 0, 0, 4) });
-        var overheating = Overheating.All(document);
+        var overheating = _overheating.Where(each => assessment.Name.Length == 0 || each.Unit == assessment.Name).ToList();
         if (overheating is [var one])
         {
             var hot = one.Checks.Count(check => !check.Met);
@@ -306,44 +533,25 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
             });
         }
 
-        if (_main.DynamicOverheating is { } run)
-        {
-            var (said, tone) = Export.OverheatingReport.Verdict(run);
-            var line = new TextBlock { Text = said.Contains("dynamic method", StringComparison.Ordinal) ? said : $"Dynamic method: {char.ToLowerInvariant(said[0])}{said[1..]}", FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) };
-            if (tone != Export.ReportTone.Plain) line.Foreground = tone == Export.ReportTone.Met ? Met : Unmet;
-            verdict.Children.Add(line);
-        }
-
+        if (assessment.Name.Length == 0) DynamicVerdict(verdict);
         verdict.Children.Add(Wrapped($"£{rating.Cost:#,0} a year at SAP's prices; {rating.SpaceHeating / rating.FloorArea:0} kWh/m² of space heating. " +
                                      "SAP 10.3, UK average climate; Approved Document L 2026, in force from 24 March 2027; Approved Document O 2021.", 0.75));
         _ratings.Children.Add(verdict);
 
         // What Approved Document L asks, each met or not.
         var checks = Item($"What Approved Document L 2026 asks  -  {assessment.Checks.Count - unmet} of {assessment.Checks.Count} met", null, true);
-        foreach (var check in assessment.Checks)
-        {
-            var item = Item($"{(check.Met ? "✓" : "✗")} {check.Requirement}: {check.Detail}", check.Element);
-            ((TextBlock)item.Header).Foreground = check.Met ? Met : Unmet;
-            checks.Items.Add(item);
-        }
+        foreach (var check in assessment.Checks) checks.Items.Add(CheckItem(check));
 
         _tree.Items.Add(checks);
 
         OverheatingParts(overheating);
-        DynamicPart();
-
-        // What was taken that the model does not say.
+        DynamicPart(assessment.Name);
         var model = assessment.Model;
-        if (model.Notes.Count > 0)
-        {
-            var notes = Item($"What was taken that the model does not say  -  {model.Notes.Count}", null, true);
-            foreach (var note in model.Notes) notes.Items.Add(Item(note, null));
-            _tree.Items.Add(notes);
-        }
+        Taken("What was taken that the model does not say", model.Notes);
 
         var home = model.Home;
         _tree.Items.Add(Item($"The home: {home.FloorArea:0.0} m² over {home.Storeys} storey{(home.Storeys == 1 ? string.Empty : "s")}, {home.Volume:0} m³, living area {home.LivingArea:0.0} m², " +
-                             $"{home.AirPermeability:0.#} m³/h·m² at 50 Pa, thermal mass {home.ThermalMass:0} kJ/m²K; {home.Heating.Name}, {home.Heating.Controls.ToLowerInvariant()}", null));
+                             $"{home.AirPermeability:0.#} m³/h·m² at 50 Pa, thermal mass {home.ThermalMass:0} kJ/m²K; {home.Heating.Name}, {home.Heating.ControlsSaid}", null));
 
         // Its surfaces, kind by kind.
         var surfaces = Item($"Surfaces  -  ΣAU {home.Elements.Sum(element => element.Area * element.U):0.0} W/K", null);
@@ -360,7 +568,7 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         _tree.Items.Add(surfaces);
 
         // Its junctions, each with its ψ to give from its calculated detail.
-        var bridgingTotal = home.Junctions.Count > 0 ? home.Junctions.Sum(junction => junction.Length * junction.Psi) : home.YValue * home.Elements.Where(element => element.Kind != SapSurface.PartyWall).Sum(element => element.Area);
+        var bridgingTotal = home.Junctions.Count > 0 ? home.Junctions.Sum(junction => junction.Loss) : home.YValue * home.Elements.Where(element => element.Kind != SapSurface.PartyWall).Sum(element => element.Area);
         var bridges = Item($"Thermal bridges  -  {bridgingTotal:0.0} W/K" + (home.Junctions.Count == 0 ? $", a y-value of {home.YValue:0.00}" : "  -  type a junction's own ψ, or clear it for the setting's"), null);
         foreach (var junction in home.Junctions)
             bridges.Items.Add(JunctionRow(junction, settings));
@@ -368,12 +576,7 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
 
         // The solar arrays, against requirement L3.
         if (home.Photovoltaics.Count > 0)
-        {
-            var arrays = Item($"Solar arrays  -  {home.Photovoltaics.Sum(array => array.PeakPower):0.00} kWp, {rating.PhotovoltaicGenerated:#,0} kWh a year", null);
-            foreach (var array in home.Photovoltaics)
-                arrays.Items.Add(Item($"{array.Name}: {array.PeakPower:0.00} kWp facing {Compass(array.Orientation)} at {array.Tilt:0}°, overshading factor {array.Shading:0.00}", array.Source));
-            _tree.Items.Add(arrays);
-        }
+            ArraysItem($"{(model.Block ? "Its part of the building's solar arrays" : "Solar arrays")}  -  {home.Photovoltaics.Sum(array => array.PeakPower):0.00} kWp, {rating.PhotovoltaicGenerated:#,0} kWh a year", home.Photovoltaics);
 
         _tree.Items.Add(Worksheet("Worksheet - the home, for its emission and primary energy rates", assessment.Dwelling));
         _tree.Items.Add(Worksheet("Worksheet - the notional home, for the targets", assessment.Target));
@@ -386,8 +589,8 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
     private TreeViewItem JunctionRow(SapJunction junction, EnergySettings settings)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(new TextBlock { Text = $"{junction.Code} {junction.What}: {junction.Length:0.00} m at ψ ", VerticalAlignment = VerticalAlignment.Center });
-        var psi = new TextBox { Text = junction.Psi.ToString("0.000", CultureInfo.CurrentCulture), Width = 56, ToolTip = "Its ψ, W/m·K, from its calculated detail; clear it for the setting's" };
+        row.Children.Add(new TextBlock { Text = $"{junction.Code} {junction.What}: {junction.Length:0.00} m at ψ ", VerticalAlignment = VerticalAlignment.Center, ToolTip = junction.Counted.Length > 0 ? $"Counted{junction.Counted}" : null });
+        var psi = new TextBox { Text = junction.Psi.ToString("0.000", CultureInfo.CurrentCulture), Width = 56, ToolTip = "Its ψ, W/m·K, from its calculated detail - the whole junction's, though two homes share it; clear it for the setting's" };
         if (settings.Psi.ContainsKey(junction.Code)) psi.FontWeight = FontWeights.SemiBold;
         psi.LostFocus += (_, _) =>
         {
@@ -400,7 +603,7 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
             else Refresh();
         };
         row.Children.Add(psi);
-        row.Children.Add(new TextBlock { Text = $" W/m·K  =  {junction.Length * junction.Psi:0.00} W/K", VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = $" W/m·K{junction.Counted}  =  {junction.Loss:0.00} W/K", VerticalAlignment = VerticalAlignment.Center });
         return new TreeViewItem { Header = row };
     }
 
@@ -483,12 +686,13 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         }
     }
 
-    /// <summary>What the dynamic method last found of the model as it stands, room by room; nothing where it has not been run since the model changed.</summary>
-    private void DynamicPart()
+    /// <summary>What the dynamic method last found of the model as it stands, room by room - one home's, or all of them; nothing where it has not been run since the model changed.</summary>
+    private void DynamicPart(string home = "")
     {
         if (_main.DynamicOverheating is not { } run) return;
-        var rooms = run.Units.SelectMany(unit => unit.Rooms.Select(room => (Unit: unit, Room: room))).ToList();
-        var part = Item($"Overheating - Approved Document O, dynamic method (TM59), {run.Weather.Name}  -  {rooms.Count(each => each.Room.Complies)} of {rooms.Count} rooms within the limits", null, !run.Complies);
+        var rooms = run.Units.Where(unit => home.Length == 0 || unit.Name == home).SelectMany(unit => unit.Rooms.Select(room => (Unit: unit, Room: room))).ToList();
+        if (rooms.Count == 0) return;
+        var part = Item($"Overheating - Approved Document O, dynamic method (TM59), {run.Weather.Name}  -  {rooms.Count(each => each.Room.Complies)} of {rooms.Count} rooms within the limits", null, rooms.Any(each => !each.Room.Complies));
         foreach (var (unit, room) in rooms)
             foreach (var check in room.Checks)
             {
@@ -497,7 +701,7 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
                 part.Items.Add(item);
             }
 
-        foreach (var room in run.Corridors)
+        foreach (var room in home.Length == 0 ? run.Corridors : Array.Empty<DynamicRoom>())
             part.Items.Add(Item($"{room.Name}, shared: {room.Checks[0].Requirement} - {room.Checks[0].Detail}", room.Room));
         _tree.Items.Add(part);
     }

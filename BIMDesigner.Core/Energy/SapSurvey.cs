@@ -11,6 +11,15 @@ namespace BIMDesigner.Core.Energy;
 /// <summary>The home as the model gives it to SAP, and what had to be taken that the model does not say.</summary>
 public sealed record SapModel(SapDwelling Home, IReadOnlyList<string> Notes)
 {
+    /// <summary>What the home is called, where the building's rooms are named into homes - "Flat 3"; nothing for a house on its own.</summary>
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>Whether it is a flat of a block drawn round it: its solar electricity asked of the block, and its rates allowed to be met with the other flats' on average.</summary>
+    public bool Block { get; init; }
+
+    /// <summary>The home as a sentence has it: "Flat 3", or "The home".</summary>
+    public string Said => Name.Length > 0 ? Name : "The home";
+
     /// <summary>Whether there is a home to rate at all - a heated room enclosed.</summary>
     public bool Empty => Home.FloorArea <= 0;
 }
@@ -22,6 +31,11 @@ public sealed record SapModel(SapDwelling Home, IReadOnlyList<string> Notes)
 /// jambs, the ground and intermediate floors, eaves and gables, corners and party walls, each by
 /// its length; the heat its surfaces hold; its living room; how it is ventilated and heated, its
 /// hot water, showers and baths, its lights and the solar arrays on its roofs.
+///
+/// A building of several homes - flats, a terrace, flats over a shop - is taken home by home, by the names given in its rooms, each with its own rooms,
+/// surfaces, services and fittings (round 249: all of it was rated as one home). What is between a home and the rest of the building goes by what is beyond:
+/// another home, or a part heated as the home is, a party wall and nothing lost through a floor or a ceiling (3.6, 3.7); a stair, a corridor or a garage not
+/// heated, a surface losing heat with the shelter of Tables 3.1 to 3.3; and a junction shared by two homes, half its ψ in each (SAP conventions 5.11).
 /// </summary>
 public static class SapSurvey
 {
@@ -39,6 +53,7 @@ public static class SapSurvey
     private enum Edge
     {
         Within,
+        Party,
         Ground,
         Exposed,
         Loft,
@@ -46,34 +61,184 @@ public static class SapSurvey
         Flat
     }
 
-    /// <summary>The home as the model has it, for SAP.</summary>
+    /// <summary>A side of a room: the wall along it and what is beyond - and nothing where it has no wall.</summary>
+    private readonly record struct Side(SapFacing? Facing, Point2D From, Point2D To, Wall? Wall)
+    {
+        public bool Envelope => Facing is { What: SapBeyond.Open or SapBeyond.Sheltered };
+        public bool Party => Facing is { What: SapBeyond.Party };
+    }
+
+    private const string NoRoom = "No heated room is enclosed - the home's rooms are wanted, bounded by its walls.";
+
+    private static readonly Room None = new();
+
+    private static SapModel Nothing(string why) => new(new SapDwelling(), new[] { why });
+
+    /// <summary>The home as the model has it, for SAP - a building's only one, or the first of its homes (<see cref="Homes"/>).</summary>
     public static SapModel Of(BimDocument document)
     {
+        var homes = Homes(document);
+        return homes.FirstOrDefault(home => !home.Empty) ?? homes.FirstOrDefault() ?? Nothing(Domestic.NotHomes(document) ?? NoRoom);
+    }
+
+    /// <summary>Each home of the model for SAP, by its name in its rooms: a house on its own as one; in a building of another use, the flats in it.</summary>
+    public static IReadOnlyList<SapModel> Homes(BimDocument document) => Block(document).Homes;
+
+    /// <summary>The building's homes for SAP, each on its own, with its solar arrays shared out between them.</summary>
+    public static SapBlock Block(BimDocument document)
+    {
+        using var cache = ModelCache.Begin(document);
+        using var outlines = new RoomsOf.Outlines();
+        var building = new SapBuilding(document);
+        var notes = new List<string>();
+        var arrays = Arrays(document, notes);
+        var each = arrays.Select(array => array.Array).ToList();
+        var homes = building.Homes.Select((_, i) => Read(building, i)).ToList();
+        if (building.Named)
+        {
+            // A room of no home that is not a way to them - a bedroom its flat's name was not given in - is in none of the ratings.
+            var stray = building.Rooms.Where(room => room.Heated && building.HomeOf(room.Room) < 0 && Domestic.Rules(document) && !building.Common(room.Room)).Select(room => room.Name).ToList();
+            if (stray.Count > 0)
+                notes.Add($"{string.Join(", ", stray.Take(6))}{(stray.Count > 6 ? $" and {stray.Count - 6} more" : string.Empty)} {(stray.Count == 1 ? "is" : "are")} named into no home, and so in none of the ratings: set the room's Dwelling where it is part of one.");
+            var (area, storeys) = homes.Any(home => home.Home.Flat) ? building.Size() : (0, 0);
+            return new SapBlock(Shared(building, homes, arrays, area, notes), each, area, storeys, notes);
+        }
+
+        // A home on its own has all of them.
+        if (homes.Count > 0 && FireDesign.UseOf(document) == BuildingUse.Flats)
+            notes.Add("This is a building of flats with none of its rooms named into one: it is rated as if all of it were one home. Set each room's Dwelling, and each flat is rated by itself.");
+        var battery = document.ProjectInformation.Energy.Battery;
+        return new SapBlock(homes.Select(home => home.Empty ? home : home with { Home = home.Home with { Photovoltaics = each, Battery = battery }, Notes = home.Notes.Concat(notes).ToList() }).ToList(),
+            each, 0, 0, Array.Empty<string>());
+    }
+
+    /// <summary>
+    /// The solar arrays shared out between the homes (SAP Appendix M1). One over houses is each house's as far as it is over it. A block's are its flats': to
+    /// the landlord's supply, each flat has its share of the whole building's floor, with no credit to its costs (case c); to each flat's own supply, its share
+    /// of the flats' floor (a); straight to every flat, the same with none sold (b). A battery goes as they do.
+    /// </summary>
+    private static IReadOnlyList<SapModel> Shared(SapBuilding building, IReadOnlyList<SapModel> homes, IReadOnlyList<(Roof Roof, SapPhotovoltaic Array)> arrays, double totalArea, List<string> notes)
+    {
+        var settings = building.Document.ProjectInformation.Energy;
+        if (arrays.Count == 0) return homes;
+        var given = homes.Select(_ => new List<SapPhotovoltaic>()).ToList();
+        var flats = homes.Where(home => home.Home.Flat && !home.Empty).Sum(home => home.Home.FloorArea);
+        var pooled = false;
+        foreach (var (roof, array) in arrays)
+        {
+            // How much of each home lies under the roof it is on.
+            var under = new double[homes.Count];
+            foreach (var room in building.Rooms.Where(room => building.HomeOf(room.Room) >= 0))
+            {
+                var pieces = HeatLoss.Pieces(building.Boundaries[room.Room].Polygon);
+                under[building.HomeOf(room.Room)] += room.Area * pieces.Count(roof.Contains) / pieces.Count;
+            }
+
+            var over = Enumerable.Range(0, homes.Count).Where(i => under[i] > 0.5 && !homes[i].Empty).ToList();
+            if (over.Count > 0 && over.All(i => !homes[i].Home.Flat))
+            {
+                var all = over.Sum(i => under[i]);
+                foreach (var i in over) given[i].Add(array with { PeakPower = array.PeakPower * under[i] / all });
+                if (over.Count > 1) notes.Add($"{array.Name}, {array.PeakPower:0.##} kWp, is over {over.Count} houses: each is given the part of it over it.");
+                continue;
+            }
+
+            if (flats <= 0)
+            {
+                notes.Add($"{array.Name}, {array.PeakPower:0.##} kWp, is over none of the homes: it is not counted for any of them.");
+                continue;
+            }
+
+            pooled = true;
+            var whole = settings.SolarSupply == SolarSupply.Landlord ? Math.Max(totalArea, flats) : flats;
+            for (var i = 0; i < homes.Count; i++)
+                if (homes[i].Home.Flat && !homes[i].Empty) given[i].Add(array with { PeakPower = array.PeakPower * homes[i].Home.FloorArea / whole });
+        }
+
+        if (pooled)
+            notes.Add(settings.SolarSupply switch
+            {
+                SolarSupply.EachHome => "The solar arrays are taken to feed each flat's own supply, shared by floor area: credited to its emissions, primary energy and costs (SAP Appendix M1, case a).",
+                SolarSupply.SharedDirectly => "The solar arrays are taken to feed every flat directly, with no connection of their own to the grid or the landlord's supply: shared by floor area, none of it sold (SAP Appendix M1, case b).",
+                _ => $"The solar arrays are taken to feed the landlord's supply: each flat is given its share of the building's {totalArea:0} m², towards its emissions and primary energy but not its costs or its SAP rating (SAP Appendix M1, case c)."
+            });
+        var total = arrays.Sum(each => each.Array.PeakPower);
+        return homes.Select((home, i) => given[i].Count == 0 ? home : home with
+        {
+            Home = home.Home with
+            {
+                Photovoltaics = given[i], Battery = settings.Battery * given[i].Sum(array => array.PeakPower) / total,
+                Export = !home.Home.Flat || settings.SolarSupply != SolarSupply.SharedDirectly,
+                PhotovoltaicsCutCosts = !home.Home.Flat || settings.SolarSupply != SolarSupply.Landlord
+            }
+        }).ToList();
+    }
+
+    /// <summary>The solar arrays on the building's roofs, each on its roof's face turned most to the south.</summary>
+    public static IReadOnlyList<SapPhotovoltaic> Arrays(BimDocument document) => Arrays(document, null).Select(each => each.Array).ToList();
+
+    private static IReadOnlyList<(Roof Roof, SapPhotovoltaic Array)> Arrays(BimDocument document, List<string>? notes)
+    {
+        var arrays = new List<(Roof, SapPhotovoltaic)>();
+        foreach (var roof in document.All<Roof>().Where(roof => roof.SolarPeakPower > 0))
+        {
+            var (orientation, tilt, area) = ArrayOn(document, roof, document.ProjectInformation.TrueNorth);
+            var shading = roof.SolarOvershading switch
+            {
+                PvOvershading.Modest => 0.8,
+                PvOvershading.Significant => 0.5,
+                PvOvershading.Heavy => 0.35,
+                PvOvershading.Severe => 0.2,
+                _ => 1.0
+            };
+            arrays.Add((roof, new SapPhotovoltaic(document.FindType<SlabType>(roof.TypeId)?.Name ?? "Roof", roof.SolarPeakPower, orientation, tilt, shading) { Source = roof }));
+            if (area > 0 && roof.SolarPeakPower / 0.22 > area)
+                notes?.Add($"{roof.SolarPeakPower:0.##} kWp wants about {roof.SolarPeakPower / 0.22:0} m² of panels at 0.22 kWp/m², more than the {area:0} m² of the roof's face it is on.");
+        }
+
+        return arrays;
+    }
+
+    /// <summary>One home of a building read off the model - all but its solar arrays.</summary>
+    private static SapModel Read(SapBuilding building, int home)
+    {
+        var document = building.Document;
+        var name = building.Homes[home].Name;
         var notes = new List<string>();
         var project = document.ProjectInformation;
         var settings = project.Energy;
         var north = project.TrueNorth;
-        var building = HeatLoss.Surveyed(document);
-        var heated = building?.Rooms.Where(room => room.Heated && room.Area > 0).ToList() ?? new List<RoomHeatLoss>();
-        if (building is null || heated.Count == 0)
-            return new SapModel(new SapDwelling(), new[] { "No heated room is enclosed - the home's rooms are wanted, bounded by its walls." });
+        var all = building.Rooms.Where(room => building.HomeOf(room.Room) == home).ToList();
+        var heated = all.Where(room => room.Heated && room.Area > 0).ToList();
+        if (heated.Count == 0) return Nothing(name.Length == 0 ? NoRoom : $"{name} has no heated room enclosed by walls yet.") with { Name = name };
 
-        using var cache = ModelCache.Begin(document);
-        var levels = document.Levels.OrderBy(level => level.Elevation).ToList();
+        var levels = building.Levels;
         Datums.Level? LevelOf(Guid id) => levels.FirstOrDefault(level => level.Id == id);
-        double StoreyHeight(RoomHeatLoss room) =>
-            LevelOf(room.Room.LevelId) is { } level && levels.FirstOrDefault(each => each.Elevation > level.Elevation + 1) is { } above
-                ? (above.Elevation - level.Elevation) / 1000
-                : room.Volume / room.Area;
+        var storeys = heated.Select(room => room.Room.LevelId).Distinct().ToList();
+        bool Mine(Room? room) => room is not null && building.HomeOf(room) == home;
 
-        // Its size: the heated rooms' floors, and the volume storey by storey.
-        // Its size to the inside of its outside walls (box 4): its rooms and the floor under the partitions between them.
+        // A storey of its own over a room - or a void on that storey, over a stair - and its walls are counted from floor to floor; else to its ceiling (section 1).
+        var heights = new Dictionary<Room, double>();
+        double StoreyHeight(RoomHeatLoss room)
+        {
+            if (heights.TryGetValue(room.Room, out var known)) return known;
+            var height = room.Volume / room.Area;
+            if (room is { UnderFloor: >= 0.5, FloorOver: { } floor } && (storeys.Contains(floor.LevelId) || !building.Named))
+            {
+                var over = HeatLoss.Pieces(building.Boundaries[room.Room].Polygon).Where(floor.Contains).Select(at => building.RoomAt(floor.LevelId, at, room.Room)).ToList();
+                if (over.Count(there => there is null || Mine(there)) * 2 >= over.Count) height = room.Storey;
+            }
+            else if (room.UnderFloor <= 0) height = Math.Max(height, room.Storey);
+
+            return heights[room.Room] = height;
+        }
+
+        // Its size to the inside of its outside walls (box 4): its rooms and the floor under the partitions between them - and its volume storey by storey.
         var floorArea = heated.Sum(room => room.Area) + Partitions(document, heated);
         var volume = heated.Sum(room => room.Area * StoreyHeight(room))
-                     + heated.GroupBy(room => room.Room.LevelId).Sum(storey => Partitions(document, heated, storey.Key) * StoreyHeight(storey.First()));
-        var storeys = heated.Select(room => room.Room.LevelId).Distinct().ToList();
+                     + heated.GroupBy(room => room.Room.LevelId).Sum(storey => Partitions(document, heated, storey.Key) * storey.Sum(room => room.Area * StoreyHeight(room)) / storey.Sum(room => room.Area));
         var lowest = levels.FirstOrDefault(level => storeys.Contains(level.Id));
-        var groundFloor = building.Rooms.Where(room => room.Room.LevelId == lowest?.Id).Sum(room => room.Area) + (lowest is null ? 0 : Partitions(document, heated, lowest.Id));
+        var groundFloor = all.Where(room => room.Room.LevelId == lowest?.Id).Sum(room => room.Area) + (lowest is null ? 0 : Partitions(document, heated, lowest.Id));
 
         // Its living room: one called so, or the biggest room for sitting in.
         bool Says(Room room, IEnumerable<string> words) => words.Any(word => room.Name.Contains(word, StringComparison.OrdinalIgnoreCase));
@@ -85,161 +250,227 @@ public static class SapSurvey
             notes.Add($"No room is called a living room or lounge: {living.Name}, the biggest room for sitting in, is taken as the living area.");
         }
 
+        // What each side of each room is: a wall to a heated room, a party wall, a wall of the envelope - or no wall.
+        var sides = new Dictionary<Room, Side[]>();
+        var beyond = new Dictionary<(Room, Guid, Room?), SapFacing>();
+        foreach (var room in heated)
+        {
+            var boundary = building.Boundaries[room.Room];
+            var polygon = boundary.Polygon;
+            var turn = Polygon2D.SignedArea(polygon) >= 0 ? 1 : -1;
+            var found = sides[room.Room] = new Side[polygon.Count];
+            for (var i = 0; i < polygon.Count && i < boundary.Sides.Count; i++)
+            {
+                var (from, to) = (polygon[i], polygon[(i + 1) % polygon.Count]);
+                if (boundary.Sides[i] is not { } wall || from.DistanceTo(to) < 1) continue;
+                var along = (to - from) * (1 / from.DistanceTo(to));
+                var outward = new Vector2D(along.Y, -along.X) * turn;
+                var type = document.GetWallType(wall);
+                var inside = from + (to - from) * 0.5 + outward * ((type?.Width ?? 0) + 150);
+                var next = building.RoomAt(room.Room.LevelId, inside, room.Room);
+
+                // A separating wall with no room drawn beyond it: the house next door's.
+                var attached = next is null && type?.Separating == true;
+                var facing = next is null ? new SapFacing(attached ? SapBeyond.Party : SapBeyond.Open, attached ? 2 : 1)
+                    : building.Facing(home, next, () => building.AcrossIsOutside(next, inside, outward));
+                found[i] = new Side(facing, from, to, wall);
+                beyond.TryAdd((room.Room, wall.Id, next), facing);
+            }
+        }
+
         // Its surfaces, from the heat loss: what faces outside, the ground, an unheated space or a neighbour.
         var elements = new List<SapElement>();
+        var shelters = new SortedDictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         foreach (var room in heated)
-        foreach (var line in room.Lines.Where(line => line.Path != HeatPath.Room && line.Kind != HeatSurface.SlabEdge))
+        foreach (var line in room.Lines.Where(line => line.Kind != HeatSurface.SlabEdge))
         {
-            var u = line.Bare;
-            if (line.Path == HeatPath.Unheated && line.Next is not null) u = 1 / (1 / u + UnheatedResistance);
-            var orientation = line.Facing is { } facing ? ((facing - north) % 360 + 360) % 360 : 180;
             var through = line.Through;
+            var host = through as Wall ?? (through is Opening opening ? document.Find<Wall>(opening.HostWallId) : null);
+            var type = host is null ? null : document.GetWallType(host);
+            var facing = line.Next is null ? new SapFacing(through is Wall && type?.Separating == true ? SapBeyond.Party : SapBeyond.Open)
+                : host is not null && beyond.TryGetValue((room.Room, host.Id, line.Next), out var judged) ? judged
+                : building.Facing(home, line.Next);
+
+            // Its top storey's walls to its ceiling, whatever the heat loss counts them to.
+            var area = Math.Max(0, line.Area - line.Run * Math.Max(0, room.Storey - StoreyHeight(room)));
+            if (facing.What == SapBeyond.Own || area <= 0) continue;
+            if (facing.What == SapBeyond.Party)
+            {
+                // A party wall; a door or a window in one, and a floor or a ceiling between homes, lose nothing (3.6).
+                if (through is Wall && type is not null) elements.Add(new SapElement(line.What, SapSurface.PartyWall, area, PartyU(document, type)) { Source = through });
+                continue;
+            }
+
+            // Table 6e's solid door to an unheated corridor has the corridor in its U-value already.
+            var sheltered = facing.What == SapBeyond.Sheltered;
+            var allowed = line.Kind == HeatSurface.Door && through is Door door && document.FindType<DoorType>(door.TypeId) is { HeatTransferCoefficient: <= 0 };
+            var u = sheltered && !allowed ? 1 / (1 / line.Bare + facing.Resistance) : line.Bare;
+            if (sheltered && !Mine(line.Next)) shelters[line.Next!.ToString()] = facing.Resistance;
+            var orientation = line.Facing is { } way ? ((way - north) % 360 + 360) % 360 : 180;
             switch (line.Kind)
             {
-                case HeatSurface.Wall when through is Wall wall && document.GetWallType(wall) is { Separating: true } party:
-                    elements.Add(new SapElement(line.What, SapSurface.PartyWall, line.Area, PartyU(document, party)) { Source = through });
-                    break;
                 case HeatSurface.Wall:
-                    elements.Add(new SapElement(line.What, SapSurface.Wall, line.Area, u) { Source = through, Orientation = orientation });
+                    elements.Add(new SapElement(line.What, SapSurface.Wall, area, u) { Source = through, Orientation = orientation });
                     break;
                 case HeatSurface.Door:
-                    elements.Add(new SapElement(line.What, SapSurface.Door, line.Area, u) { Source = through, Orientation = orientation });
+                    elements.Add(new SapElement(line.What, SapSurface.Door, area, u) { Source = through, Orientation = orientation });
                     break;
                 case HeatSurface.Window:
                     var (g, frame, light, triple, curtain) = GlazingOf(document, through);
                     var kind = through is RoofWindow or Roof ? line.Tilt is < 1 ? SapSurface.Rooflight : SapSurface.RoofWindow : SapSurface.Window;
-                    elements.Add(new SapElement(line.What, kind, line.Area, u)
+                    elements.Add(new SapElement(line.What, kind, area, u)
                     {
-                        Source = through, Orientation = orientation, Tilt = line.Tilt ?? 90, SolarTransmittance = g, FrameFactor = frame,
-                        LightTransmittance = light, Triple = triple, CurtainWall = curtain
+                        Source = through, Orientation = orientation, Tilt = line.Tilt ?? 90, SolarTransmittance = sheltered ? 0 : g, FrameFactor = frame,
+                        LightTransmittance = light, Triple = triple, CurtainWall = curtain, Indoors = sheltered
                     });
                     break;
                 case HeatSurface.Roof or HeatSurface.CeilingUnderLoft or HeatSurface.Ceiling:
-                    elements.Add(new SapElement(line.What, SapSurface.Roof, line.Area, u) { Source = through, Tilt = 0 });
+                    elements.Add(new SapElement(line.What, SapSurface.Roof, area, u) { Source = through, Tilt = 0 });
                     break;
                 default:
-                    elements.Add(new SapElement(line.What, SapSurface.Floor, line.Area, u) { Source = through, Tilt = 0 });
+                    elements.Add(new SapElement(line.What, SapSurface.Floor, area, u) { Source = through, Tilt = 0 });
                     break;
             }
         }
 
-        // Its junctions and the heat its surfaces hold, room by room round each one's walls.
-        var lengths = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-        void Count(string code, double metres)
-        {
-            if (metres > 1e-6) lengths[code] = lengths.GetValueOrDefault(code) + metres;
-        }
+        foreach (var (room, resistance) in shelters)
+            notes.Add($"{room} is taken as not heated - no heater is drawn in it and no temperature set for it. What is between it and {(name.Length == 0 ? "the home" : name)} loses heat, less a resistance of {resistance:0.0#} m²K/W for the space (Tables 3.1 to 3.3).");
 
-        var heatedRooms = heated.Select(room => room.Room).ToHashSet();
-        var boundaries = building.Rooms.ToDictionary(room => room.Room, room => room.Room.GetBoundary(document));
-        Room? RoomAt(Guid level, Point2D at, Room except) =>
-            boundaries.FirstOrDefault(entry => entry.Key.LevelId == level && !ReferenceEquals(entry.Key, except) && Polygon2D.Contains(entry.Value.Polygon, at)).Key;
+        // Its junctions and the heat its surfaces hold, room by room round each one's walls.
+        var lengths = new Dictionary<(string Code, int Dwellings, double Shelter), double>();
+        void Count(string code, double metres, int dwellings = 1, double shelter = 1)
+        {
+            if (metres > 1e-6) lengths[(code, dwellings, shelter)] = lengths.GetValueOrDefault((code, dwellings, shelter)) + metres;
+        }
 
         double capacity = 0;
         foreach (var room in heated)
         {
-            var boundary = boundaries[room.Room];
+            var boundary = building.Boundaries[room.Room];
             var polygon = boundary.Polygon;
             var turn = Polygon2D.SignedArea(polygon) >= 0 ? 1 : -1;
             var height = StoreyHeight(room);
             var level = LevelOf(room.Room.LevelId);
-            var below = level is null ? null : levels.LastOrDefault(each => each.Elevation < level.Elevation - 1);
-            var bottom = below is null ? Edge.Ground : room.Lines.Any(line => line.Kind == HeatSurface.Floor && line.Path != HeatPath.Room) ? Edge.Exposed : Edge.Within;
+            var below = level is null ? null : building.Next(level.Id, above: false);
             var roofLine = room.Lines.FirstOrDefault(line => line.Kind is HeatSurface.Roof or HeatSurface.CeilingUnderLoft);
             var roof = roofLine?.Through as Roof;
-            var top = roofLine?.Kind == HeatSurface.CeilingUnderLoft ? Edge.Loft
+            var roofed = roofLine?.Kind == HeatSurface.CeilingUnderLoft ? Edge.Loft
                 : roofLine is not null ? roof is not null && roof.Surface(document).IsFlat ? Edge.Flat : Edge.Rafter
-                : room.Lines.Any(line => line.Kind == HeatSurface.Ceiling && line.Path != HeatPath.Room) ? Edge.Flat
                 : Edge.Within;
+            var floored = room.Lines.Any(line => line.Kind == HeatSurface.Floor);
 
-            // What each side is: a wall to a heated room, a party wall, a wall of the envelope - or no wall.
-            var sides = new (bool Envelope, bool Party, Point2D From, Point2D To)[polygon.Count];
-            for (var i = 0; i < polygon.Count && i < boundary.Sides.Count; i++)
+            // What is under its floor and over its ceiling just inside a wall, a step at a time along it: each with its share, and how many homes share the junction there.
+            List<(Edge Edge, int Dwellings, double Share)> Along(Side side, Vector2D inward, Func<Point2D, (Edge, int)?> at)
             {
-                var from = polygon[i];
-                var to = polygon[(i + 1) % polygon.Count];
-                if (boundary.Sides[i] is not { } wall || from.DistanceTo(to) < 1) continue;
+                const int steps = 10;
+                var found = Enumerable.Range(0, steps).Select(i => at(side.From + (side.To - side.From) * ((i + 0.5) / steps) + inward * 150)).OfType<(Edge Edge, int Dwellings)>().ToList();
+                return found.Count == 0 ? new List<(Edge, int, double)> { (Edge.Within, 1, 1) }
+                    : found.GroupBy(each => each).Select(group => (group.Key.Edge, group.Key.Dwellings, (double)group.Count() / found.Count)).ToList();
+            }
+
+            (Edge, int)? Storey(Guid storey, Point2D at, Edge open)
+            {
+                var next = building.RoomAt(storey, at, room.Room);
+                if (next is null) return building.InWall(storey, at) ? null : (open, 1);
+                var facing = building.Facing(home, next);
+                return facing.What switch { SapBeyond.Own => (Edge.Within, 1), SapBeyond.Party => (Edge.Party, facing.Dwellings), _ => (open, 1) };
+            }
+
+            (Edge, int)? Under(Point2D at) => below is null ? (Edge.Ground, 1) : floored ? Storey(below.Id, at, Edge.Exposed) : (Edge.Within, 1);
+            (Edge, int)? Over(Point2D at) => room is { UnderFloor: > 0, FloorOver: { } floor } && (room.UnderFloor >= 1 || floor.Contains(at)) ? Storey(floor.LevelId, at, Edge.Flat) : (roofed, 1);
+
+            var round = sides[room.Room];
+            foreach (var side in round)
+            {
+                if (side is not { Facing: { } facing, Wall: { } wall }) continue;
+                var (from, to) = (side.From, side.To);
                 var length = from.DistanceTo(to) / 1000;
                 var along = (to - from) * (1 / (length * 1000));
                 var outward = new Vector2D(along.Y, -along.X) * turn;
                 var curtain = document.FindType<CurtainWallType>(wall.TypeId);
                 var type = document.GetWallType(wall);
-                var width = type?.Width ?? 0;
-                var middle = new Point2D((from.X + to.X) / 2, (from.Y + to.Y) / 2);
-                var next = RoomAt(room.Room.LevelId, middle + outward * (width + 150), room.Room);
-                var party = type?.Separating == true;
-                var envelope = !party && (next is null || !heatedRooms.Contains(next));
-                sides[i] = (envelope, party, from, to);
 
                 // The heat it holds: an inside wall from both faces, as each room sees its own; the envelope's from inside.
-                var openings = OpeningsIn(document, wall, type, from, to, envelope);
+                var openings = OpeningsIn(document, wall, type, from, to, side.Envelope);
                 var net = Math.Max(0, length * height - openings.Sum(opening => opening.Width * opening.Height));
                 if (curtain is null && type is not null)
-                    capacity += net * (envelope || party ? Kappa(document, type.Structure, fromStart: false)
+                    capacity += net * (side.Envelope || side.Party ? Kappa(document, type.Structure, fromStart: false)
                         : (Kappa(document, type.Structure, true) + Kappa(document, type.Structure, false)) / 2);
+                if (facing.What == SapBeyond.Own) continue;
 
-                if (party)
+                var bottom = Along(side, outward * -1, Under);
+                var top = Along(side, outward * -1, Over);
+                if (side.Party)
                 {
-                    Count(bottom switch { Edge.Ground => "P1", Edge.Exposed => "P7", _ => "P2" }, length);
-                    if (top is Edge.Loft or Edge.Flat) Count("P4", length);
-                    else if (top == Edge.Rafter) Count("P5", roof is null ? length : SlopedLength(document, roof, from, to, outward * -50));
+                    foreach (var (edge, _, share) in bottom)
+                        Count(edge switch { Edge.Ground => "P1", Edge.Exposed => "P7", Edge.Party => "P3", _ => "P2" }, length * share, facing.Dwellings);
+                    foreach (var (edge, _, share) in top)
+                        if (edge is Edge.Loft or Edge.Flat) Count("P4", length * share, facing.Dwellings);
+                        else if (edge == Edge.Rafter) Count("P5", share * (roof is null ? length : SlopedLength(document, roof, from, to, outward * -50)), facing.Dwellings);
+                        else if (edge == Edge.Party) Count("P3", length * share, facing.Dwellings);
                     continue;
                 }
 
-                if (!envelope) continue;
-
                 // Round its windows and doors - none counted in curtain walling, whose U-value has them.
-                foreach (var (width2, height2, window) in openings)
+                var shelter = facing.Shelter;
+                foreach (var (wide, high, window) in openings)
                 {
-                    Count("E2", width2);
-                    if (window) Count("E3", width2);
-                    Count("E4", 2 * height2);
+                    Count("E2", wide, 1, shelter);
+                    if (window) Count("E3", wide, 1, shelter);
+                    Count("E4", 2 * high, 1, shelter);
                 }
 
-                Count(bottom switch { Edge.Ground => "E5", Edge.Exposed => "E20", _ => "E6" }, length);
-                switch (top)
-                {
-                    case Edge.Loft or Edge.Rafter when roof is not null && Gable(document, roof, from, to, outward * -50):
-                        Count(top == Edge.Loft ? "E12" : "E13", top == Edge.Loft ? length : SlopedLength(document, roof, from, to, outward * -50));
-                        break;
-                    case Edge.Loft:
-                        Count("E10", length);
-                        break;
-                    case Edge.Rafter:
-                        Count("E11", length);
-                        break;
-                    case Edge.Flat:
-                        Count("E14", length);
-                        break;
-                }
+                foreach (var (edge, dwellings, share) in bottom)
+                    Count(edge switch { Edge.Ground => "E5", Edge.Exposed => "E20", Edge.Party => "E7", _ => "E6" }, length * share, dwellings, shelter);
+                foreach (var (edge, dwellings, share) in top)
+                    switch (edge)
+                    {
+                        case Edge.Loft or Edge.Rafter when roof is not null && Gable(document, roof, from, to, outward * -50):
+                            Count(edge == Edge.Loft ? "E12" : "E13", share * (edge == Edge.Loft ? length : SlopedLength(document, roof, from, to, outward * -50)), 1, shelter);
+                            break;
+                        case Edge.Loft:
+                            Count("E10", length * share, 1, shelter);
+                            break;
+                        case Edge.Rafter:
+                            Count("E11", length * share, 1, shelter);
+                            break;
+                        case Edge.Flat:
+                            Count("E14", length * share, 1, shelter);
+                            break;
+                        case Edge.Party:
+                            Count("E7", length * share, dwellings, shelter);
+                            break;
+                    }
             }
 
-            // Its corners: two walls of the envelope meeting - outward, or turned in - and a party wall meeting the envelope.
-            for (var i = 0; i < sides.Length; i++)
+            // Its corners: two walls of the envelope meeting - outward, or turned in - and a party wall meeting the envelope, square on or, staggered, in one line.
+            for (var i = 0; i < round.Length; i++)
             {
-                var before = sides[(i - 1 + sides.Length) % sides.Length];
-                var after = sides[i];
-                if (before.From == before.To || after.From == after.To) continue;
+                var before = round[(i - 1 + round.Length) % round.Length];
+                var after = round[i];
+                if (before.Wall is null || after.Wall is null) continue;
+                var a = before.To - before.From;
+                var b = after.To - after.From;
+                var cross = turn * (a.X * b.Y - a.Y * b.X) / (a.Length * b.Length);
                 if (before.Envelope && after.Envelope)
                 {
-                    var a = before.To - before.From;
-                    var b = after.To - after.From;
-                    var cross = turn * (a.X * b.Y - a.Y * b.X) / (a.Length * b.Length);
-                    if (Math.Abs(cross) < 0.1) continue;
-                    Count(cross > 0 ? "E16" : "E17", height);
+                    if (Math.Abs(cross) >= 0.1) Count(cross > 0 ? "E16" : "E17", height, 1, Math.Max(before.Facing!.Value.Shelter, after.Facing!.Value.Shelter));
                 }
                 else if (before.Envelope && after.Party || before.Party && after.Envelope)
-                    Count("E18", height);
+                {
+                    var (party, outer) = before.Party ? (before, after) : (after, before);
+                    Count(Math.Abs(cross) < 0.1 ? "E25" : "E18", height, party.Facing!.Value.Dwellings, outer.Facing!.Value.Shelter);
+                }
             }
 
             // Its floor's top and its ceiling's underside.
             var centre = boundary.Centroid;
-            if (document.All<Floor>().FirstOrDefault(slab => slab.LevelId == room.Room.LevelId && slab.Contains(centre)) is { } floor
-                && document.FindType<SlabType>(floor.TypeId) is { } floorType)
+            if (document.All<Floor>().FirstOrDefault(slab => slab.LevelId == room.Room.LevelId && slab.Contains(centre)) is { } underfoot
+                && document.FindType<SlabType>(underfoot.TypeId) is { } floorType)
                 capacity += room.Area * Kappa(document, floorType.Structure, fromStart: true);
             var floorLevel = (level?.Elevation ?? 0) + room.Room.BaseOffset;
-            if (RoomHeadroom.Over(document, floorLevel, centre, RoomHeadroom.Covers(document, room.Room, polygon))?.By is { } over
-                && document.FindType<SlabType>(over.TypeId) is { } overType)
+            if (RoomHeadroom.Over(document, floorLevel, centre, RoomHeadroom.Covers(document, room.Room, polygon))?.By is { } overhead
+                && document.FindType<SlabType>(overhead.TypeId) is { } overType)
                 capacity += room.Area * Kappa(document, overType.Structure, fromStart: false);
 
             // Round its roof windows, and a rooflight's kerb.
@@ -259,19 +490,26 @@ public static class SapSurvey
         }
 
         // What the heat loss could not find out - a U-value not given, a floor missing - said once each.
-        foreach (var note in heated.SelectMany(room => room.Notes.Select(note => $"{room.Name}: {note}")).Distinct().Take(12))
+        foreach (var note in heated.SelectMany(room => room.Notes.Where(note => !note.EndsWith(HeatLoss.AsItsWall, StringComparison.Ordinal)).Select(note => $"{room.Name}: {note}")).Distinct().Take(12))
             notes.Add(char.ToUpperInvariant(note[0]) + note[1..] + ".");
 
         var thermalMass = capacity > 0 ? capacity / floorArea : 250;
         if (capacity <= 0) notes.Add("The heat the walls and floors hold could not be worked out from their layers: a medium thermal mass, 250 kJ/m²K, is taken.");
 
-        double Psi(string code) =>
-            settings.Psi.TryGetValue(code, out var own) ? own
-            : SapJunctions.All.TryGetValue(code, out var junction) ? settings.Bridging == ThermalBridging.Defaults ? junction.Default : junction.Reference
-            : 0;
+        // A junction's own ψ and Table K1's are the whole junction's, shared by the homes it is between; Table R2's are each home's (its notes a and c).
+        SapJunction Junction(string code, int dwellings, double shelter, double length)
+        {
+            var known = SapJunctions.All.TryGetValue(code, out var junction);
+            var own = settings.Psi.TryGetValue(code, out var given);
+            var each = !own && settings.Bridging != ThermalBridging.Defaults;
+            return new SapJunction(code, known ? junction.What : code, length, own ? given : !known ? 0 : each ? junction.Reference : junction.Default) { Dwellings = each ? 1 : dwellings, Shelter = shelter };
+        }
+
         var junctions = settings.Bridging == ThermalBridging.YValue
             ? new List<SapJunction>()
-            : lengths.OrderBy(entry => entry.Key).Select(entry => new SapJunction(entry.Key, SapJunctions.All.TryGetValue(entry.Key, out var junction) ? junction.What : entry.Key, entry.Value, Psi(entry.Key))).ToList();
+            : lengths.OrderBy(entry => entry.Key.Code).ThenByDescending(entry => entry.Key.Shelter).ThenBy(entry => entry.Key.Dwellings)
+                .Select(entry => Junction(entry.Key.Code, entry.Key.Dwellings, entry.Key.Shelter, entry.Value))
+                .GroupBy(junction => (junction.Code, junction.Dwellings, junction.Shelter)).Select(group => group.First() with { Length = group.Sum(junction => junction.Length) }).ToList();
         notes.Add(settings.Bridging switch
         {
             ThermalBridging.ReferenceDetails => "Each junction is taken at the notional home's ψ (Table R2): the details are to be designed and calculated to achieve them, or their own ψ given.",
@@ -279,19 +517,21 @@ public static class SapSurvey
             _ => $"The thermal bridges are taken as a y-value of {settings.YValue:0.00} W/m²K over the area facing outside."
         });
 
-        var (ventilation, fanPower, recovery, fans, central) = VentilationOf(document, notes);
-        var chimneys = document.All<Chimney>().Count();
+        // Its services: the fittings in its rooms, and what serves them - or all there are, where it is the building's one home.
+        var fittings = building.Pieces.Where(entry => name.Length == 0 || Mine(entry.Room)).ToList();
+        var (ventilation, fanPower, recovery, fans, central) = VentilationOf(building, fittings, notes);
+        var chimneys = document.All<Chimney>().Count(chimney => name.Length == 0 || Mine(Beside(building, chimney)));
         if (chimneys > 0) notes.Add($"{chimneys} chimney{(chimneys == 1 ? " is" : "s are")} taken as open, 80 m³/h each - Approved Document L 2026 asks for no chimney or flue without an appliance.");
 
-        var (heating, source) = HeatingOf(document, heated, boundaries, notes);
+        var (heating, source) = HeatingOf(building, name, heated, fittings, notes);
         var showers = new List<SapShower>();
         var baths = 0;
         double lumens = 0, watts = 0;
-        foreach (var component in document.All<Component>())
+        var warm = heated.Select(room => room.Room).ToHashSet();
+        foreach (var (_, type, room) in fittings)
         {
-            if (document.FindType<ComponentType>(component.TypeId) is not { } type) continue;
-            if (!heated.Any(room => RoomsOf.Holds(document, room.Room, boundaries[room.Room].Polygon, component))) continue;
-            if (type.Form == ComponentForm.Shower) showers.Add(new SapShower(type.FlowRate > 0 ? type.FlowRate : DefaultShowerFlow(document, source), type.Load > 0 ? type.Load / 1000 : 0));
+            if (room is null || !warm.Contains(room)) continue;
+            if (type.Form == ComponentForm.Shower) showers.Add(new SapShower(type.FlowRate > 0 ? type.FlowRate : DefaultShowerFlow(fittings, source), type.Load > 0 ? type.Load / 1000 : 0));
             else if (type.Form == ComponentForm.Bath) baths++;
             else if (type.Kind == BuiltInCategory.LightingFixtures)
             {
@@ -301,50 +541,65 @@ public static class SapSurvey
         }
 
         if (lumens <= 0) notes.Add("No fixed lights are drawn: SAP's allowance for a home without them is taken (L5b), at 21.3 lm/W.");
-        var hotWater = HotWaterOf(document, heating, source, notes);
-
-        // Its solar arrays: on each roof that has one, the face turned most to the south.
-        var arrays = new List<SapPhotovoltaic>();
-        foreach (var roof in document.All<Roof>().Where(roof => roof.SolarPeakPower > 0))
-        {
-            var (orientation, tilt, area) = ArrayOn(document, roof, north);
-            var shading = roof.SolarOvershading switch
-            {
-                PvOvershading.Modest => 0.8,
-                PvOvershading.Significant => 0.5,
-                PvOvershading.Heavy => 0.35,
-                PvOvershading.Severe => 0.2,
-                _ => 1.0
-            };
-            arrays.Add(new SapPhotovoltaic(document.FindType<SlabType>(roof.TypeId)?.Name ?? "Roof", roof.SolarPeakPower, orientation, tilt, shading) { Source = roof });
-            if (area > 0 && roof.SolarPeakPower / 0.22 > area)
-                notes.Add($"{roof.SolarPeakPower:0.##} kWp wants about {roof.SolarPeakPower / 0.22:0} m² of panels at 0.22 kWp/m², more than the {area:0} m² of the roof's face it is on.");
-        }
+        var hotWater = HotWaterOf(building, fittings, heating, notes);
 
         var cooling = source is { } cooler && document.FindType<ComponentType>(cooler.TypeId) is { CoolingOutput: > 0 };
         if (cooling) notes.Add("The heat pump cools as well: the whole home is taken as cooled, at SAP's SEER for an unknown class, 4.3 (Table 10c).");
 
-        var home = new SapDwelling
+        // A flat: another part of the building over it or under it. A home named in its rooms is told by that; one on its own by what is set.
+        var (block, divided) = building.Named ? building.Stack(home) : (0, false);
+        var flat = settings.Flat || divided;
+        var between = AgainstNeighbours(sides.Values.SelectMany(each => each).ToList());
+        if (between > settings.ShelteredSides) notes.Add($"{(between == 1 ? "One of its sides is" : $"{between} of its sides are")} against the rest of the building all the way across: {(between == 1 ? "it is" : "they are")} taken as sheltered (2.6), more than the {settings.ShelteredSides} set.");
+
+        var rated = new SapDwelling
         {
-            FloorArea = floorArea, Volume = volume, Storeys = Math.Max(1, storeys.Count), Flat = settings.Flat, LivingArea = living.Area, GroundFloorArea = groundFloor,
+            FloorArea = floorArea, Volume = volume, Storeys = Math.Max(1, storeys.Count), Flat = flat, BlockStoreys = flat ? block : 0, LivingArea = living.Area, GroundFloorArea = groundFloor,
             Elements = elements, Junctions = junctions, YValue = settings.YValue, ThermalMass = thermalMass,
-            ShelteredSides = settings.ShelteredSides, Overshading = settings.Overshading, AirPermeability = project.AirPermeability,
+            ShelteredSides = Math.Max(settings.ShelteredSides, between), Overshading = settings.Overshading, AirPermeability = project.AirPermeability,
             Ventilation = ventilation, SpecificFanPower = fanPower, HeatRecovery = recovery, CentralExtract = central, OpenChimneys = chimneys, IntermittentFans = fans,
             Heating = heating, HotWater = hotWater, Showers = showers, Baths = baths, WaterTarget = true,
             WasteWaterRecovery = settings.WasteWaterRecovery, WasteWaterUtilisation = settings.WasteWaterUtilisation,
-            LightingLumens = lumens, LightingWatts = watts, Photovoltaics = arrays, Battery = settings.Battery,
+            LightingLumens = lumens, LightingWatts = watts,
             CooledFraction = cooling ? 1 : 0, Seer = cooling ? 4.3 : 0
         };
 
         // A heat pump with no cylinder drawn: one sized to the hot water used, its loss as for one not specified.
         if (heating.Source == SapHeatSource.HeatPump && hotWater.CylinderVolume <= 0)
         {
-            var sized = Math.Round(SapCalculation.HotWaterDemand(home).OrderBy(litres => litres).ElementAt(8));
-            home = home with { HotWater = hotWater with { CylinderVolume = sized, HeatPumpInUse = 0.60 } };
+            var sized = Math.Round(SapCalculation.HotWaterDemand(rated).OrderBy(litres => litres).ElementAt(8));
+            rated = rated with { HotWater = hotWater with { CylinderVolume = sized, HeatPumpInUse = 0.60 } };
             notes.Add($"No hot water cylinder is drawn for the heat pump: one of {sized:0} litres, the hot water used on a busy day, is taken, with SAP's in-use factor for a cylinder not specified (Table N8).");
         }
 
-        return new SapModel(home, notes);
+        return new SapModel(rated, notes) { Name = name, Block = building.Named && flat };
+    }
+
+    /// <summary>
+    /// How many of a home's four sides are against its neighbours the whole way across - a party wall, or a common stair or corridor - and so sheltered (2.6): its
+    /// walls facing outside, and those not, by the way they face.
+    /// </summary>
+    private static int AgainstNeighbours(IReadOnlyList<Side> sides)
+    {
+        var walls = sides.Where(side => side.Facing is { What: not SapBeyond.Own } && side.From.DistanceTo(side.To) > 1).ToList();
+        if (walls.Count == 0) return 0;
+        double Way(Side side) => Math.Atan2(side.To.Y - side.From.Y, side.To.X - side.From.X) * 180 / Math.PI;
+        var straight = Way(walls.MaxBy(side => side.From.DistanceTo(side.To)));
+        return walls.GroupBy(side => ((int)Math.Round((Way(side) - straight) / 90) % 4 + 4) % 4).Count(facing =>
+        {
+            var open = facing.Where(side => side.Facing!.Value.What == SapBeyond.Open).Sum(side => side.From.DistanceTo(side.To));
+            return open < 0.05 * facing.Sum(side => side.From.DistanceTo(side.To));
+        });
+    }
+
+    /// <summary>The room a chimney's hearth is in: round it, or beside it where it is built into a wall.</summary>
+    private static Room? Beside(SapBuilding building, Chimney chimney)
+    {
+        var turn = chimney.Angle * Math.PI / 180;
+        var (along, across) = (new Vector2D(Math.Cos(turn), Math.Sin(turn)), new Vector2D(-Math.Sin(turn), Math.Cos(turn)));
+        var (wide, deep) = (chimney.Width / 2 + 150, chimney.Depth / 2 + 150);
+        return new[] { along * 0, across * deep, across * -deep, along * wide, along * -wide }
+            .Select(off => building.RoomAt(chimney.LevelId, chimney.Location + off, None)).FirstOrDefault(room => room is not null);
     }
 
     /// <summary>
@@ -357,11 +612,14 @@ public static class SapSurvey
         var outlines = rooms.Where(room => level is null || room.Room.LevelId == level)
             .GroupBy(room => room.Room.LevelId)
             .ToDictionary(storey => storey.Key, storey => storey.Select(room => room.Room.GetBoundary(document).Polygon).ToList());
+        var boxes = outlines.ToDictionary(storey => storey.Key, storey => storey.Value.SelectMany(polygon => polygon).Aggregate(BoundingBox2D.Empty, (box, point) => box.Include(point)));
         double area = 0;
         foreach (var wall in document.Walls.Where(wall => outlines.ContainsKey(wall.LevelId) && wall.Length >= 1))
         {
             if (document.FindType<CurtainWallType>(wall.TypeId) is not null || document.GetWallType(wall) is not { } type) continue;
             if (type.Function == WallFunction.Exterior || type.Separating) continue;
+            var (reached, box) = (ModelCache.Bounds(wall).Expand(type.Width + 200), boxes[wall.LevelId]);
+            if (reached.MaxX < box.MinX || reached.MinX > box.MaxX || reached.MaxY < box.MinY || reached.MinY > box.MaxY) continue;
             bool In(Point2D point) => outlines[wall.LevelId].Any(polygon => Polygon2D.Contains(polygon, point));
 
             // Along it a step at a time: the share of it with a room either side.
@@ -494,51 +752,78 @@ public static class SapSurvey
         }
     }
 
+    /// <summary>How many homes have fittings on the systems of these kinds a source feeds.</summary>
+    private static int Serves(SapBuilding building, Component source, params SystemKind[] kinds) =>
+        building.Document.All<MepSystem>().Where(system => kinds.Contains(system.Kind) && system.SourceId == source.Id)
+            .SelectMany(system => MepSystems.MembersOf(building.Document, system)).Select(member => building.Pieces.FirstOrDefault(entry => entry.Piece == member).Room).OfType<Room>()
+            .Select(building.HomeOf).Where(home => home >= 0).Distinct().Count();
+
     /// <summary>How the home is ventilated, its fans' specific fan power and a heat recovery unit's efficiency, and the intermittent fans and hoods extracting outside.</summary>
-    private static (SapVentilation Kind, double FanPower, double Recovery, int Fans, bool Central) VentilationOf(BimDocument document, List<string> notes)
+    private static (SapVentilation Kind, double FanPower, double Recovery, int Fans, bool Central) VentilationOf(
+        SapBuilding building, IReadOnlyList<(Component Piece, ComponentType Type, Room? Room)> fittings, List<string> notes)
     {
-        var types = document.All<Component>().Select(component => document.FindType<ComponentType>(component.TypeId)).OfType<ComponentType>().ToList();
+        var document = building.Document;
+        var pieces = fittings.Select(entry => entry.Piece).ToHashSet();
+        var types = fittings.Select(entry => entry.Type).ToList();
         var intermittent = types.Count(type => type.Form == ComponentForm.ExtractFan && type.ContinuousRate <= 0 || type.Form == ComponentForm.CookerHood && type.ExtractRate > 0);
-        switch (Ventilation.TypeOf(document))
+
+        // The unit its valves are on, wherever that stands.
+        ComponentType? On(IReadOnlyList<Component> units, SystemKind kind)
         {
-            case VentilationType.HeatRecovery:
-                var unit = Ventilation.Units(document).Select(each => document.FindType<ComponentType>(each.TypeId)).OfType<ComponentType>().FirstOrDefault();
-                if (unit is null || unit.SpecificFanPower <= 0) notes.Add("The heat recovery unit's specific fan power is not given: SAP's default, 2.0 W/(l/s), is taken (Table 4g).");
-                return (SapVentilation.HeatRecovery, unit?.SpecificFanPower ?? 0, unit?.HeatRecovery ?? 0, intermittent, false);
-            case VentilationType.ContinuousExtract:
-                var central = Ventilation.ExtractUnits(document).Select(each => document.FindType<ComponentType>(each.TypeId)).OfType<ComponentType>().FirstOrDefault();
-                var decentralised = types.Where(type => type is { Form: ComponentForm.ExtractFan, ContinuousRate: > 0, SpecificFanPower: > 0 }).Select(type => type.SpecificFanPower).DefaultIfEmpty(0).Average();
-                var power = central?.SpecificFanPower > 0 ? central.SpecificFanPower : decentralised;
-                if (power <= 0) notes.Add("The extract fans' specific fan power is not given: SAP's default, 0.8 W/(l/s), is taken (Table 4g).");
-                return (SapVentilation.Extract, power, 0, intermittent, central is not null);
-            default:
-                return (SapVentilation.Natural, 0, 0, intermittent, false);
+            if (units.FirstOrDefault(unit => MepSystems.FedBy(document, unit, kind).Any(system => MepSystems.MembersOf(document, system).Any(pieces.Contains))) is not { } on) return null;
+            var type = document.FindType<ComponentType>(on.TypeId);
+            if (Serves(building, on, kind) is > 1 and var homes) notes.Add($"{type?.Name} ventilates {homes} homes: its fan power and any heat recovery are taken as given, for each of them alike.");
+            return type;
         }
+
+        if (On(Ventilation.Units(document), SystemKind.SupplyAir) is { } recovering)
+        {
+            if (recovering.SpecificFanPower <= 0) notes.Add("The heat recovery unit's specific fan power is not given: SAP's default, 2.0 W/(l/s), is taken (Table 4g).");
+            return (SapVentilation.HeatRecovery, recovering.SpecificFanPower, recovering.HeatRecovery, intermittent, false);
+        }
+
+        var central = On(Ventilation.ExtractUnits(document), SystemKind.ExtractAir);
+        var continuous = types.Where(type => type is { Form: ComponentForm.ExtractFan, ContinuousRate: > 0 }).ToList();
+        if (central is null && continuous.Count == 0) return (SapVentilation.Natural, 0, 0, intermittent, false);
+        var decentralised = continuous.Where(type => type.SpecificFanPower > 0).Select(type => type.SpecificFanPower).DefaultIfEmpty(0).Average();
+        var power = central?.SpecificFanPower > 0 ? central.SpecificFanPower : decentralised;
+        if (power <= 0) notes.Add("The extract fans' specific fan power is not given: SAP's default, 0.8 W/(l/s), is taken (Table 4g).");
+        return (SapVentilation.Extract, power, 0, intermittent, central is not null);
     }
 
     /// <summary>What heats the home - its heat pump or boiler, or electric heaters where none is drawn - with its efficiencies, emitters and controls.</summary>
-    private static (SapHeating Heating, Component? Source) HeatingOf(BimDocument document, List<RoomHeatLoss> heated, IReadOnlyDictionary<Room, RoomBoundaryResult> boundaries, List<string> notes)
+    private static (SapHeating Heating, Component? Source) HeatingOf(
+        SapBuilding building, string name, List<RoomHeatLoss> heated, IReadOnlyList<(Component Piece, ComponentType Type, Room? Room)> fittings, List<string> notes)
     {
-        var sources = document.All<MepSystem>().Where(system => system.Kind == SystemKind.Heating)
-            .Select(zone => MepSystems.SourceOf(document, zone)).OfType<Component>().Distinct()
-            .Concat(document.All<Component>().Where(component => document.FindType<ComponentType>(component.TypeId)?.Form is ComponentForm.HeatPump or ComponentForm.Boiler))
+        // The zones its radiators are on and what feeds them - an outside unit stands in no room of its own - or a heat pump or a boiler in it.
+        var document = building.Document;
+        var pieces = fittings.Select(entry => entry.Piece).ToHashSet();
+        var zoned = document.All<MepSystem>().Where(system => system.Kind == SystemKind.Heating).ToList();
+        var on = zoned.Where(system => name.Length == 0 || MepSystems.MembersOf(document, system).Any(pieces.Contains)).ToList();
+        var sources = on.Select(zone => MepSystems.SourceOf(document, zone)).OfType<Component>()
+            .Concat(fittings.Where(entry => entry.Type.Form is ComponentForm.HeatPump or ComponentForm.Boiler).Select(entry => entry.Piece))
             .Distinct().ToList();
         var source = sources.FirstOrDefault(each => document.FindType<ComponentType>(each.TypeId)?.Form == ComponentForm.HeatPump)
                      ?? sources.FirstOrDefault(each => document.FindType<ComponentType>(each.TypeId)?.Form == ComponentForm.Boiler);
         var type = source is null ? null : document.FindType<ComponentType>(source.TypeId);
         if (type is null)
         {
-            notes.Add("No heat pump or boiler is drawn: direct-acting electric heaters with their own thermostats are taken, as SAP does for a new home with no heating given (9.1).");
+            var loose = name.Length == 0 ? null : building.Pieces.FirstOrDefault(entry => entry.Type.Form is ComponentForm.HeatPump or ComponentForm.Boiler
+                && (entry.Room is null || building.HomeOf(entry.Room) < 0) && zoned.All(system => system.SourceId != entry.Piece.Id)).Type?.Name;
+            if (loose is not null) notes.Add($"{loose} stands outside the homes and feeds no heating zone, so which home it heats is not known: put {name}'s radiators on a zone it feeds if it is this one.");
+            notes.Add($"No heat pump or boiler is drawn{(name.Length == 0 ? string.Empty : $" for {name}")}: direct-acting electric heaters with their own thermostats are taken, as SAP does for a new home with no heating given (9.1).");
             return (new SapHeating(SapHeatSource.DirectElectric, "Direct-acting electric heaters") { ControlType = 3, Controls = "Appliance thermostats" }, null);
         }
 
+        if (Serves(building, source!, SystemKind.Heating) is > 1 and var homes)
+            notes.Add($"{type.Name} heats {homes} homes: a communal heat network, whose pipes' losses SAP works on a worksheet of its own (9b to 12b), against a notional home on a network too. That is not done here - it is taken as this home's own.");
+
         // Its emitters and controls: thermostats in its rooms, its zones, radiators with TRVs or floors heated.
-        var components = document.All<Component>().Select(component => (Component: component, Type: document.FindType<ComponentType>(component.TypeId))).Where(entry => entry.Type is not null).ToList();
-        bool In(Component component) => heated.Any(room => RoomsOf.Holds(document, room.Room, boundaries[room.Room].Polygon, component));
-        var thermostats = components.Count(entry => entry.Type!.Form == ComponentForm.Thermostat && In(entry.Component));
-        var zones = document.All<MepSystem>().Count(system => system.Kind == SystemKind.Heating);
-        var radiators = components.Any(entry => entry.Type!.Form is ComponentForm.Radiator or ComponentForm.TowelRail);
-        var floorHeated = heated.Where(room => components.Any(entry => entry.Type!.Form == ComponentForm.UnderfloorHeating && RoomsOf.Holds(document, room.Room, boundaries[room.Room].Polygon, entry.Component))).Sum(room => room.Area);
+        var warm = heated.Select(room => room.Room).ToHashSet();
+        var thermostats = fittings.Count(entry => entry.Type.Form == ComponentForm.Thermostat && entry.Room is { } room && warm.Contains(room));
+        var zones = on.Count;
+        var radiators = fittings.Any(entry => entry.Type.Form is ComponentForm.Radiator or ComponentForm.TowelRail);
+        var floorHeated = heated.Where(room => fittings.Any(entry => entry.Type.Form == ComponentForm.UnderfloorHeating && entry.Room == room.Room)).Sum(room => room.Area);
         var heatPump = type.Form == ComponentForm.HeatPump;
         var (control, controls) = thermostats >= 2 && zones >= 2 ? (3, "Time and temperature zone control")
             : thermostats >= 1 && radiators ? (2, "Programmer, room thermostat and TRVs")
@@ -564,14 +849,24 @@ public static class SapSurvey
     }
 
     /// <summary>A shower's flow where its own is not given (Table J4): 11 l/min from a combi or an unvented cylinder, 9 otherwise.</summary>
-    private static double DefaultShowerFlow(BimDocument document, Component? source) =>
-        source is not null || document.All<Component>().Any(component => document.FindType<ComponentType>(component.TypeId)?.Form == ComponentForm.HotWaterCylinder) ? 11 : 9;
+    private static double DefaultShowerFlow(IReadOnlyList<(Component Piece, ComponentType Type, Room? Room)> fittings, Component? source) =>
+        source is not null || fittings.Any(entry => entry.Type.Form == ComponentForm.HotWaterCylinder) ? 11 : 9;
 
     /// <summary>What heats the hot water, and its cylinder: its volume and its maker's declared loss.</summary>
-    private static SapHotWater HotWaterOf(BimDocument document, SapHeating heating, Component? source, List<string> notes)
+    private static SapHotWater HotWaterOf(SapBuilding building, IReadOnlyList<(Component Piece, ComponentType Type, Room? Room)> fittings, SapHeating heating, List<string> notes)
     {
-        var cylinder = document.All<Component>().Select(component => document.FindType<ComponentType>(component.TypeId)).OfType<ComponentType>()
-            .FirstOrDefault(type => type.Form == ComponentForm.HotWaterCylinder);
+        // Its own cylinder, or the one elsewhere its taps are on.
+        var document = building.Document;
+        var pieces = fittings.Select(entry => entry.Piece).ToHashSet();
+        var cylinder = fittings.FirstOrDefault(entry => entry.Type.Form == ComponentForm.HotWaterCylinder).Type;
+        if (cylinder is null && document.All<MepSystem>().Where(system => system.Kind == SystemKind.HotWater && MepSystems.MembersOf(document, system).Any(pieces.Contains))
+                .Select(system => MepSystems.SourceOf(document, system)).OfType<Component>().FirstOrDefault(each => document.FindType<ComponentType>(each.TypeId)?.Form == ComponentForm.HotWaterCylinder) is { } shared)
+        {
+            cylinder = document.FindType<ComponentType>(shared.TypeId);
+            if (Serves(building, shared, SystemKind.HotWater) is > 1 and var homes)
+                notes.Add($"{cylinder?.Name} serves {homes} homes: community hot water, which SAP works as a heat network's. That is not done here - it is taken as this home's own.");
+        }
+
         var volume = cylinder is null ? 0 : cylinder.Capacity > 0 ? cylinder.Capacity
             : Regex.Match(cylinder.Name, @"(\d+(?:\.\d+)?)\s*(l|litre|litres)\b", RegexOptions.IgnoreCase) is { Success: true } said ? double.Parse(said.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)
             : Regex.Match(cylinder.Name, @"(\d+(?:\.\d+)?)\s*gal", RegexOptions.IgnoreCase) is { Success: true } gallons ? double.Parse(gallons.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) * Units.LitresPerGallon

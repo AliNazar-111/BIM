@@ -776,6 +776,8 @@ public static class Ifc2x3Export
                 Ramp ramp => Ramps.TypeOf(_document, ramp).Name,
                 Railing railing => Railings.TypeOf(_document, railing).Name,
                 Chimney chimney => Chimneys.TypeOf(_document, chimney).Name,
+                SlabFraming framing => SlabFramings.Description(_document, framing),
+                WallFraming framing => $"Studs {framing.Section} at {framing.Spacing:0}",
                 _ => System.Text.RegularExpressions.Regex.Replace(element.GetType().Name, "(?<=[a-z])(?=[A-Z])", " ")
             };
 
@@ -801,6 +803,20 @@ public static class Ifc2x3Export
                     Set(assembly);
                     assembly.PredefinedType = Xbim.Ifc2x3.ProductExtension.IfcElementAssemblyTypeEnum.TRUSS;
                     assembly.AssemblyPlace = Xbim.Ifc2x3.ProductExtension.IfcAssemblyPlaceEnum.NOTDEFINED;
+                }),
+                // A joist layout or a floor's, roof's or wall's frame the same, its timbers one body: a grid of joists, or a kind of its own (round 251).
+                BeamSystem or SlabFraming or WallFraming => New<Xbim.Ifc2x3.ProductExtension.IfcElementAssembly>(assembly =>
+                {
+                    Set(assembly);
+                    var kind = element switch
+                    {
+                        WallFraming => "STUD_WALL",
+                        SlabFraming framing when SlabFramings.Host(_document, framing) is Roof roof && SlabFramings.IsPitched(_document, roof) => "ROOF_FRAME",
+                        _ => null
+                    };
+                    assembly.PredefinedType = kind is null ? Xbim.Ifc2x3.ProductExtension.IfcElementAssemblyTypeEnum.BEAM_GRID : Xbim.Ifc2x3.ProductExtension.IfcElementAssemblyTypeEnum.USERDEFINED;
+                    if (kind is not null) assembly.ObjectType = kind;
+                    assembly.AssemblyPlace = Xbim.Ifc2x3.ProductExtension.IfcAssemblyPlaceEnum.SITE;
                 }),
                 Column => New<IfcColumn>(Set),
                 Roof => New<IfcRoof>(Set),

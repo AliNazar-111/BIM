@@ -13,6 +13,18 @@ public enum ThermalBridging
 }
 
 /// <summary>
+/// Where a block of flats' solar arrays go, as SAP's Appendix M1 shares them: to the landlord's supply - each flat credited with its share of the
+/// building's floor, towards its emissions and primary energy and not its costs (case c); to each flat's own supply (case a); or straight to every
+/// flat with no grid or landlord's connection of their own, so none is sold (case b).
+/// </summary>
+public enum SolarSupply
+{
+    Landlord,
+    EachHome,
+    SharedDirectly
+}
+
+/// <summary>
 /// What the energy rating asks of a project that its model does not say: how sheltered it is and how
 /// shaded its windows are, how its thermal bridges are taken, any waste water heat recovery on its
 /// showers, a battery for its solar electricity, and whether it is a flat.
@@ -36,10 +48,13 @@ public sealed class EnergySettings
     public double WasteWaterRecovery { get; set; }
     public double WasteWaterUtilisation { get; set; } = 0.98;
 
-    /// <summary>A battery's usable capacity for the solar electricity, kWh; none at 0.</summary>
+    /// <summary>A battery's usable capacity for the solar electricity, kWh; none at 0 - a building's of several homes, shared as its arrays are.</summary>
     public double Battery { get; set; }
 
-    /// <summary>Whether the home is a flat - its solar array sized to its share of the block's ground floor.</summary>
+    /// <summary>Where a block of flats' solar arrays go.</summary>
+    public SolarSupply SolarSupply { get; set; }
+
+    /// <summary>Whether the home is a flat - its solar array sized to its share of the block's ground floor. Homes named in their rooms are found to be flats by what is over and under them.</summary>
     public bool Flat { get; set; }
 
     /// <summary>Where the home is for Approved Document O - by its postcode, here or in the project's address, or as set.</summary>
@@ -70,7 +85,7 @@ public sealed class EnergySettings
         var copy = new EnergySettings
         {
             Overshading = Overshading, ShelteredSides = ShelteredSides, Bridging = Bridging, YValue = YValue,
-            WasteWaterRecovery = WasteWaterRecovery, WasteWaterUtilisation = WasteWaterUtilisation, Battery = Battery, Flat = Flat,
+            WasteWaterRecovery = WasteWaterRecovery, WasteWaterUtilisation = WasteWaterUtilisation, Battery = Battery, SolarSupply = SolarSupply, Flat = Flat,
             OverheatingLocation = OverheatingLocation, Postcode = Postcode, Shutters = Shutters, NoisyAtNight = NoisyAtNight,
             WeatherFile = WeatherFile, WeatherFileRelative = WeatherFileRelative, OverheatingRoute = OverheatingRoute, VulnerableOccupants = VulnerableOccupants
         };
@@ -82,7 +97,7 @@ public sealed class EnergySettings
     public bool SameAs(EnergySettings other) =>
         Overshading == other.Overshading && ShelteredSides == other.ShelteredSides && Bridging == other.Bridging && YValue.Equals(other.YValue)
         && WasteWaterRecovery.Equals(other.WasteWaterRecovery) && WasteWaterUtilisation.Equals(other.WasteWaterUtilisation) && Battery.Equals(other.Battery)
-        && Flat == other.Flat && Psi.Count == other.Psi.Count && Psi.All(entry => other.Psi.TryGetValue(entry.Key, out var psi) && psi.Equals(entry.Value))
+        && SolarSupply == other.SolarSupply && Flat == other.Flat && Psi.Count == other.Psi.Count && Psi.All(entry => other.Psi.TryGetValue(entry.Key, out var psi) && psi.Equals(entry.Value))
         && OverheatingLocation == other.OverheatingLocation && Postcode == other.Postcode && Shutters == other.Shutters && NoisyAtNight == other.NoisyAtNight
         && WeatherFile == other.WeatherFile && OverheatingRoute == other.OverheatingRoute && VulnerableOccupants == other.VulnerableOccupants;
 
@@ -96,6 +111,7 @@ public sealed class EnergySettings
         WasteWaterRecovery = other.WasteWaterRecovery;
         WasteWaterUtilisation = other.WasteWaterUtilisation;
         Battery = other.Battery;
+        SolarSupply = other.SolarSupply;
         Flat = other.Flat;
         OverheatingLocation = other.OverheatingLocation;
         Postcode = other.Postcode;

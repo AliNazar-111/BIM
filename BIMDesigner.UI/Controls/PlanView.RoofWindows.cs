@@ -186,14 +186,19 @@ public partial class PlanView
     }
 
     /// <summary>A closed outline in plan, as drawn on screen.</summary>
-    private StreamGeometry Outline(IReadOnlyList<Point2D> points)
+    private StreamGeometry Outline(IReadOnlyList<Point2D> points) => Outlines(new[] { points });
+
+    /// <summary>Several outlines on the screen as one shape, filled as one where a brush is given: pieces side by side show no line between them.</summary>
+    private StreamGeometry Outlines(IEnumerable<IReadOnlyList<Point2D>> all)
     {
-        var geometry = new StreamGeometry();
+        var geometry = new StreamGeometry { FillRule = FillRule.Nonzero };
         using (var context = geometry.Open())
-        {
-            context.BeginFigure(ModelToScreen(points[0]), false, true);
-            foreach (var point in points.Skip(1)) context.LineTo(ModelToScreen(point), true, false);
-        }
+            foreach (var points in all)
+            {
+                // Filled: until round 250 it was not, and the clearances' green and red never showed inside their outlines.
+                context.BeginFigure(ModelToScreen(points[0]), true, true);
+                foreach (var point in points.Skip(1)) context.LineTo(ModelToScreen(point), true, false);
+            }
 
         geometry.Freeze();
         return geometry;

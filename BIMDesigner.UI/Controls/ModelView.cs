@@ -422,7 +422,9 @@ public partial class ModelView : Border
         foreach (var mesh in _meshes)
         {
             if (!HasEdges(mesh) || IsSelectedMesh(mesh)) continue;
-            foreach (var (from, to) in mesh.Edges) plain.Add(ToUnits(from), ToUnits(to), half);
+            // A frame's lines no wider than the boarding or the slates over it cover, or they show through from far off.
+            var width = mesh.Kind == MeshKind.Framing && _view.Style != VisualStyle.Wireframe ? Math.Min(half, MostFrameEdge) : half;
+            foreach (var (from, to) in mesh.Edges) plain.Add(ToUnits(from), ToUnits(to), width);
         }
 
         // Black on white for a hidden-line drawing; wireframe lines in the ink of the theme.
@@ -436,6 +438,8 @@ public partial class ModelView : Border
 
     /// <summary>Edges are drawn when the view asks for them - and always in wireframe and hidden line, which are nothing but.</summary>
     private bool ShowsEdges => _view.ShowEdges || _view.Style is VisualStyle.Wireframe or VisualStyle.HiddenLine;
+
+    private const double MostFrameEdge = 0.008;
 
     private double EdgeHalfWidth => Math.Max(_distance * 0.0009, 0.0015) * (_walking ? 0.35 : 1);
 

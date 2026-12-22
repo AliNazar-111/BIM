@@ -14,6 +14,12 @@ namespace BIMDesigner.Core.Architecture;
 public static class Domestic
 {
     /// <summary>
+    /// Whether SAP and the Future Homes Standard have homes in the building to rate: a house, a block of flats, or the flats named in a building of another
+    /// use (round 249). A care home's or a student hall's units are not dwellings but rooms for residential purposes, Approved Document L Volume 2's.
+    /// </summary>
+    public static bool HasHomes(BimDocument document) => Rules(document) || Energy.Overheating.Residences(document) is null && Dwellings.Named(document).Count > 0;
+
+    /// <summary>
     /// Why the ratings and guides for new homes - SAP and the Future Homes Standard, Part O's overheating, the Home User Guide - are not for a project: a
     /// building other than a house or flats, rated by SBEM under Approved Document L Volume 2, which is not done here; null for homes (2026-12-04 audit:
     /// an office or a shop was rated by SAP).
@@ -22,13 +28,14 @@ public static class Domestic
     {
         if (document.ProjectInformation.ClearanceStandard.IsUs() || FireDesign.UseOf(document) is BuildingUse.House or BuildingUse.Flats) return null;
         var what = Article(document.ProjectInformation.BuildingType);
+        if (HasHomes(document))
+            return $"The Home User Guide is for a home, and this is {what}, which Approved Document L Volume 2 has rated by SBEM - not done here. "
+                   + "SAP, the Future Homes Standard and Part O do reach its flats: each is rated and checked by itself (Energy Rating).";
 
-        // Part O reaches a care home's or a student hall's residential units, and the flats of a building of other use (Table 0.1, 0.7).
-        if (Energy.Overheating.Units(document).Count > 0)
+        // Part O reaches a care home's or a student hall's residential units (Table 0.1).
+        if (Energy.Overheating.Residences(document) is { } residences && Energy.Overheating.Units(document).Count > 0)
             return $"SAP, the Future Homes Standard and the Home User Guide are for new homes; this is {what}, which Approved Document L Volume 2 has rated by SBEM - not done here. "
-                   + (Energy.Overheating.Residences(document) is { } residences
-                       ? $"Part O does reach it, a {residences} building by Approved Document O's Table 0.1: each residential unit and shared communal room is checked by itself."
-                       : "Part O does reach its flats (Approved Document O, 0.7): each is checked by itself.");
+                   + $"Part O does reach it, a {residences} building by Approved Document O's Table 0.1: each residential unit and shared communal room is checked by itself.";
         return $"SAP, the Future Homes Standard, Part O's overheating check and the Home User Guide are for new homes; this is {what}, "
                + "which Approved Document L Volume 2 has rated by SBEM - not done here.";
     }
@@ -45,6 +52,13 @@ public static class Domestic
         document.ProjectInformation.ClearanceStandard.IsUs()
         || FireDesign.UseOf(document) is BuildingUse.House or BuildingUse.Flats
         || room is not null && Dwellings.Of(room).Length > 0;
+
+    /// <summary>
+    /// Whether a room is a home's, in the US as in England: a house's or a block of flats', or one named into a dwelling in a building of another use.
+    /// The IRC's rules reach every US room (Rules), but its smoke alarms are a home's: an office has a fire alarm system (round 250).
+    /// </summary>
+    public static bool Home(BimDocument document, Room? room) =>
+        FireDesign.UseOf(document) is BuildingUse.House or BuildingUse.Flats || room is not null && Dwellings.Of(room).Length > 0;
 
     /// <summary>Whether the rules for homes reach a fitting: those of the room it stands in.</summary>
     public static bool Rules(BimDocument document, Component piece) =>

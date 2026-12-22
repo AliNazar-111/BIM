@@ -8,6 +8,9 @@ public sealed record FhsCheck(string Requirement, bool Met, string Detail)
 {
     /// <summary>What falls short, to pick in the model.</summary>
     public Element? Element { get; init; }
+
+    /// <summary>Whether it is one of the three rates held to the notional home's, which a building's flats may meet on average instead (2.6).</summary>
+    public bool Rate { get; init; }
 }
 
 /// <summary>
@@ -18,8 +21,14 @@ public sealed record FhsCheck(string Requirement, bool Met, string Detail)
 public sealed record FhsAssessment(SapModel Model, SapDwelling Notional, SapResult Rating, SapResult Dwelling, SapResult Target,
     SapResult DwellingFabric, SapResult TargetFabric, IReadOnlyList<FhsCheck> Checks)
 {
+    /// <summary>What it is called, in a building of several homes; nothing for a house on its own.</summary>
+    public string Name => Model.Name;
+
     /// <summary>Whether it meets all of them.</summary>
     public bool Complies => Checks.All(check => check.Met);
+
+    /// <summary>Whether it meets its own three targets - not to be asked of a flat where the building's are met on average.</summary>
+    public bool OnTarget => Checks.Where(check => check.Rate).All(check => check.Met);
 
     public double DwellingEmissionRate => Dwelling.EmissionRate;
     public double TargetEmissionRate => Target.EmissionRate;
@@ -27,6 +36,47 @@ public sealed record FhsAssessment(SapModel Model, SapDwelling Notional, SapResu
     public double TargetPrimaryEnergyRate => Target.PrimaryEnergyRate;
     public double DwellingFabricEnergyEfficiency => DwellingFabric.FabricEnergyEfficiency;
     public double TargetFabricEnergyEfficiency => TargetFabric.FabricEnergyEfficiency;
+}
+
+/// <summary>The rates of a building's flats and their targets, averaged by floor area (Approved Document L 2026, 1.11 and 2.7).</summary>
+public sealed record FhsAverages(double FloorArea, double EmissionRate, double TargetEmissionRate, double PrimaryEnergyRate, double TargetPrimaryEnergyRate,
+    double FabricEnergyEfficiency, double TargetFabricEnergyEfficiency)
+{
+    private static bool Within(double ours, double theirs) => Math.Round(ours, 2) <= Math.Round(theirs, 2);
+
+    /// <summary>Whether all three are met: one missed, and the average does for none of them (2.6b).</summary>
+    public bool Met => Within(EmissionRate, TargetEmissionRate) && Within(PrimaryEnergyRate, TargetPrimaryEnergyRate) && Within(FabricEnergyEfficiency, TargetFabricEnergyEfficiency);
+
+    public static FhsAverages? Of(IReadOnlyList<FhsAssessment> flats)
+    {
+        var area = flats.Sum(flat => flat.Model.Home.FloorArea);
+        if (area <= 0) return null;
+        double Mean(Func<FhsAssessment, double> rate) => flats.Sum(flat => rate(flat) * flat.Model.Home.FloorArea) / area;
+        return new FhsAverages(area, Mean(flat => flat.DwellingEmissionRate), Mean(flat => flat.TargetEmissionRate), Mean(flat => flat.DwellingPrimaryEnergyRate),
+            Mean(flat => flat.TargetPrimaryEnergyRate), Mean(flat => flat.DwellingFabricEnergyEfficiency), Mean(flat => flat.TargetFabricEnergyEfficiency));
+    }
+}
+
+/// <summary>
+/// The homes of a building checked against the Future Homes Standard: each by itself, and what is asked of a building of flats as one - its rates, flat by
+/// flat or on average (2.6), and its solar electricity (5.74). A row of houses is only its houses: no average is taken across them (1.10).
+/// </summary>
+public sealed record FhsBuilding(SapBlock Block, IReadOnlyList<FhsAssessment> Homes, FhsAverages? Averages, IReadOnlyList<FhsCheck> Checks)
+{
+    /// <summary>Whether its homes are told apart by name - else it is one home, and all that is to be said is in its own assessment.</summary>
+    public bool Named => Block.Homes.Any(home => home.Name.Length > 0);
+
+    /// <summary>The homes with no heated room enclosed yet, which could not be rated.</summary>
+    public IReadOnlyList<SapModel> Unrated => Block.Homes.Where(home => home.Empty).ToList();
+
+    /// <summary>What a home still misses: its own targets left out for a flat where the building's averages do instead.</summary>
+    public IReadOnlyList<FhsCheck> Missed(FhsAssessment home) => home.Checks.Where(check => !check.Met && !(check.Rate && home.Model.Block && Averages is { Met: true })).ToList();
+
+    /// <summary>Whether every home is rated and meets what is asked of it, and the building what is asked of it.</summary>
+    public bool Complies => Homes.Count > 0 && Unrated.Count == 0 && Checks.All(check => check.Met) && Homes.All(home => Missed(home).Count == 0);
+
+    /// <summary>What was taken of every one of its homes alike, to be said once.</summary>
+    public IReadOnlyList<string> Alike => Homes.Count < 2 ? Array.Empty<string>() : Homes[0].Model.Notes.Where(note => Homes.All(home => home.Model.Notes.Contains(note))).ToList();
 }
 
 /// <summary>
@@ -45,6 +95,9 @@ public sealed record FhsAssessment(SapModel Model, SapDwelling Notional, SapResu
 /// and heat recovery (Table 5.6, 5.55), lighting at 105 lm/W (5.57), and requirement L3's solar output:
 /// at least that of 0.22 kWp a m² over 40% of a house's ground floor, facing south-east to south-west
 /// at 45° and not shaded (5.73) - taken at south-east, the least that range gives.
+///
+/// A building of flats is checked flat by flat, and as one for what the document asks of the building: the three rates may be met on average, weighted by
+/// floor area, instead of by every flat (2.6, 2.7), and L3's output is asked of the arrays on the building, or of each flat's part of them (5.74).
 /// </summary>
 public static class FutureHomesStandard
 {
@@ -71,6 +124,54 @@ public static class FutureHomesStandard
         return model.Empty ? null : Assess(model);
     }
 
+    /// <summary>Every home of the building checked, each by itself, and the building as one where there are flats in it.</summary>
+    public static FhsBuilding Building(BimDocument document) => Building(SapSurvey.Block(document));
+
+    /// <summary>A building's homes checked.</summary>
+    public static FhsBuilding Building(SapBlock block)
+    {
+        var homes = block.Homes.Where(home => !home.Empty).Select(Assess).ToList();
+        var flats = homes.Where(home => home.Model.Block).ToList();
+        var checks = new List<FhsCheck>();
+        var averages = FhsAverages.Of(flats);
+        if (averages is null) return new FhsBuilding(block, homes, null, checks);
+
+        var over = flats.Where(flat => !flat.OnTarget).ToList();
+        var said = $"on average over {averages.FloorArea:0.0} m²: emissions {averages.EmissionRate:0.00} against {averages.TargetEmissionRate:0.00} kgCO2e/m², primary energy {averages.PrimaryEnergyRate:0.00} against " +
+                   $"{averages.TargetPrimaryEnergyRate:0.00} kWh/m², fabric energy efficiency {averages.FabricEnergyEfficiency:0.00} against {averages.TargetFabricEnergyEfficiency:0.00} kWh/m²";
+        checks.Add(new FhsCheck("The flats' rates (2.6)", over.Count == 0 || averages.Met,
+            over.Count == 0 ? $"every flat meets its own three targets; {said}"
+            : $"{Names(over)} {(over.Count == 1 ? "misses its" : "miss their")} own targets; {said} - " +
+              (averages.Met ? "all three met on average, which does instead (2.6b)" : "all three have to be met, by every flat or on average")));
+        checks.Add(Photovoltaics(block, flats));
+        return new FhsBuilding(block, homes, averages, checks);
+    }
+
+    private static string Names(IReadOnlyList<FhsAssessment> homes) =>
+        homes.Count > 4 ? $"{homes.Count} flats" : homes.Count == 1 ? homes[0].Name : $"{string.Join(", ", homes.Take(homes.Count - 1).Select(home => home.Name))} and {homes[^1].Name}";
+
+    private static double Output(IEnumerable<SapPhotovoltaic> arrays) => arrays.Sum(array => 0.8 * array.PeakPower * SapClimate.Annual(array.Orientation, array.Tilt) * array.Shading);
+
+    /// <summary>
+    /// Requirement L3 for a building of flats (5.74): what its arrays make in a year against 0.22 kWp a m² over 40% of its ground floor - its gross internal
+    /// area over its storeys (equation 5.2) - at 45°, facing south-east, not shaded; or each flat's part of them against its own part of that (5.3).
+    /// </summary>
+    private static FhsCheck Photovoltaics(SapBlock block, IReadOnlyList<FhsAssessment> flats)
+    {
+        var ground = block.TotalArea / Math.Max(1, block.Storeys);
+        var peak = PanelPower * PanelShare * ground;
+        var benchmark = 0.8 * peak * SapClimate.Annual(135, 45);
+        var output = Output(block.Arrays);
+        var whole = output >= benchmark - 0.5;
+        var each = !whole && block.TotalArea > 0 && flats.All(flat => Output(flat.Model.Home.Photovoltaics) >= benchmark * flat.Model.Home.FloorArea / block.TotalArea - 0.5);
+        var asked = $"{benchmark:#,0} kWh a year - {peak:0.00} kWp at 45° facing south-east to south-west - from a ground floor of {ground:0.0} m², its {block.TotalArea:0} m² over {block.Storeys} storey{(block.Storeys == 1 ? string.Empty : "s")}";
+        return new FhsCheck("The building's on-site electricity (L3, 5.74)", whole || each,
+            block.Arrays.Count == 0 ? $"No solar array: L3 asks for {asked}. Set a roof's Solar PV."
+            : whole ? $"{output:#,0} kWh a year against {asked}"
+            : each ? $"{output:#,0} kWh a year, short of {asked}; but each flat's part is at least its own part of that (5.74b)"
+            : $"{output:#,0} kWh a year against {asked}; short of it, the arrays have to cover the roof as far as is reasonably practicable (5.76, Appendix B)");
+    }
+
     /// <summary>A home checked.</summary>
     public static FhsAssessment Assess(SapModel model)
     {
@@ -86,7 +187,7 @@ public static class FutureHomesStandard
         void Target(string what, double ours, double theirs, string unit)
         {
             var (a, b) = (Math.Round(ours, 2), Math.Round(theirs, 2));
-            checks.Add(new FhsCheck(what, a <= b, $"{a:0.00} against a target of {b:0.00} {unit}{(a <= b ? string.Empty : $" - {a - b:0.00} over")}"));
+            checks.Add(new FhsCheck(what, a <= b, $"{a:0.00} against a target of {b:0.00} {unit}{(a <= b ? string.Empty : $" - {a - b:0.00} over")}") { Rate = true });
         }
 
         Target("Dwelling emission rate", dwelling.EmissionRate, target.EmissionRate, "kgCO2e/m²");
@@ -145,7 +246,8 @@ public static class FutureHomesStandard
             checks.Add(new FhsCheck("Fixed lighting's efficacy (5.57)", efficacy >= LeastEfficacy, $"{efficacy:0} lm a circuit-watt on average, each at least {LeastEfficacy:0}"));
         }
 
-        checks.Add(Photovoltaics(home));
+        // Asked of the block, not of a flat in it (Building).
+        if (!model.Block) checks.Add(Photovoltaics(home));
         return new FhsAssessment(model, notional, rating, dwelling, target, dwellingFabric, targetFabric, checks);
     }
 
@@ -155,10 +257,10 @@ public static class FutureHomesStandard
     /// </summary>
     public static FhsCheck Photovoltaics(SapDwelling home)
     {
-        var output = home.Photovoltaics.Sum(array => 0.8 * array.PeakPower * SapClimate.Annual(array.Orientation, array.Tilt) * array.Shading);
+        var output = Output(home.Photovoltaics);
         if (home.Flat)
             return new FhsCheck("On-site electricity (L3, 5.74)", true,
-                $"{output:#,0} kWh a year from the arrays on it; a block of flats meets L3 together, its arrays sized to 40% of its ground floor - checked for the block");
+                $"{output:#,0} kWh a year from the arrays on it; a block of flats meets L3 together, its arrays sized to 40% of its ground floor - draw the block, its rooms named into flats, to check it");
         var peak = PanelPower * PanelShare * home.GroundFloorArea;
         var benchmark = 0.8 * peak * SapClimate.Annual(135, 45);
         var met = output >= benchmark - 0.5;
@@ -222,7 +324,9 @@ public static class FutureHomesStandard
         var notional = home with
         {
             Elements = elements,
-            Junctions = home.Junctions.Select(junction => junction with { Psi = SapJunctions.Reference(junction.Code) }).ToList(),
+            // Table R2's ψ are each home's own, not a junction's shared (its notes a and c).
+            Junctions = home.Junctions.GroupBy(junction => (junction.Code, junction.Shelter))
+                .Select(group => group.First() with { Length = group.Sum(junction => junction.Length), Psi = SapJunctions.Reference(group.Key.Code), Dwellings = 1 }).ToList(),
             YValue = 0.05,
             AirPermeability = 4,
             Ventilation = SapVentilation.Extract,
@@ -255,8 +359,8 @@ public static class FutureHomesStandard
             HotWater = new SapHotWater(SapWaterHeater.MainSystem, volume) { DeclaredLoss = 0.85 * (0.2 + 0.051 * Math.Pow(volume, 2.0 / 3)) }
         };
 
-        // Its solar array as the home's, up to 40% of the ground floor over 4.5 - a flat's share of it by its storeys.
-        var cap = PanelShare * (home.Flat ? home.FloorArea / Math.Max(1, home.Storeys) : home.GroundFloorArea) / 4.5;
+        // Its solar array as the home's, up to 40% of the ground floor over 4.5 - for a flat, its floor over the storeys of its block (Table R1).
+        var cap = PanelShare * (home.Flat ? home.FloorArea / Math.Max(1, Math.Max(home.BlockStoreys, home.Storeys)) : home.GroundFloorArea) / 4.5;
         var total = home.Photovoltaics.Sum(array => array.PeakPower);
         if (total > cap && total > 0)
             notional = notional with { Photovoltaics = home.Photovoltaics.Select(array => array with { PeakPower = array.PeakPower * cap / total }).ToList() };

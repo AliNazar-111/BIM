@@ -423,6 +423,15 @@ public sealed record EaveStrip(
     IReadOnlyList<Point2D> Outline, Point2D WallFrom, Point2D WallTo, RoofPlane Plane,
     bool HipAtStart, bool HipAtEnd, bool SquareStart, bool SquareEnd)
 {
+    /// <summary>Where the roof's own rafters come down to its edge here, from its start, where the roof is framed (round 251): the tails are theirs. Null where it is not.</summary>
+    public IReadOnlyList<double>? Framed { get; init; }
+
+    /// <summary>What the roof is framed with, for its tails to be the same.</summary>
+    public JoistSection? Rafter { get; init; }
+
+    /// <summary>How wide the rafters are here: the roof's own, or the eave's type's.</summary>
+    public double RafterWidth(EaveType type) => Rafter?.Thickness ?? type.RafterWidth;
+
     /// <summary>How long the roof's edge is here.</summary>
     public double Length => A.DistanceTo(B);
 
@@ -482,9 +491,12 @@ public static class Eaves
 
     /// <summary>The strips of an eave, one under each of its edges the roof slopes up from.</summary>
     public static IReadOnlyList<EaveStrip> Strips(BimDocument document, Eave eave) =>
-        document.Find<Roof>(eave.RoofId) is { } roof
-            ? Strips(document, roof, eave.EdgeIds.ToHashSet())
-            : Array.Empty<EaveStrip>();
+        document.Find<Roof>(eave.RoofId) is not { } roof ? Array.Empty<EaveStrip>()
+        : SlabFramings.Of(document, roof) is not { } framing ? Strips(document, roof, eave.EdgeIds.ToHashSet())
+        : Strips(document, roof, eave.EdgeIds.ToHashSet()).Select(strip => strip with
+        {
+            Framed = SlabFramings.Tails(document, roof, strip.A, strip.Along, strip.Inward, strip.Length, Math.Max(300, strip.Overhang)), Rafter = framing.SectionSize
+        }).ToList();
 
     private static IReadOnlyList<EaveStrip> Strips(BimDocument document, Roof roof, IReadOnlySet<Guid> wanted)
     {
@@ -574,8 +586,8 @@ public static class Eaves
     }
 
     /// <summary>How deep an eave type's rafters are, square to the slope: its own depth, or the roof's structure's.</summary>
-    private static double RafterDepth(EaveType type, BuildUp build) =>
-        type.RafterDepth > 0 ? type.RafterDepth : build.Structure > 0 ? build.Structure : 150;
+    private static double RafterDepth(EaveType type, BuildUp build, JoistSection? framed = null) =>
+        type.RafterDepth > 0 ? type.RafterDepth : framed?.Depth ?? (build.Structure > 0 ? build.Structure : 150);
 
     /// <summary>
     /// The heights an eave is built to over a strip, straight down: the underside of the roof's
@@ -593,12 +605,13 @@ public static class Eaves
     }
 
     private static Heights HeightsOf(EaveStrip strip, EaveType type, BuildUp build) =>
-        new(strip, (build.Total - build.Covering) * strip.Stretch, type.IsOpen ? type.DeckThickness * strip.Stretch : 0, RafterDepth(type, build) * strip.Stretch);
+        new(strip, (build.Total - build.Covering) * strip.Stretch, type.IsOpen ? type.DeckThickness * strip.Stretch : 0, RafterDepth(type, build, strip.Rafter) * strip.Stretch);
 
-    /// <summary>Where along a strip each rafter is, from its start: set out from the wall's corner at the spacing, and a fly rafter at a verge.</summary>
+    /// <summary>Where along a strip each rafter is, from its start: set out from the wall's corner at the spacing, and a fly rafter at a verge - or where a framed roof's own are.</summary>
     public static IReadOnlyList<double> RafterStations(EaveStrip strip, EaveType type)
     {
-        var width = type.RafterWidth;
+        if (strip.Framed is { Count: > 0 } framed) return framed;
+        var width = strip.RafterWidth(type);
         var spacing = Math.Max(type.RafterSpacing, width + 1);
         var reach = strip.Outline.Select(strip.AlongOf).ToList();
         var (from, to) = (reach.Min() + width / 2, reach.Max() - width / 2);
@@ -627,7 +640,7 @@ public static class Eaves
             foreach (var (from, to) in Polygon2D.Clip(start - strip.Inward * 1, start + strip.Inward * (strip.Overhang + 1), strip.Outline, inside: true))
             {
                 var (x0, x1) = ((from - start).Dot(strip.Inward), (to - start).Dot(strip.Inward));
-                if (x1 - x0 < type.RafterWidth) continue;
+                if (x1 - x0 < strip.RafterWidth(type)) continue;
                 yield return (t, Math.Max(0, x0), x1, x0 < 0.5);
             }
         }
@@ -727,7 +740,7 @@ public static class Eaves
         var curve = section.Count > 2 ? Enumerable.Range(1, section.Count - 2).ToHashSet() : null;
         section.Add((to, Bottom(to)));
         section.Add((to, Top(to)));
-        mesh.AddProfile(section, start - strip.Along * (type.RafterWidth / 2), strip.Inward, strip.Along, type.RafterWidth, curve);
+        mesh.AddProfile(section, start - strip.Along * (strip.RafterWidth(type) / 2), strip.Inward, strip.Along, strip.RafterWidth(type), curve);
     }
 
     /// <summary>A hip rafter's tail, along the mitre from the corner of the roof to the corner of the walls.</summary>
@@ -970,8 +983,8 @@ public static class Eaves
             // The rafters, out from the wall - in the void of a closed eave too - and the hip rafters at the corners.
             foreach (var (at, from, to, atEdge) in Tails(strip, type))
                 AddTail(timber, strip, heights, at, from, to, atEdge && type.IsOpen, type);
-            if (strip.HipAtStart) AddHipTail(hips, strip.A, strip.WallFrom, heights, type.RafterWidth);
-            if (strip.HipAtEnd && !Follows(strips, strip)) AddHipTail(hips, strip.B, strip.WallTo, heights, type.RafterWidth);
+            if (strip.HipAtStart) AddHipTail(hips, strip.A, strip.WallFrom, heights, strip.RafterWidth(type));
+            if (strip.HipAtEnd && !Follows(strips, strip)) AddHipTail(hips, strip.B, strip.WallTo, heights, strip.RafterWidth(type));
 
             if (type.IsOpen && strip.HasArea)
             {
@@ -1051,7 +1064,7 @@ public static class Eaves
     private static IEnumerable<IReadOnlyList<Point2D>> Blocking(EaveStrip strip, EaveType type)
     {
         var (start, end) = (strip.AlongOf(strip.WallFrom), strip.AlongOf(strip.WallTo));
-        var half = type.RafterWidth / 2;
+        var half = strip.RafterWidth(type) / 2;
         var edges = new List<double> { start };
         foreach (var t in RafterStations(strip, type).Where(t => t + half > start && t - half < end))
         {
@@ -1065,7 +1078,7 @@ public static class Eaves
             var (from, to) = (Math.Max(edges[i], start), Math.Min(edges[i + 1], end));
             if (to - from < 5) continue;
             Point2D At(double along) => strip.WallFrom + strip.Along * (along - start);
-            var block = new List<Point2D> { At(from), At(to), At(to) - strip.Inward * type.RafterWidth, At(from) - strip.Inward * type.RafterWidth };
+            var block = new List<Point2D> { At(from), At(to), At(to) - strip.Inward * 2 * half, At(from) - strip.Inward * 2 * half };
             if (Polygon2D.SignedArea(block) < 0) block.Reverse();
             yield return block;
         }
@@ -1152,7 +1165,7 @@ public static class Eaves
         if (Of(document, roof).FirstOrDefault(eave => eave.EdgeIds.Contains(edgeId)) is not { } eave) return null;
         if (document.FindType<EaveType>(eave.TypeId) is not { IsOpen: true } type || document.FindType<SlabType>(roof.TypeId) is not { } roofType) return null;
         var build = Layers(roofType);
-        return build.Covering + RafterDepth(type, build);
+        return build.Covering + RafterDepth(type, build, SlabFramings.Of(document, roof)?.SectionSize);
     }
 
     /// <summary>The air an eave lets into the roof, mm² a metre: none once it is fireblocked at the wall.</summary>

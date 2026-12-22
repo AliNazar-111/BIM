@@ -175,4 +175,17 @@ public partial class PlanView
             if (onEdge || BeamSystems.Joists(Document, system).Any(joist => Line2D.DistanceFromSegment(model, joist.From, joist.To) <= reach)) yield return system;
         }
     }
+
+    /// <summary>The timber frames of this level's floors and roofs a point is on a timber of, as they are drawn (round 251).</summary>
+    private IEnumerable<SlabFraming> SlabFramesAt(Point2D model)
+    {
+        if (Document is null) yield break;
+        var reach = 5 / PixelsPerMm;
+        foreach (var framing in Document.All<SlabFraming>())
+        {
+            if (SlabFramings.Host(Document, framing) is not { } host || !IsOnActiveLevel(host) || !host.Boundary.Any()) continue;
+            if (SlabFramings.Layout(Document, framing).Any(member => member.Role is not (FrameRole.CeilingJoist or FrameRole.CollarTie or FrameRole.WallPlate)
+                                                                      && Line2D.DistanceFromSegment(model, member.From, member.To) <= reach)) yield return framing;
+        }
+    }
 }

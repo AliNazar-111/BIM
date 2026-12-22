@@ -155,14 +155,21 @@ public class ColonialTests
         Assert.DoesNotContain("210.52(H)", said);
         Assert.Contains("NEC 210.70(A)(1)", said);
 
-        // A bedroom with its alarm: the hall bath is no sleeping area's hall wanting one; the hall is.
-        Box(document, "Bedroom", 2000, 0, 5000, 4000);
+        // A bedroom with its alarm: the hall bath is no sleeping area's hall wanting one, and one in it is not the one outside the bedroom; one in the hall
+        // is. Said of the bedroom since round 250, NFPA 72 measuring from each bedroom's door.
+        var bedroom = Box(document, "Bedroom", 2000, 0, 5000, 4000);
         var hall = Box(document, "Hall", 0, 4000, 5000, 5200);
         var alarm = document.TypesOf<ComponentType>().First(each => each.Name == "Smoke Alarm");
         document.Add(new Component { TypeId = alarm.Id, TypeKind = alarm.Kind, LevelId = level.Id, Location = new Point2D(3500, 2000), Elevation = 2355 });
         var problems = AlarmSiting.Problems(document).ToList();
         Assert.DoesNotContain(problems, problem => problem.Element == bath);
-        Assert.Contains(problems, problem => problem.Element == hall && problem.Text.Contains("outside each sleeping area"));
+        bool Wanted() => AlarmSiting.Problems(document).Any(problem => problem.Element == bedroom && problem.Text.Contains("outside each sleeping area"));
+        Assert.True(Wanted());
+        var outside = new Component { TypeId = alarm.Id, TypeKind = alarm.Kind, LevelId = level.Id, Location = new Point2D(1000, 1000), Elevation = 2355 };
+        document.Add(outside);
+        Assert.True(Wanted());
+        outside.Location = hall.Location;
+        Assert.False(Wanted());
     }
 
     [Fact]

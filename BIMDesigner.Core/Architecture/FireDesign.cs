@@ -313,6 +313,10 @@ public static class FireDesign
         if (Is("care", "nursing", "residential") && Is("home") || Is("boarding", "guest", "lodging") && Is("house") || Is("guesthouse")) return BuildingUse.Other;
         // A US home under the IRC: a townhouse, a duplex, a one- or two-family dwelling (round 140).
         if (Is("townho", "rowhouse", "rowhome", "duplex") || Is("family") && Is("one", "two", "single")) return BuildingUse.House;
+        // A US residence is a home (round 250); in England a hall of residence, and "residential" says too little to tell.
+        if (document.ProjectInformation.ClearanceStandard.IsUs() && (Is("residence") && !Is("hall", "student", "assisted", "senior", "care", "nursing", "group")
+                || words.Length > 0 && words.All(word => new[] { "residential", "cabin", "cottage", "villa", "ranch", "building" }.Any(name => word.StartsWith(name, StringComparison.Ordinal))) && !words.All(word => word.StartsWith("building", StringComparison.Ordinal))))
+            return BuildingUse.House;
         return type.Trim().Length == 0 || Is("house", "home", "dwelling", "bungalow", "extension") ? BuildingUse.House : BuildingUse.Other;
     }
 

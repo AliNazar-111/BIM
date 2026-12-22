@@ -195,14 +195,7 @@ public static class RoofJoin
         openings.AddRange(Chimneys.Holes(document, roof));
         openings.AddRange(Stairs.Holes(document, roof));
 
-        // A flat roof walked on as a floor: cut back from the curtain walls in front of it. Any roof: its lips past the walls rising above it cut off.
-        if (trimmed)
-        {
-            if (FloorSurfaces.IsStoodOn(document, roof))
-                openings.AddRange(SlabEdges.CurtainWallsAt(document, roof).Select(entry => SlabEdges.Slot(entry.Wall, entry.Body, SlabEdges.SafingGap)));
-            openings.AddRange(SlabEdges.Lips(document, roof));
-            openings.AddRange(SlabEdges.Beyond(document, roof));
-        }
+        if (trimmed) openings.AddRange(Trimmings(document, roof));
 
         foreach (var id in roof.DormerOpenings)
         {
@@ -213,6 +206,15 @@ public static class RoofJoin
         }
 
         return openings;
+    }
+
+    /// <summary>What is cut off a roof round its edge: a flat one walked on as a floor back from the curtain walls in front of it, any one its lips past the walls rising above it.</summary>
+    private static IEnumerable<IReadOnlyList<Point2D>> Trimmings(BimDocument document, Roof roof)
+    {
+        if (FloorSurfaces.IsStoodOn(document, roof))
+            foreach (var (wall, body) in SlabEdges.CurtainWallsAt(document, roof)) yield return SlabEdges.Slot(wall, body, SlabEdges.SafingGap);
+        foreach (var lip in SlabEdges.Lips(document, roof)) yield return lip;
+        foreach (var beyond in SlabEdges.Beyond(document, roof)) yield return beyond;
     }
 
     private static IEnumerable<IReadOnlyList<Point2D>> OpeningFor(BimDocument document, Roof roof, Roof dormer)
@@ -397,12 +399,25 @@ public static class RoofJoin
     public static IReadOnlyList<RoofFacet> CutFacets(BimDocument document, Roof roof)
     {
         var surface = roof.Surface(document);
-        var shown = JoinedTarget(document, roof) is null ? null : Visible(document, roof);
         var openings = Openings(document, roof, null, trimmed: true);
-        if (shown is null && openings.Count == 0) return surface.Facets;
+        if (JoinedTarget(document, roof) is null && openings.Count == 0) return surface.Facets;
 
-        var cut = new List<RoofFacet>();
-        foreach (var facet in surface.Facets)
+        return Cut(document, roof, openings).SelectMany(face => Outlines(face.Regions).Select(outline => face.Facet with { Outline = outline })).ToList();
+    }
+
+    /// <summary>
+    /// A roof's faces to its edges as built - trimmed where it runs into another, its lips cut off - but with nothing taken out for what
+    /// opens it: what its rafters are laid across, the openings framed round after (round 251).
+    /// </summary>
+    internal static IReadOnlyList<(RoofFacet Facet, List<PolygonBoolean.Region> Regions)> WholeFaces(BimDocument document, Roof roof) =>
+        Cut(document, roof, Trimmings(document, roof).ToList());
+
+    /// <summary>Each face trimmed to where it shows, and less some outlines.</summary>
+    private static IReadOnlyList<(RoofFacet Facet, List<PolygonBoolean.Region> Regions)> Cut(BimDocument document, Roof roof, IReadOnlyList<IReadOnlyList<Point2D>> openings)
+    {
+        var shown = JoinedTarget(document, roof) is null ? null : Visible(document, roof);
+        var cut = new List<(RoofFacet, List<PolygonBoolean.Region>)>();
+        foreach (var facet in roof.Surface(document).Facets)
         {
             var remaining = Region(facet.Outline);
             if (shown is not null)
@@ -415,7 +430,7 @@ public static class RoofJoin
             foreach (var opening in openings)
                 remaining = RoofShape.Subtract(remaining, new PolygonBoolean.Region(opening, Array.Empty<IReadOnlyList<Point2D>>()));
 
-            cut.AddRange(Outlines(remaining).Select(outline => facet with { Outline = outline }));
+            cut.Add((facet, remaining));
         }
 
         return cut;

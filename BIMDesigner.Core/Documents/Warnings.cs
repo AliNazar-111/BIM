@@ -294,6 +294,11 @@ public static class Warnings
         foreach (var problem in Beams.Problems(document, beam))
             yield return For(beam, Named(beam, problem));
 
+        // The timber frames of floors and roofs: how far they span, what holds their ends and ties them, round their openings (round 251).
+        foreach (var framing in document.All<SlabFraming>())
+        foreach (var problem in SlabFramings.Problems(document, framing))
+            yield return For(framing, Named(framing, problem));
+
         // Cavity barriers tested to E 30 and I 15 (Approved Document B 5.20, 9.13, round 127).
         foreach (var barrier in document.All<CavityBarrier>())
         foreach (var problem in Cavities.Problems(document, barrier))

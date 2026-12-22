@@ -112,6 +112,7 @@ public static partial class ProjectFile
                 MaterialChange = document.ProjectInformation.MaterialChange == MaterialChange.None ? null : document.ProjectInformation.MaterialChange.ToString(),
                 PreviousUse = document.ProjectInformation.PreviousUse.Length == 0 ? null : document.ProjectInformation.PreviousUse,
                 PhasedEvacuation = document.ProjectInformation.PhasedEvacuation,
+                DetectionThroughout = document.ProjectInformation.DetectionThroughout,
                 WheelchairAccessible = document.ProjectInformation.WheelchairAccessible ? true : null,
                 PeopleAtWork = document.ProjectInformation.PeopleAtWork > 0 ? document.ProjectInformation.PeopleAtWork : null,
                 Pupils = document.ProjectInformation.Pupils > 0 ? document.ProjectInformation.Pupils : null,
@@ -280,6 +281,15 @@ public static partial class ProjectFile
                 Id = framing.Id, HostId = framing.HostId, LevelId = framing.LevelId, Material = framing.Material.ToString(),
                 Section = framing.Section, Spacing = framing.Spacing, TopPlates = framing.TopPlates, NoggingRows = framing.NoggingRows,
                 FromEnd = framing.FromEnd, Mark = framing.Mark, Comments = framing.Comments
+            });
+
+        foreach (var framing in document.All<SlabFraming>())
+            dto.SlabFramings.Add(new SlabFramingDto
+            {
+                Id = framing.Id, HostId = framing.HostId, LevelId = framing.LevelId, Section = framing.Section, Spacing = framing.Spacing,
+                Turned = framing.Turned, TrimmerPlies = framing.TrimmerPlies, RidgeBoard = framing.RidgeBoard, Ties = framing.Ties.ToString(),
+                TieSection = framing.TieSection, WallPlates = framing.WallPlates, RimJoists = framing.RimJoists, Strutting = framing.Strutting,
+                Mark = framing.Mark, Comments = framing.Comments
             });
 
         foreach (var part in document.All<Part>())
@@ -1991,6 +2001,7 @@ public static partial class ProjectFile
         Overshading = settings.Overshading.ToString(), ShelteredSides = settings.ShelteredSides, Bridging = settings.Bridging.ToString(),
         YValue = settings.YValue, Psi = settings.Psi.Count > 0 ? new Dictionary<string, double>(settings.Psi) : null,
         WasteWaterRecovery = settings.WasteWaterRecovery, WasteWaterUtilisation = settings.WasteWaterUtilisation, Battery = settings.Battery, Flat = settings.Flat,
+        SolarSupply = settings.SolarSupply == SolarSupply.Landlord ? null : settings.SolarSupply.ToString(),
         OverheatingLocation = settings.OverheatingLocation == OverheatingLocation.ByPostcode ? null : settings.OverheatingLocation.ToString(),
         Postcode = string.IsNullOrWhiteSpace(settings.Postcode) ? null : settings.Postcode, Shutters = settings.Shutters, NoisyAtNight = settings.NoisyAtNight,
         WeatherFile = settings.WeatherFile.Length == 0 ? null : settings.WeatherFile, WeatherFileRelative = settings.WeatherFileRelative.Length == 0 ? null : settings.WeatherFileRelative,
@@ -2010,6 +2021,7 @@ public static partial class ProjectFile
         settings.WasteWaterUtilisation = double.IsFinite(saved.WasteWaterUtilisation) && saved.WasteWaterUtilisation is > 0 and <= 1 ? saved.WasteWaterUtilisation : 0.98;
         settings.Battery = double.IsFinite(saved.Battery) && saved.Battery is >= 0 and <= 100 ? saved.Battery : 0;
         settings.Flat = saved.Flat;
+        settings.SolarSupply = ParseEnum(saved.SolarSupply, SolarSupply.Landlord);
         settings.OverheatingLocation = ParseEnum(saved.OverheatingLocation, OverheatingLocation.ByPostcode);
         settings.Postcode = (saved.Postcode ?? string.Empty).Trim();
         settings.Shutters = saved.Shutters;
@@ -2037,6 +2049,7 @@ public static partial class ProjectFile
         document.ProjectInformation.MaterialChange = ParseEnum(dto.Project.MaterialChange, MaterialChange.None);
         document.ProjectInformation.PreviousUse = dto.Project.PreviousUse ?? string.Empty;
         document.ProjectInformation.PhasedEvacuation = dto.Project.PhasedEvacuation;
+        document.ProjectInformation.DetectionThroughout = dto.Project.DetectionThroughout;
         document.ProjectInformation.WheelchairAccessible = dto.Project.WheelchairAccessible == true;
         document.ProjectInformation.PeopleAtWork = dto.Project.PeopleAtWork is > 0 and < 100000 ? dto.Project.PeopleAtWork.Value : 0;
         document.ProjectInformation.Pupils = dto.Project.Pupils is > 0 and < 100000 ? dto.Project.Pupils.Value : 0;
@@ -3506,6 +3519,22 @@ public static partial class ProjectFile
                 TopPlates = saved.TopPlates is 1 or 2 ? saved.TopPlates : 2, NoggingRows = saved.NoggingRows is >= 0 and <= 4 ? saved.NoggingRows : 1,
                 FromEnd = saved.FromEnd, Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty
             });
+
+        // A floor's or roof's frame; one whose floor or roof is gone is nothing, and a second one of the same is not taken.
+        var framedSlabs = document.All<Slab>().Where(slab => slab is Floor or Roof).Select(slab => slab.Id).ToHashSet();
+        foreach (var saved in dto.SlabFramings.Where(saved => framedSlabs.Remove(saved.HostId)))
+        {
+            var us = document.ProjectInformation.ClearanceStandard.IsUs();
+            document.Add(new SlabFraming
+            {
+                Id = saved.Id, HostId = saved.HostId, LevelId = saved.LevelId, Section = JoistSection.Named(saved.Section, us).Name,
+                Spacing = double.IsFinite(saved.Spacing) && saved.Spacing is >= 150 and <= 1200 ? saved.Spacing : us ? 406.4 : 400,
+                Turned = saved.Turned, TrimmerPlies = saved.TrimmerPlies is >= 1 and <= 4 ? saved.TrimmerPlies : 2, RidgeBoard = saved.RidgeBoard,
+                Ties = ParseEnum(saved.Ties, RafterTies.CeilingJoists), TieSection = JoistSection.Named(saved.TieSection, us).Name,
+                WallPlates = saved.WallPlates, RimJoists = saved.RimJoists, Strutting = saved.Strutting,
+                Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty
+            });
+        }
 
         // A part is a layer of its wall; one whose wall is gone is nothing.
         var partHosts = document.Walls.Select(wall => wall.Id).ToHashSet();

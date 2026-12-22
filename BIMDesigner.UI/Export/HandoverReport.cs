@@ -266,7 +266,7 @@ public static class HandoverReport
         if (us) return;
 
         // Electricity made on site.
-        var arrays = SapSurvey.Of(document).Home.Photovoltaics;
+        var arrays = SapSurvey.Arrays(document);
         if (arrays.Count > 0)
         {
             report.Heading("Electricity made on site", 2);

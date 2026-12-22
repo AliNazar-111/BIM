@@ -367,10 +367,20 @@ public static class BillOfQuantities
                     "m2", Net(gross, new[] { gross - net }, 1e6), floor.Id);
             }
 
+            // Framed in timber: its joists are measured as they are laid out, below, and here what is laid between them (round 251).
+            var framing = SlabFramings.Of(document, floor);
+            var framed = framing is null ? null : SlabFramings.LayerOf(document, type)?.Layer;
             foreach (var layer in type.Structure.Layers)
             {
                 var name = document.FindMaterial(layer.MaterialId)?.Name ?? "Material";
                 var t = layer.Thickness;
+                if (framing is not null && ReferenceEquals(layer, framed))
+                {
+                    if (SlabFramings.IsFilled(document, layer))
+                        Between(take, name, t, framing, "joists", "horizontal", Net(gross, new[] { gross - net }, 1e6) - SlabFramings.FaceOf(document, framing), floor.Id);
+                    continue;
+                }
+
                 if (decked is { } own && ReferenceEquals(layer, own.Layer)) continue;
                 if (laid is { } ownUnits && (ReferenceEquals(layer, ownUnits.Layer) || ReferenceEquals(layer, topped))) continue;
                 if (panelled is { } ownPanels && ReferenceEquals(layer, ownPanels.Layer)) continue;
@@ -408,7 +418,7 @@ public static class BillOfQuantities
                         break;
                     case Stuff.Air when layer.Function == Materials.LayerFunction.Structure:
                         if (!document.All<BeamSystem>().Any(system => system.LevelId == floor.LevelId))
-                            take.NotMeasured.Add($"{type.Name}: its joists are not modelled - lay them out with Beam System to measure them as floor joists (16.1.1.4)");
+                            take.NotMeasured.Add($"{type.Name}: its joists are not modelled - select the floor and Frame Floor, or lay them out with Beam System, to measure them as floor joists (16.1.1.4)");
                         break;
                 }
             }
@@ -421,6 +431,38 @@ public static class BillOfQuantities
                 var joistType = Beams.TypeOf(document, joist);
                 take.Add("16.1.1.4", $"Primary or structural timbers; {Size(joistType.Width)} x {Size(joistType.Depth)}mm nominal; roof and floor joists", "m", joist.Length, system.Id);
             }
+
+        foreach (var framing in document.All<SlabFraming>()) Frame(document, framing, take);
+    }
+
+    /// <summary>
+    /// A floor's or roof's timber frame (round 251): each timber by its nominal size under what it is - rafters and associated roof timbers, a
+    /// purlin, a wall plate, a roof or floor joist, strutting measured through the joists it stiffens - one over 6 m long in one piece so said.
+    /// </summary>
+    private static void Frame(BimDocument document, SlabFraming framing, Takeoff take)
+    {
+        var pitched = SlabFramings.Host(document, framing) is Roof roof && SlabFramings.IsPitched(document, roof);
+        foreach (var member in SlabFramings.Layout(document, framing))
+        {
+            var (rule, what) = member.Role switch
+            {
+                FrameRole.Purlin => ("16.1.1.2", "purlins"),
+                FrameRole.WallPlate => ("16.1.1.3", "wall plates"),
+                FrameRole.Strutting => ("16.1.1.8", "strutting"),
+                FrameRole.CeilingJoist or FrameRole.Joist or FrameRole.RimJoist => ("16.1.1.4", "roof and floor joists"),
+                _ => pitched ? ("16.1.1.1", "rafters and associated roof timbers") : ("16.1.1.4", "roof and floor joists")
+            };
+            var length = member.Role == FrameRole.Strutting ? member.Length + framing.SectionSize.Thickness : member.Length;
+            take.Add(rule, $"Primary or structural timbers; {Size(member.Section.Thickness)} x {Size(member.Section.Depth)}mm nominal; {what}{(member.Length > 6000 ? "; length > 6m in one continuous length" : string.Empty)}",
+                "m", length, framing.Id);
+        }
+    }
+
+    /// <summary>Insulation laid between a frame's timbers: the area it covers, theirs taken off, their centres stated (31.1.1.3).</summary>
+    private static void Between(Takeoff take, string name, double thickness, SlabFraming framing, string members, string way, double area, Guid id)
+    {
+        var quilt = name.Contains("Wool", StringComparison.OrdinalIgnoreCase) || name.Contains("Batt", StringComparison.OrdinalIgnoreCase) || name.Contains("Quilt", StringComparison.OrdinalIgnoreCase);
+        take.Add($"31.{(quilt ? 3 : 1)}.1.3.{(way == "sloping" ? 3 : 1)}", $"{(quilt ? "Quilts" : "Boards")}, {Size(thickness)}mm thick; {name}; laid between {members} at {Size(framing.Spacing)}mm centres; {way}", "m2", Math.Max(0, area), id);
     }
 
     private static double Pitch(Roof roof) =>
@@ -439,10 +481,21 @@ public static class BillOfQuantities
             }).ToList();
             var pitch = Pitch(roof);
             var sloping = pitch > 15;
+
+            // Framed in timber: its timbers are measured with the floors' (round 251), and here what is laid between them.
+            var framing = SlabFramings.Of(document, roof);
+            var framed = framing is null ? null : SlabFramings.LayerOf(document, type)?.Layer;
             foreach (var layer in type.Structure.Layers)
             {
                 var name = document.FindMaterial(layer.MaterialId)?.Name ?? "Material";
                 var t = layer.Thickness;
+                if (framing is not null && ReferenceEquals(layer, framed))
+                {
+                    if (SlabFramings.IsFilled(document, layer))
+                        Between(take, name, t, framing, pitch > 0 ? "rafters" : "joists", sloping ? "sloping" : "horizontal", Net(gross, windows, 1e6) - SlabFramings.FaceOf(document, framing), roof.Id);
+                    continue;
+                }
+
                 switch (StuffOf(name))
                 {
                     case Stuff.Tiles or Stuff.Thatch:
@@ -467,7 +520,7 @@ public static class BillOfQuantities
                         take.Add("20.13.1.6", $"Proprietary linings to ceilings; {name}, {Size(t)}mm; over 300mm wide on face; sloping", "m2", Net(gross, windows, 1e6), roof.Id);
                         break;
                     case Stuff.Timber or Stuff.Rafters:
-                        take.NotMeasured.Add($"{type.Name}: its rafters are drawn as a layer, not laid out - measure them as rafters (16.1.1.1){(StuffOf(name) == Stuff.Rafters ? " and the insulation between them (31.1.1.3.3)" : string.Empty)}");
+                        take.NotMeasured.Add($"{type.Name}: its rafters are drawn as a layer, not laid out - select the roof and Frame Roof to measure them as rafters (16.1.1.1){(StuffOf(name) == Stuff.Rafters ? " and the insulation between them (31.1.1.3.3)" : string.Empty)}");
                         break;
                     case Stuff.Glass:
                         take.NotMeasured.Add($"{type.Name}: sloped glazing - measure it as patent glazing in cladding and covering (WS21)");

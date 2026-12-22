@@ -184,7 +184,8 @@ public static class SapCalculation
     public static SapResult Run(SapDwelling home, SapPurpose purpose)
     {
         var lines = new List<SapLine>();
-        void Line(string box, string what, double value, string unit) => lines.Add(new SapLine(box, what, value, unit));
+        // Nothing taken away is 0, not -0.
+        void Line(string box, string what, double value, string unit) => lines.Add(new SapLine(box, what, value == 0 ? 0 : value, unit));
 
         var fabric = purpose == SapPurpose.FabricEfficiency;
         var reduced = purpose != SapPurpose.Rating;
@@ -234,7 +235,7 @@ public static class SapCalculation
             if (element.Kind != SapSurface.PartyWall) exposed += element.Area;
         }
 
-        var bridging = home.Junctions.Count > 0 ? home.Junctions.Sum(junction => junction.Length * junction.Psi) : home.YValue * exposed;
+        var bridging = home.Junctions.Count > 0 ? home.Junctions.Sum(junction => junction.Loss) : home.YValue * exposed;
         var fabricLoss = transmission + bridging;
         Line("31", "Area of the elements facing outside", exposed, "m²");
         Line("33", "Fabric heat loss, ΣAU", transmission, "W/K");
@@ -309,7 +310,7 @@ public static class SapCalculation
             _ => (0.77, 0.9, 0.83)
         };
         var glazing = home.Elements.Where(element => element.Glazed).ToList();
-        var daylight = glazing.Sum(element => 0.9 * element.Area * element.LightTransmittance * element.FrameFactor * (element.Kind == SapSurface.Window ? light : 1.0)) / area;
+        var daylight = glazing.Sum(element => 0.9 * element.Area * element.LightTransmittance * element.FrameFactor * (element.Indoors ? Math.Min(light, 0.5) : element.Kind == SapSurface.Window ? light : 1.0)) / area;
         var daylightFactor = daylight <= 0.095 ? 52.2 * daylight * daylight - 9.94 * daylight + 1.433 : 0.96;
         var required = 2.0 / 3 * baseLight * daylightFactor;
         var lumens = fabric ? ReferenceLighting(area, occupants) : home.LightingLumens;
@@ -548,10 +549,10 @@ public static class SapCalculation
         var waterFuelKind = water.Heater == SapWaterHeater.MainSystem && heats == SapHeatSource.GasBoiler ? SapFuel.MainsGas : SapFuel.Electricity;
         var electricity = SapFuel.Electricity;
         var electricUses = showerElectric.Sum() + coolingFuel + auxiliary + lightingTotal;
-        double Sum(Func<SapFuel, double> of) =>
-            spaceFuel.Sum() * of(spaceFuelKind) + waterFuel.Sum() * of(waterFuelKind) + electricUses * of(electricity) - used * of(electricity) - sold * of(SapFuel.Exported);
+        double Sum(Func<SapFuel, double> of, bool solar = true) =>
+            spaceFuel.Sum() * of(spaceFuelKind) + waterFuel.Sum() * of(waterFuelKind) + electricUses * of(electricity) - (solar ? used * of(electricity) + sold * of(SapFuel.Exported) : 0);
         var standing = spaceFuelKind == SapFuel.MainsGas || waterFuelKind == SapFuel.MainsGas ? SapFuel.MainsGas.StandingCharge : 0;
-        var cost = Sum(fuel => fuel.Price) * 0.01 + standing;
+        var cost = Sum(fuel => fuel.Price, home.PhotovoltaicsCutCosts) * 0.01 + standing;
         var costFactor = cost * SapFuel.Deflator / (area + 45);
         var rating = Math.Max(1, (int)Math.Round(Rating(costFactor), MidpointRounding.AwayFromZero));
         var emissions = Sum(fuel => fuel.Emissions);

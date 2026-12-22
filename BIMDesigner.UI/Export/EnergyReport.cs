@@ -18,6 +18,9 @@ namespace BIMDesigner.UI.Export;
 /// say; its overheating by Approved Document O's simplified method, room by room and opening by opening, and by the dynamic method where it has been run; and,
 /// as appendices, the worksheets box by box. It says plainly that it is a design-stage calculation, not an
 /// accredited assessor's: the as-designed and as-built SAP calculations and their BREL reports are theirs.
+///
+/// A building of several homes is summed up first - every home's ratings and rates in one table, the averages, what is asked of the building as one -
+/// and then each home has a chapter of its own, and one table of its worksheets (round 249).
 /// </summary>
 public static class EnergyReport
 {
@@ -35,18 +38,19 @@ public static class EnergyReport
     /// <summary>Why a project has no report: a US one, or no home to rate; null where it has one.</summary>
     public static string? WhyNot(BimDocument document) =>
         document.ProjectInformation.ClearanceStandard.IsUs() ? "SAP and the Future Homes Standard rate new homes in England; this is a US project."
-        : Core.Architecture.Domestic.NotHomes(document) is { } notHomes ? notHomes
-        : FutureHomesStandard.Of(document) is null ? SapSurvey.Of(document).Notes.FirstOrDefault() ?? "There is no heated room enclosed by walls to rate yet."
+        : !Domestic.HasHomes(document) ? Domestic.NotHomes(document)
+        : SapSurvey.Homes(document) is var homes && homes.All(home => home.Empty) ? homes.SelectMany(home => home.Notes).FirstOrDefault() ?? "There is no heated room enclosed by walls to rate yet."
         : null;
 
     /// <summary>The report laid out, or null where the project has none; with what Approved Document O's dynamic method found of the model as it stands, where it has been run.</summary>
     public static ReportDocument? Build(BimDocument document, string version, DateTime on, DynamicAssessment? dynamic = null)
     {
-        if (WhyNot(document) is not null || FutureHomesStandard.Of(document) is not { } assessment) return null;
+        if (document.ProjectInformation.ClearanceStandard.IsUs() || !Domestic.HasHomes(document)) return null;
+        var building = FutureHomesStandard.Building(document);
+        if (building.Homes.Count == 0) return null;
+        var several = building.Homes.Count + building.Unrated.Count > 1 || building.Checks.Count > 0;
         var units = Overheating.All(document);
         var project = document.ProjectInformation;
-        var home = assessment.Model.Home;
-        var rating = assessment.Rating;
         var report = new ReportDocument($"{project.Name} - energy and overheating report, {on.ToString("d MMMM yyyy", CultureInfo.CurrentCulture)} - BIMDesigner {version}");
 
         // ---- what it is ----------------------------------------------------------------
@@ -58,7 +62,7 @@ public static class EnergyReport
             ("Client", string.IsNullOrWhiteSpace(project.Client) ? "-" : project.Client),
             ("Address", string.IsNullOrWhiteSpace(project.Address) ? "-" : project.Address),
             ("Postcode", string.IsNullOrWhiteSpace(postcode) ? "-" : postcode),
-            ("The home", $"{(home.Flat ? "A flat" : "A house")} of {home.Storeys} storey{(home.Storeys == 1 ? string.Empty : "s")}, {F(home.FloorArea, "0.0")} m² of floor"),
+            several ? ("The building", Homes(building)) : ("The home", What(building.Homes[0].Model.Home)),
             ("Date", on.ToString("d MMMM yyyy", CultureInfo.CurrentCulture)),
             ("Worked out by", $"BIMDesigner {version}, from the building model"),
             ("Method", "SAP 10.3 (12 June 2026), UK average climate; Approved Document L, Volume 1, 2026 edition (the Future Homes Standard, in force from 24 March 2027); Approved Document O, 2021 edition, simplified method" + (dynamic is null ? string.Empty : " and dynamic method, to CIBSE TM59:2017"))
@@ -70,17 +74,22 @@ public static class EnergyReport
 
         // ---- the verdict and the ratings ---------------------------------------------------
         report.Heading("Summary");
-        var unmet = assessment.Checks.Count(check => !check.Met);
-        report.Paragraph(assessment.Complies
-                ? "The home meets the Future Homes Standard: each thing Approved Document L 2026 asks below is met."
-                : $"The home does not meet the Future Homes Standard: {unmet} of the {assessment.Checks.Count} things Approved Document L 2026 asks below {(unmet == 1 ? "is" : "are")} not met.",
-            assessment.Complies ? ReportTone.Met : ReportTone.Unmet, 10.5);
-        // Part O of each residential unit by itself - a block's flats one by one (1.4).
-        foreach (var overheating in units)
-            report.Paragraph(overheating.Complies
-                    ? $"{(overheating.Unit.Length == 0 ? "It" : overheating.Unit)} meets requirement O1 by Approved Document O's simplified method."
-                    : $"{(overheating.Unit.Length == 0 ? "It" : overheating.Unit)} does not meet requirement O1 by Approved Document O's simplified method: {overheating.Checks.Count(check => !check.Met)} of its {overheating.Checks.Count} checks are not met.",
-                overheating.Complies ? ReportTone.Met : ReportTone.Unmet, 10.5);
+        if (several) Verdict(report, building);
+        else Verdict(report, building, building.Homes[0], "The home");
+
+        // Part O of each residential unit by itself - a block's flats one by one (1.4), and each one's checks in its own section below.
+        if (units is [var unit])
+            report.Paragraph(unit.Complies
+                    ? $"{(unit.Unit.Length == 0 ? "It" : unit.Unit)} meets requirement O1 by Approved Document O's simplified method."
+                    : $"{(unit.Unit.Length == 0 ? "It" : unit.Unit)} does not meet requirement O1 by Approved Document O's simplified method: {unit.Checks.Count(check => !check.Met)} of its {unit.Checks.Count} checks are not met.",
+                unit.Complies ? ReportTone.Met : ReportTone.Unmet, 10.5);
+        else if (units.Count > 1)
+        {
+            var hot = units.Where(each => !each.Complies).Select(each => each.Unit).ToList();
+            report.Paragraph(hot.Count == 0 ? $"All {units.Count} homes meet requirement O1 by Approved Document O's simplified method."
+                    : $"{(hot.Count == units.Count ? $"None of the {units.Count} homes meets" : $"{hot.Count} of the {units.Count} homes do{(hot.Count == 1 ? "es" : string.Empty)} not meet")} requirement O1 by Approved Document O's simplified method{(hot.Count == units.Count ? string.Empty : $": {string.Join(", ", hot)}")}.",
+                hot.Count == 0 ? ReportTone.Met : ReportTone.Unmet, 10.5);
+        }
 
         if (dynamic is not null)
         {
@@ -88,80 +97,21 @@ public static class EnergyReport
             report.Paragraph($"By its dynamic method: {char.ToLowerInvariant(said[0])}{said[1..]}", tone, 10.5);
         }
 
-        report.Block(150, (dc, area) =>
-        {
-            Bands(dc, new Rect(area.X, area.Y, 220, area.Height), "Energy efficiency rating (SAP)", rating.SapRating, EnergyRatingWindow.CostColours);
-            Bands(dc, new Rect(area.X + 245, area.Y, 220, area.Height), "Environmental impact rating", rating.EnvironmentalImpact, EnergyRatingWindow.ImpactColours);
-        });
-        report.Facts(new[]
-        {
-            ("Running costs", $"£{F(rating.Cost, "#,0")} a year at SAP's fuel prices, for the home's typical occupancy"),
-            ("Space heating", $"{F(rating.SpaceHeating, "#,0")} kWh a year, {F(rating.SpaceHeating / Math.Max(rating.FloorArea, 1), "0")} kWh/m²"),
-            ("Hot water", $"{F(rating.WaterHeating, "#,0")} kWh a year"),
-            ("Solar electricity", home.Photovoltaics.Count == 0 ? "None" : $"{F(home.Photovoltaics.Sum(array => array.PeakPower), "0.00")} kWp, {F(rating.PhotovoltaicGenerated, "#,0")} kWh a year")
-        });
+        if (several) Table(report, building);
+        else Ratings(report, building.Homes[0]);
 
-        // ---- Part L ------------------------------------------------------------------------
-        report.Heading("Approved Document L 2026 - the Future Homes Standard");
-        report.Paragraph("The home's rates against the targets its notional twin sets (SAP 10.3 Appendix R): the same size and shape, built and serviced as the notional home specification has it.");
-        report.Table(new[] { new ReportColumn("Rate", 3.2), new ReportColumn("The home", 1.4, Right: true), new ReportColumn("Target", 1.4, Right: true), new ReportColumn("", 1.1) }, new[]
-        {
-            Rate("Dwelling emission rate (DER), kgCO2e/m² a year", assessment.DwellingEmissionRate, assessment.TargetEmissionRate, "0.00"),
-            Rate("Dwelling primary energy rate (DPER), kWh/m² a year", assessment.DwellingPrimaryEnergyRate, assessment.TargetPrimaryEnergyRate, "0.0"),
-            Rate("Dwelling fabric energy efficiency (DFEE), kWh/m² a year", assessment.DwellingFabricEnergyEfficiency, assessment.TargetFabricEnergyEfficiency, "0.0")
-        });
-        report.Heading("What it asks, each in turn", 2);
-        report.Table(new[] { new ReportColumn("Requirement", 2.6), new ReportColumn("", 0.8), new ReportColumn("How the home stands", 5) },
-            assessment.Checks.Select(check => (IReadOnlyList<ReportCell>)new[] { (ReportCell)check.Requirement, Tick(check.Met), check.Detail }));
-
-        // ---- the home ----------------------------------------------------------------------
-        report.Heading("The home as SAP takes it");
-        report.Facts(new[]
-        {
-            ("Floor area", $"{F(home.FloorArea, "0.0")} m² over {home.Storeys} storey{(home.Storeys == 1 ? string.Empty : "s")}; {F(home.GroundFloorArea, "0.0")} m² on the ground floor; living area {F(home.LivingArea, "0.0")} m²"),
-            ("Volume", $"{F(home.Volume, "0")} m³"),
-            ("Air permeability", $"{F(home.AirPermeability, "0.0#")} m³/h·m² at 50 Pa"),
-            ("Ventilation", $"{Said(home.Ventilation)}{(home.SpecificFanPower > 0 ? $", specific fan power {F(home.SpecificFanPower, "0.00")} W/(l/s)" : string.Empty)}{(home.HeatRecovery > 0 ? $", heat recovery {F(home.HeatRecovery * 100, "0")}%" : string.Empty)}"),
-            ("Heating", $"{home.Heating.Name}: {F(home.Heating.SpaceEfficiency, "0")}% seasonal efficiency heating, {F(home.Heating.WaterEfficiency, "0")}% hot water; {home.Heating.Controls.ToLowerInvariant()}"),
-            ("Hot water", home.HotWater.CylinderVolume > 0 ? $"{Said(home.HotWater.Heater)}, a cylinder of {F(home.HotWater.CylinderVolume, "0")} litres" : Said(home.HotWater.Heater)),
-            ("Showers and baths", $"{home.Showers.Count} shower{(home.Showers.Count == 1 ? string.Empty : "s")}, {home.Baths} bath{(home.Baths == 1 ? string.Empty : "s")}{(home.WasteWaterRecovery > 0 ? $"; waste water heat recovery {F(home.WasteWaterRecovery * 100, "0")}%" : string.Empty)}"),
-            ("Lighting", home.LightingWatts > 0 ? $"{F(home.LightingLumens, "#,0")} lm from {F(home.LightingWatts, "#,0")} W, {F(home.LightingLumens / home.LightingWatts, "0")} lm/W" : "Not given - SAP's default taken"),
-            ("Thermal mass", $"{F(home.ThermalMass, "0")} kJ/m²K"),
-            ("Shelter and shading", $"{home.ShelteredSides} sheltered side{(home.ShelteredSides == 1 ? string.Empty : "s")}; overshading {Said(home.Overshading).ToLowerInvariant()}")
-        });
-
-        report.Heading("Its fabric", 2);
-        report.Paragraph($"Each surface losing heat, its U-value as its layers or its maker give it. ΣAU {F(home.Elements.Sum(element => element.Area * element.U), "0.0")} W/K.");
-        report.Table(new[] { new ReportColumn("Surface", 3.6), new ReportColumn("Kind", 1.4), new ReportColumn("Area, m²", 1.0, Right: true), new ReportColumn("U, W/m²K", 1.0, Right: true), new ReportColumn("Glazing", 2.4) },
-            home.Elements.OrderBy(element => element.Kind).ThenBy(element => element.Name, StringComparer.CurrentCultureIgnoreCase).Select(element => (IReadOnlyList<ReportCell>)new ReportCell[]
+        // ---- Part L, and each home as SAP takes it ---------------------------------------------
+        if (several)
+            foreach (var home in building.Homes)
             {
-                element.Name, Said(element.Kind), F(element.Area, "0.00"), F(element.U, "0.00"),
-                element.Glazed ? $"facing {EnergyRatingWindow.Compass(element.Orientation)}{(element.Kind == SapSurface.Window ? string.Empty : $" at {F(element.Tilt, "0")}°")}, g {F(element.SolarTransmittance, "0.00")}, frame {F(element.FrameFactor, "0.0")}" : string.Empty
-            }));
-
-        report.Heading("Its thermal bridges", 2);
-        if (home.Junctions.Count == 0)
-            report.Paragraph($"Taken as a y-value of {F(home.YValue, "0.00")} W/m²K over the area facing outside.");
-        else
-        {
-            report.Paragraph($"Each junction measured round the rooms, its ψ as set or as the setting gives it: {F(home.Junctions.Sum(junction => junction.Length * junction.Psi), "0.0")} W/K in all. A junction's own ψ is to come from its calculated detail.");
-            report.Table(new[] { new ReportColumn("Junction", 4.4), new ReportColumn("Length, m", 1.1, Right: true), new ReportColumn("ψ, W/m·K", 1.1, Right: true), new ReportColumn("W/K", 1.0, Right: true) },
-                home.Junctions.Select(junction => (IReadOnlyList<ReportCell>)new ReportCell[] { $"{junction.Code} {junction.What}", F(junction.Length, "0.00"), F(junction.Psi, "0.000"), F(junction.Length * junction.Psi, "0.00") }));
-        }
-
-        if (home.Photovoltaics.Count > 0)
-        {
-            report.Heading("Its solar arrays", 2);
-            report.Table(new[] { new ReportColumn("Array", 3), new ReportColumn("kWp", 1, Right: true), new ReportColumn("Facing", 1.2), new ReportColumn("Tilt", 0.8, Right: true), new ReportColumn("Overshading", 1.2, Right: true) },
-                home.Photovoltaics.Select(array => (IReadOnlyList<ReportCell>)new ReportCell[] { array.Name, F(array.PeakPower, "0.00"), EnergyRatingWindow.Compass(array.Orientation), $"{F(array.Tilt, "0")}°", F(array.Shading, "0.00") }));
-        }
-
-        if (assessment.Model.Notes.Count > 0)
-        {
-            report.Heading("What was taken that the model does not say", 2);
-            report.Paragraph("To be confirmed with the products chosen, or changed in the Energy Rating window and the types' properties:", ReportTone.Muted);
-            foreach (var note in assessment.Model.Notes) report.Paragraph($"•  {note}");
-        }
+                report.NewPage();
+                report.Heading(home.Name);
+                report.Paragraph($"{What(home.Model.Home)}.");
+                Verdict(report, building, home, home.Name);
+                Ratings(report, home);
+                Chapter(report, building, home, 2);
+            }
+        else Chapter(report, building, building.Homes[0], 1);
 
         // ---- Part O ------------------------------------------------------------------------
         foreach (var overheating in units)
@@ -193,26 +143,233 @@ public static class EnergyReport
         if (dynamic is not null) OverheatingReport.Section(report, dynamic, version);
 
         // ---- the worksheets -----------------------------------------------------------------
-        var appendices = new[]
+        if (several)
+            foreach (var home in building.Homes)
+            {
+                report.NewPage();
+                report.Heading($"Appendix {building.Homes.ToList().IndexOf(home) + 1} - {home.Name}'s worksheets");
+                Worksheets(report, home);
+            }
+        else
         {
-            ("Appendix A - the home's worksheet, for its emission and primary energy rates", assessment.Dwelling),
-            ("Appendix B - the notional home's worksheet, for the targets", assessment.Target),
-            ("Appendix C - the home's worksheet for its ratings, at typical occupancy", assessment.Rating),
-            ("Appendix D - the home's fabric energy efficiency", assessment.DwellingFabric),
-            ("Appendix E - the notional home's fabric energy efficiency", assessment.TargetFabric)
-        };
-        foreach (var (title, result) in appendices)
-        {
-            report.NewPage();
-            report.Heading(title);
-            report.Table(new[] { new ReportColumn("Box", 0.7), new ReportColumn("What", 5), new ReportColumn("Value", 1.3, Right: true), new ReportColumn("Unit", 1.2) },
-                result.Lines.Select(line => (IReadOnlyList<ReportCell>)new ReportCell[]
-                {
-                    $"({line.Box})", line.What, line.Value.ToString(Math.Abs(line.Value) >= 100 ? "#,0" : "0.###", CultureInfo.CurrentCulture), line.Unit
-                }));
+            var only = building.Homes[0];
+            var appendices = new[]
+            {
+                ("Appendix A - the home's worksheet, for its emission and primary energy rates", only.Dwelling),
+                ("Appendix B - the notional home's worksheet, for the targets", only.Target),
+                ("Appendix C - the home's worksheet for its ratings, at typical occupancy", only.Rating),
+                ("Appendix D - the home's fabric energy efficiency", only.DwellingFabric),
+                ("Appendix E - the notional home's fabric energy efficiency", only.TargetFabric)
+            };
+            foreach (var (title, result) in appendices)
+            {
+                report.NewPage();
+                report.Heading(title);
+                report.Table(new[] { new ReportColumn("Box", 0.7), new ReportColumn("What", 5), new ReportColumn("Value", 1.3, Right: true), new ReportColumn("Unit", 1.2) },
+                    result.Lines.Select(line => (IReadOnlyList<ReportCell>)new ReportCell[] { $"({line.Box})", line.What, Figure(line.Value), line.Unit }));
+            }
         }
 
         return report;
+    }
+
+    /// <summary>A worksheet's figure, to the places it is worth.</summary>
+    private static string Figure(double value) => value.ToString(Math.Abs(value) >= 100 ? "#,0" : "0.###", CultureInfo.CurrentCulture);
+
+    /// <summary>What a home is, as a line has it: a flat or a house, its storeys and its floor.</summary>
+    private static string What(SapDwelling home) =>
+        $"{(home.Flat ? "A flat" : "A house")} of {home.Storeys} storey{(home.Storeys == 1 ? string.Empty : "s")}, {F(home.FloorArea, "0.0")} m² of floor";
+
+    /// <summary>What a building's homes are: how many flats and houses, and their floor.</summary>
+    private static string Homes(FhsBuilding building)
+    {
+        static string Count(int count, string what) => $"{count} {what}{(count == 1 ? string.Empty : "s")}";
+        var (flats, houses) = (building.Homes.Count(home => home.Model.Home.Flat), building.Homes.Count(home => !home.Model.Home.Flat));
+        var said = string.Join(" and ", new[] { flats > 0 ? Count(flats, "flat") : string.Empty, houses > 0 ? Count(houses, "house") : string.Empty }.Where(part => part.Length > 0));
+        return $"{said}, {F(building.Homes.Sum(home => home.Model.Home.FloorArea), "0.0")} m² of floor between them"
+               + (building.Checks.Count > 0 ? $", in {F(building.Block.TotalArea, "0")} m² over {Count(building.Block.Storeys, "storey")}" : string.Empty);
+    }
+
+    /// <summary>Whether a building's homes meet the Future Homes Standard, and which do not.</summary>
+    private static void Verdict(ReportDocument report, FhsBuilding building)
+    {
+        var behind = building.Homes.Where(home => building.Missed(home).Count > 0).ToList();
+        var asked = building.Checks.Count(check => !check.Met);
+        report.Paragraph(building.Complies
+                ? $"The building's homes meet the Future Homes Standard: each thing Approved Document L 2026 asks of {(building.Homes.Count == 1 ? building.Homes[0].Name : $"all {building.Homes.Count} of them")}{(building.Checks.Count > 0 ? ", and of the building," : string.Empty)} is met."
+                : "The building's homes do not meet the Future Homes Standard: " + string.Join(", and ", new[]
+                {
+                    behind.Count == 0 ? string.Empty
+                        : $"{(behind.Count == building.Homes.Count ? behind.Count == 1 ? behind[0].Name : $"all {behind.Count}" : $"{behind.Count} of the {building.Homes.Count}")} fall{(behind.Count == 1 ? "s" : string.Empty)} short of what is asked of a home",
+                    asked == 0 ? string.Empty : asked == building.Checks.Count ? "neither thing asked of the building as one is met" : "one of the two things asked of the building as one is not met",
+                    building.Unrated.Count > 0 ? $"{string.Join(", ", building.Unrated.Select(home => home.Name))} could not be rated" : string.Empty
+                }.Where(part => part.Length > 0)) + ".",
+            building.Complies ? ReportTone.Met : ReportTone.Unmet, 10.5);
+    }
+
+    /// <summary>Whether a home meets the Future Homes Standard - its own targets missed, and made up for by the building's average, said.</summary>
+    private static void Verdict(ReportDocument report, FhsBuilding building, FhsAssessment home, string said)
+    {
+        var missed = building.Missed(home);
+        report.Paragraph(missed.Count > 0
+                ? $"{said} does not meet the Future Homes Standard: {missed.Count} of the {home.Checks.Count} things Approved Document L 2026 asks below {(missed.Count == 1 ? "is" : "are")} not met."
+                : home.Complies ? $"{said} meets the Future Homes Standard: each thing Approved Document L 2026 asks below is met."
+                : $"{said} meets the Future Homes Standard with the building's other flats: it misses its own targets, but the building's are met on average (2.6b), and the rest of what is asked is met.",
+            missed.Count == 0 ? ReportTone.Met : ReportTone.Unmet, 10.5);
+    }
+
+    /// <summary>A building's homes in one table - their ratings, their rates each over its target - with the flats' averages, what is asked of the building, and what was taken.</summary>
+    private static void Table(ReportDocument report, FhsBuilding building)
+    {
+        report.Heading("The homes, each by itself", 2);
+        report.Paragraph("Each home's rates against its own notional twin's targets (SAP 10.3 Appendix R): emissions, kgCO2e/m² a year; primary energy and fabric energy efficiency, kWh/m² a year.", ReportTone.Muted);
+        static ReportCell Against(double ours, double theirs) => new($"{F(ours, "0.00")} / {F(theirs, "0.00")}", Math.Round(ours, 2) <= Math.Round(theirs, 2) ? ReportTone.Met : ReportTone.Unmet);
+        var rows = building.Homes.Select(home => (IReadOnlyList<ReportCell>)new[]
+        {
+            (ReportCell)home.Name, F(home.Model.Home.FloorArea, "0.0"), $"{home.Rating.SapRating} {SapCalculation.Band(home.Rating.SapRating)}", $"{home.Rating.EnvironmentalImpact} {SapCalculation.Band(home.Rating.EnvironmentalImpact)}",
+            Against(home.DwellingEmissionRate, home.TargetEmissionRate), Against(home.DwellingPrimaryEnergyRate, home.TargetPrimaryEnergyRate), Against(home.DwellingFabricEnergyEfficiency, home.TargetFabricEnergyEfficiency),
+            Tick(building.Missed(home).Count == 0)
+        }).ToList();
+        if (building.Averages is { } mean && building.Homes.Count(home => home.Model.Block) > 1)
+            rows.Add(new[]
+            {
+                (ReportCell)"The flats, on average", F(mean.FloorArea, "0.0"), string.Empty, string.Empty, Against(mean.EmissionRate, mean.TargetEmissionRate), Against(mean.PrimaryEnergyRate, mean.TargetPrimaryEnergyRate),
+                Against(mean.FabricEnergyEfficiency, mean.TargetFabricEnergyEfficiency), Tick(mean.Met)
+            });
+        report.Table(new[]
+        {
+            new ReportColumn("Home", 2), new ReportColumn("Floor, m²", 0.9, Right: true), new ReportColumn("SAP", 0.7, Right: true), new ReportColumn("Impact", 0.75, Right: true), new ReportColumn("DER / target", 1.35, Right: true),
+            new ReportColumn("DPER / target", 1.5, Right: true), new ReportColumn("DFEE / target", 1.5, Right: true), new ReportColumn("", 0.8)
+        }, rows);
+        foreach (var home in building.Unrated) report.Paragraph(home.Notes.FirstOrDefault() ?? $"{home.Name} could not be rated.", ReportTone.Unmet);
+
+        if (building.Checks.Count > 0)
+        {
+            report.Heading("What is asked of the building as one", 2);
+            report.Table(new[] { new ReportColumn("Requirement", 2.6), new ReportColumn("", 0.8), new ReportColumn("How it stands", 5) },
+                building.Checks.Select(check => (IReadOnlyList<ReportCell>)new[] { (ReportCell)check.Requirement, Tick(check.Met), check.Detail }));
+        }
+
+        if (building.Block.Notes.Count + building.Alike.Count == 0) return;
+        report.Heading("What was taken of every home that the model does not say", 2);
+        foreach (var note in building.Block.Notes.Concat(building.Alike)) report.Paragraph($"•  {note}");
+    }
+
+    /// <summary>A home's two ratings on their bands, and what it uses and costs.</summary>
+    private static void Ratings(ReportDocument report, FhsAssessment assessment)
+    {
+        var (home, rating) = (assessment.Model.Home, assessment.Rating);
+        report.Block(150, (dc, area) =>
+        {
+            Bands(dc, new Rect(area.X, area.Y, 220, area.Height), "Energy efficiency rating (SAP)", rating.SapRating, EnergyRatingWindow.CostColours);
+            Bands(dc, new Rect(area.X + 245, area.Y, 220, area.Height), "Environmental impact rating", rating.EnvironmentalImpact, EnergyRatingWindow.ImpactColours);
+        });
+        report.Facts(new[]
+        {
+            ("Running costs", $"£{F(rating.Cost, "#,0")} a year at SAP's fuel prices, for the home's typical occupancy"),
+            ("Space heating", $"{F(rating.SpaceHeating, "#,0")} kWh a year, {F(rating.SpaceHeating / Math.Max(rating.FloorArea, 1), "0")} kWh/m²"),
+            ("Hot water", $"{F(rating.WaterHeating, "#,0")} kWh a year"),
+            ("Solar electricity", home.Photovoltaics.Count == 0 ? "None" : $"{F(home.Photovoltaics.Sum(array => array.PeakPower), "0.00")} kWp, {F(rating.PhotovoltaicGenerated, "#,0")} kWh a year")
+        });
+    }
+
+    /// <summary>A home's rates against its targets, what is asked of it, and the home as SAP takes it: its fabric, its thermal bridges, its solar arrays and what was taken.</summary>
+    private static void Chapter(ReportDocument report, FhsBuilding building, FhsAssessment assessment, int level)
+    {
+        var home = assessment.Model.Home;
+        report.Heading("Approved Document L 2026 - the Future Homes Standard", level);
+        report.Paragraph("The home's rates against the targets its notional twin sets (SAP 10.3 Appendix R): the same size and shape, built and serviced as the notional home specification has it.");
+        report.Table(new[] { new ReportColumn("Rate", 3.2), new ReportColumn("The home", 1.4, Right: true), new ReportColumn("Target", 1.4, Right: true), new ReportColumn("", 1.1) }, new[]
+        {
+            Rate("Dwelling emission rate (DER), kgCO2e/m² a year", assessment.DwellingEmissionRate, assessment.TargetEmissionRate, "0.00"),
+            Rate("Dwelling primary energy rate (DPER), kWh/m² a year", assessment.DwellingPrimaryEnergyRate, assessment.TargetPrimaryEnergyRate, "0.0"),
+            Rate("Dwelling fabric energy efficiency (DFEE), kWh/m² a year", assessment.DwellingFabricEnergyEfficiency, assessment.TargetFabricEnergyEfficiency, "0.0")
+        });
+        report.Heading("What it asks, each in turn", 2);
+        report.Table(new[] { new ReportColumn("Requirement", 2.6), new ReportColumn("", 0.8), new ReportColumn("How the home stands", 5) },
+            assessment.Checks.Select(check => (IReadOnlyList<ReportCell>)new[] { (ReportCell)check.Requirement, Tick(check.Met), check.Detail }));
+
+        // ---- the home ----------------------------------------------------------------------
+        report.Heading("The home as SAP takes it", level);
+        report.Facts(new[]
+        {
+            ("Floor area", $"{F(home.FloorArea, "0.0")} m² over {home.Storeys} storey{(home.Storeys == 1 ? string.Empty : "s")}; {F(home.GroundFloorArea, "0.0")} m² on the ground floor; living area {F(home.LivingArea, "0.0")} m²"),
+            ("Volume", $"{F(home.Volume, "0")} m³"),
+            ("Air permeability", $"{F(home.AirPermeability, "0.0#")} m³/h·m² at 50 Pa"),
+            ("Ventilation", $"{Said(home.Ventilation)}{(home.SpecificFanPower > 0 ? $", specific fan power {F(home.SpecificFanPower, "0.00")} W/(l/s)" : string.Empty)}{(home.HeatRecovery > 0 ? $", heat recovery {F(home.HeatRecovery * 100, "0")}%" : string.Empty)}"),
+            ("Heating", $"{home.Heating.Name}: {F(home.Heating.SpaceEfficiency, "0")}% seasonal efficiency heating, {F(home.Heating.WaterEfficiency, "0")}% hot water; {home.Heating.ControlsSaid}"),
+            ("Hot water", home.HotWater.CylinderVolume > 0 ? $"{Said(home.HotWater.Heater)}, a cylinder of {F(home.HotWater.CylinderVolume, "0")} litres" : Said(home.HotWater.Heater)),
+            ("Showers and baths", $"{home.Showers.Count} shower{(home.Showers.Count == 1 ? string.Empty : "s")}, {home.Baths} bath{(home.Baths == 1 ? string.Empty : "s")}{(home.WasteWaterRecovery > 0 ? $"; waste water heat recovery {F(home.WasteWaterRecovery * 100, "0")}%" : string.Empty)}"),
+            ("Lighting", home.LightingWatts > 0 ? $"{F(home.LightingLumens, "#,0")} lm from {F(home.LightingWatts, "#,0")} W, {F(home.LightingLumens / home.LightingWatts, "0")} lm/W" : "Not given - SAP's default taken"),
+            ("Thermal mass", $"{F(home.ThermalMass, "0")} kJ/m²K"),
+            ("Shelter and shading", $"{home.ShelteredSides} sheltered side{(home.ShelteredSides == 1 ? string.Empty : "s")}; overshading {Said(home.Overshading).ToLowerInvariant()}")
+        });
+
+        report.Heading("Its fabric", 2);
+        report.Paragraph($"Each surface losing heat, its U-value as its layers or its maker give it. ΣAU {F(home.Elements.Sum(element => element.Area * element.U), "0.0")} W/K.");
+        report.Table(new[] { new ReportColumn("Surface", 3.6), new ReportColumn("Kind", 1.4), new ReportColumn("Area, m²", 1.0, Right: true), new ReportColumn("U, W/m²K", 1.0, Right: true), new ReportColumn("Glazing", 2.4) },
+            home.Elements.OrderBy(element => element.Kind).ThenBy(element => element.Name, StringComparer.CurrentCultureIgnoreCase).Select(element => (IReadOnlyList<ReportCell>)new ReportCell[]
+            {
+                element.Name, Said(element.Kind), F(element.Area, "0.00"), F(element.U, "0.00"),
+                element.Glazed ? $"facing {EnergyRatingWindow.Compass(element.Orientation)}{(element.Kind == SapSurface.Window ? string.Empty : $" at {F(element.Tilt, "0")}°")}, g {F(element.SolarTransmittance, "0.00")}, frame {F(element.FrameFactor, "0.0")}" : string.Empty
+            }));
+
+        report.Heading("Its thermal bridges", 2);
+        if (home.Junctions.Count == 0)
+            report.Paragraph($"Taken as a y-value of {F(home.YValue, "0.00")} W/m²K over the area facing outside.");
+        else
+        {
+            report.Paragraph($"Each junction measured round the rooms, its ψ as set or as the setting gives it: {F(home.Junctions.Sum(junction => junction.Loss), "0.0")} W/K in all. A junction's own ψ is to come from its calculated detail."
+                             + (home.Junctions.Any(junction => junction.Dwellings > 1) ? " SAP's default ψ, or one calculated, is the whole junction's: one shared by two homes is half in each." : string.Empty));
+            report.Table(new[] { new ReportColumn("Junction", 4.4), new ReportColumn("Length, m", 1.1, Right: true), new ReportColumn("ψ, W/m·K", 1.1, Right: true), new ReportColumn("W/K", 1.0, Right: true) },
+                home.Junctions.Select(junction => (IReadOnlyList<ReportCell>)new ReportCell[] { $"{junction.Code} {junction.What}{junction.Counted}", F(junction.Length, "0.00"), F(junction.Psi, "0.000"), F(junction.Loss, "0.00") }));
+        }
+
+        if (home.Photovoltaics.Count > 0)
+        {
+            report.Heading(assessment.Model.Block ? "Its part of the building's solar arrays" : "Its solar arrays", 2);
+            report.Table(new[] { new ReportColumn("Array", 3), new ReportColumn("kWp", 1, Right: true), new ReportColumn("Facing", 1.2), new ReportColumn("Tilt", 0.8, Right: true), new ReportColumn("Overshading", 1.2, Right: true) },
+                home.Photovoltaics.Select(array => (IReadOnlyList<ReportCell>)new ReportCell[] { array.Name, F(array.PeakPower, "0.00"), EnergyRatingWindow.Compass(array.Orientation), $"{F(array.Tilt, "0")}°", F(array.Shading, "0.00") }));
+        }
+
+        // What was taken of every home alike is said once, with the building - or, there being no more to it, here.
+        var notes = (level == 1 ? assessment.Model.Notes.Concat(building.Block.Notes) : assessment.Model.Notes.Except(building.Alike)).ToList();
+        if (notes.Count > 0)
+        {
+            report.Heading("What was taken that the model does not say", 2);
+            report.Paragraph("To be confirmed with the products chosen, or changed in the Energy Rating window and the types' properties:", ReportTone.Muted);
+            foreach (var note in notes) report.Paragraph($"•  {note}");
+        }
+    }
+
+    /// <summary>
+    /// A home's worksheets side by side, box by box: for its rates and its notional twin's, for its ratings, and for the fabric energy efficiency of both.
+    /// </summary>
+    private static void Worksheets(ReportDocument report, FhsAssessment home)
+    {
+        var sheets = new[] { home.Dwelling, home.Target, home.Rating, home.DwellingFabric, home.TargetFabric };
+        var found = sheets.Select(sheet => sheet.Lines.GroupBy(line => line.Box).ToDictionary(box => box.Key, box => box.Last())).ToList();
+
+        // Every box of any of them, in the order the worksheet has them.
+        var order = new List<string>();
+        foreach (var sheet in sheets)
+        {
+            var at = -1;
+            foreach (var box in sheet.Lines.Select(line => line.Box))
+                if (order.IndexOf(box) is >= 0 and var there) at = there;
+                else order.Insert(++at, box);
+        }
+
+        report.Table(new[]
+        {
+            new ReportColumn("Box", 0.65), new ReportColumn("What", 3.7), new ReportColumn("The home", 1, Right: true), new ReportColumn("Notional", 1, Right: true), new ReportColumn("Ratings", 1, Right: true),
+            new ReportColumn("Fabric", 0.9, Right: true), new ReportColumn("Notional", 0.95, Right: true), new ReportColumn("Unit", 1)
+        }, order.Select(box =>
+        {
+            var line = found.First(sheet => sheet.ContainsKey(box))[box];
+            return (IReadOnlyList<ReportCell>)new ReportCell[] { $"({box})", line.What }.Concat(found.Select(sheet => (ReportCell)(sheet.TryGetValue(box, out var value) ? Figure(value.Value) : "-"))).Append(line.Unit).ToArray();
+        }));
+        report.Paragraph("The home and Notional: for the emission and primary energy rates. Ratings: at typical occupancy, for the SAP and environmental impact ratings. Fabric: for the fabric energy efficiency.", ReportTone.Muted);
     }
 
     /// <summary>A rate of the home against its target: the lower is the better, met at or under it.</summary>

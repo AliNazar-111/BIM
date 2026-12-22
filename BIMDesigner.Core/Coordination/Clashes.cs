@@ -270,8 +270,20 @@ public static class ClashDetective
     /// <summary>A pipe, duct or conduit through timber floor joists: drilled or notched through them, which the services' notching and drilling rules check rather than a clash test. Steel or concrete joists clash.</summary>
     private static bool Drilled(BimDocument document, Element a, Element b)
     {
-        bool Timber(Element element) => element is BeamSystem joists && BeamSystems.TypeOf(document, joists).Material == BeamMaterial.Timber;
+        bool Timber(Element element) => element is BeamSystem joists && BeamSystems.TypeOf(document, joists).Material == BeamMaterial.Timber
+                                        || element is SlabFraming framing && SlabFramings.Host(document, framing) is Floor;
         return a is Mep.Pipe or Mep.Duct or Mep.Conduit && Timber(b) || b is Mep.Pipe or Mep.Duct or Mep.Conduit && Timber(a);
+    }
+
+    /// <summary>
+    /// A floor's or roof's timber frame and what it is meant to be in or on: the walls and beams it bears on, built into them; the frame of a
+    /// wall under it; the ceiling fixed to its joists; the eave its rafters run out into; and the stair whose strings and newels stand on
+    /// the trimmers round its opening (round 251). One with no opening made for it still clashes.
+    /// </summary>
+    private static bool Borne(Element a, Element b)
+    {
+        static bool On(Element frame, Element other) => frame is SlabFraming && other is Wall or PolygonWall or WallFraming or Part or Ceiling or RoofEdgeSweep or Beam or SlabFraming or Stair { CutsFloorAbove: true };
+        return On(a, b) || On(b, a);
     }
 
     /// <summary>Whether a category is something built, with a solid to clash: not a view, a note or a datum.</summary>
@@ -501,7 +513,7 @@ public static class ClashDetective
         foreach (var a in left)
         foreach (var b in near.Near(solids[a.Id]).Select(index => right[index]))
         {
-            if (a.Id == b.Id || !linked.ContainsKey(b.Id) && (related(a.Id, b.Id) || Joined(document, a, b) || Drilled(document, a, b))) continue;
+            if (a.Id == b.Id || !linked.ContainsKey(b.Id) && (related(a.Id, b.Id) || Joined(document, a, b) || Drilled(document, a, b) || Borne(a, b))) continue;
             var key = a.Id.CompareTo(b.Id) < 0 ? (a.Id, b.Id) : (b.Id, a.Id);
             if (!seen.Add(key)) continue;
             var (one, other) = (solids[a.Id], SolidOf(b.Id));

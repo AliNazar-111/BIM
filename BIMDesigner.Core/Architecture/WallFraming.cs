@@ -331,15 +331,39 @@ public static class WallFramings
     /// </summary>
     public static Mesh3D? Mesh(BimDocument document, WallFraming framing)
     {
-        if (Host(document, framing) is not { } wall || document.GetWallType(wall) is not { } type) return null;
+        var mesh = Blank(document, framing);
+        if (mesh is not null) Add(document, framing, Layout(document, framing), mesh);
+        return mesh is { IsEmpty: false } ? mesh : null;
+    }
 
-        var members = Layout(document, framing);
-        if (members.Count == 0) return null;
+    /// <summary>Each member of a frame with its own solid, for what takes them one by one (round 251).</summary>
+    public static IReadOnlyList<(FramingMember Member, Mesh3D Mesh)> MemberMeshes(BimDocument document, WallFraming framing)
+    {
+        var meshes = new List<(FramingMember, Mesh3D)>();
+        foreach (var member in Layout(document, framing))
+        {
+            if (Blank(document, framing) is not { } mesh) break;
+            Add(document, framing, new[] { member }, mesh);
+            if (!mesh.IsEmpty) meshes.Add((member, mesh));
+        }
+
+        return meshes;
+    }
+
+    private static Mesh3D? Blank(BimDocument document, WallFraming framing)
+    {
+        if (Host(document, framing) is not { } wall) return null;
+        var steel = framing.Material == FramingMaterial.Steel;
+        var colour = steel ? new ColourRgb(0xA9, 0xAF, 0xB4) : new ColourRgb(0xD9, 0xB8, 0x86);
+        return new Mesh3D(framing.Id, wall.LevelId, MeshKind.Framing, colour, steel ? $"Steel Framing {framing.SectionSize.Name}" : $"Timber Framing {framing.SectionSize.Name}");
+    }
+
+    private static void Add(BimDocument document, WallFraming framing, IReadOnlyList<FramingMember> members, Mesh3D mesh)
+    {
+        if (Host(document, framing) is not { } wall || document.GetWallType(wall) is not { } type) return;
 
         var section = framing.SectionSize;
         var steel = framing.Material == FramingMaterial.Steel;
-        var colour = steel ? new ColourRgb(0xA9, 0xAF, 0xB4) : new ColourRgb(0xD9, 0xB8, 0x86);
-        var mesh = new Mesh3D(framing.Id, wall.LevelId, MeshKind.Framing, colour, steel ? $"Steel Framing {section.Name}" : $"Timber Framing {section.Name}");
         var structure = type.Structure;
         var bottom = wall.GetBaseElevation(document);
         var (outer, inner) = Across(type, section);
@@ -361,8 +385,6 @@ public static class WallFramings
             var box = new[] { At(member.From, outer), At(member.To, outer), At(member.To, inner), At(member.From, inner) };
             mesh.AddExtrusion(box, bottom + member.Bottom, bottom + member.Top);
         }
-
-        return mesh;
     }
 
     /// <summary>A lipped C, in plan: its flanges this wide along the wall, its web this deep through it, of steel this thick, lips this long.</summary>

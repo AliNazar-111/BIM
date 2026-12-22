@@ -3226,6 +3226,12 @@ public partial class MainWindow : Window
             : blocked.Count == 0
                 ? $"Clearances shown as {standard}: nothing is in the way."
                 : $"Clearances shown as {standard}: {blocked.Count} with something in the way, in red. {blocked[0].Message}";
+
+        // A US building's fire alarm system: where its detectors and strobes do not reach is shaded, not one fitting's (round 250).
+        if (!show) return;
+        using (Plan.KeepingModel(_document))
+            if (FireAlarmSystem.Gaps(_document, Plan.ActiveLevelId).Count > 0)
+                StatusHint.Text = $"Shaded red: where this storey's fire detectors and strobes do not reach, by NFPA 72 - each room's Alarms says how much. {StatusHint.Text}";
     }
 
     /// <summary>
@@ -3812,13 +3818,14 @@ public partial class MainWindow : Window
         ContextSplit.Visibility = ContextSplitGap.Visibility = ContextTrim.Visibility = ContextOffset.Visibility = wallsOnly;
 
         // Framing for walls and their frames; parts for walls and the parts made of them.
-        var framingOrWalls = selected.All(element => element is Wall or WallFraming);
+        var framingOrWalls = selected.All(element => element is Wall or WallFraming or SlabFraming || element is Floor or Roof && Framable((Slab)element));
         ContextFramingPanel.Visibility = framingOrWalls ? Visibility.Visible : Visibility.Collapsed;
         ContextFoundationPanel.Visibility = selected.Any(element => element is Wall || element is Column { Structural: true }) ? Visibility.Visible : Visibility.Collapsed;
-        ContextFrameWalls.Content = selected.OfType<Wall>().Any() && selected.OfType<Wall>().All(wall => WallFramings.Of(_document, wall) is not null)
-            ? "Edit Frame" : "Frame Walls";
-        ContextFrameWalls.Visibility = selected.OfType<Wall>().Any() ? Visibility.Visible : Visibility.Collapsed;
-        ContextRemoveFraming.IsEnabled = selected.OfType<WallFraming>().Any() || selected.OfType<Wall>().Any(wall => WallFramings.Of(_document, wall) is not null);
+        var toFrame = selected.Where(element => element is Wall or Floor or Roof).ToList();
+        ContextFrameWalls.Content = toFrame.Count > 0 && toFrame.All(element => FrameOf(element) is not null) ? "Edit Frame"
+            : toFrame.All(element => element is Wall) ? "Frame Walls" : toFrame.All(element => element is Floor) ? "Frame Floor" : toFrame.All(element => element is Roof) ? "Frame Roof" : "Frame";
+        ContextFrameWalls.Visibility = toFrame.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ContextRemoveFraming.IsEnabled = selected.Any(element => element is WallFraming or SlabFraming || FrameOf(element) is not null);
         ContextPartsPanel.Visibility = selected.All(element => element is Wall or Part) ? Visibility.Visible : Visibility.Collapsed;
         ContextCreateParts.Visibility = selected.OfType<Wall>().Any() ? Visibility.Visible : Visibility.Collapsed;
         ContextScale.IsEnabled = selected.Any(ElementTransforms.CanScale);
@@ -4447,6 +4454,9 @@ public partial class MainWindow : Window
     private static readonly ParameterDefinition Regulation6Parameter = new("Requirements (Regulation 6)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition PhasedEvacuationParameter = new("Phased Evacuation (AD B Vol 2)", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Graphics);
 
+    /// <summary>Automatic fire detection throughout a US building, NFPA 72's total coverage (17.5.3.1), by choice (round 250).</summary>
+    private static readonly ParameterDefinition DetectionThroughoutParameter = new("Fire Detection Throughout (NFPA 72)", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Graphics);
+
     /// <summary>A wheelchair user dwelling wheelchair accessible, M4(3)(2)(b) - else adaptable, (a) (Approved Document M 3.33, 3.34, 3.42, 3.43).</summary>
     private static readonly ParameterDefinition WheelchairAccessibleParameter = new("Wheelchair Accessible (M4(3)(2)(b))", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Graphics);
 
@@ -4570,7 +4580,7 @@ public partial class MainWindow : Window
     {
         FrostDepthParameter, GroundSnowParameter, WaterPressureParameter, WinterDesignParameter,
         SummerDesignParameter, SummerWetBulbParameter, DailyRangeParameter, LatitudeParameter,
-        DuctRunParameter, DuctInsulationParameter, DuctsSealedParameter, CoolingLoadParameter
+        DuctRunParameter, DuctInsulationParameter, DuctsSealedParameter, CoolingLoadParameter, DetectionThroughoutParameter
     };
 
     /// <summary>
@@ -4703,6 +4713,12 @@ public partial class MainWindow : Window
             ParameterValue.Bind(PhasedEvacuationParameter, () => _document.ProjectInformation.PhasedEvacuation, phased =>
             {
                 _document.ProjectInformation.PhasedEvacuation = phased;
+                Plan.RefreshModel();
+                if (Plan.ShowClearances) ShowClearances(true);
+            }),
+            ParameterValue.Bind(DetectionThroughoutParameter, () => _document.ProjectInformation.DetectionThroughout, throughout =>
+            {
+                _document.ProjectInformation.DetectionThroughout = throughout;
                 Plan.RefreshModel();
                 if (Plan.ShowClearances) ShowClearances(true);
             }),
@@ -5053,7 +5069,7 @@ public partial class MainWindow : Window
         RoofDrain => "Icon.RoofDrain",
         Chimney => "Icon.Chimney",
         Part => "Icon.Parts",
-        WallFraming => "Icon.Framing",
+        WallFraming or SlabFraming => "Icon.Framing",
         _ => "Icon.Select"
     };
 

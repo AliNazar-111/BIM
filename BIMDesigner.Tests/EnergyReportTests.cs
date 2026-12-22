@@ -20,7 +20,7 @@ namespace BIMDesigner.Tests;
 [Collection("Wpf")]
 public class EnergyReportTests
 {
-    private static T OnUiThread<T>(Func<T> work)
+    internal static T OnUiThread<T>(Func<T> work)
     {
         T result = default!;
         Exception? failure = null;
@@ -41,10 +41,10 @@ public class EnergyReportTests
     }
 
     /// <summary>Text without its spaces: WPF sets a line's text in runs that can break inside a word.</summary>
-    private static string Bare(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\s+", string.Empty);
+    internal static string Bare(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\s+", string.Empty);
 
     /// <summary>The words a page's drawing writes, run together without their spaces.</summary>
-    private static string Words(Drawing drawing)
+    internal static string Words(Drawing drawing)
     {
         var said = new StringBuilder();
         void Walk(Drawing each)

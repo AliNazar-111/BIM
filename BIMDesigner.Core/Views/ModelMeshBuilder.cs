@@ -145,6 +145,12 @@ public static class ModelMeshBuilder
         // Joist layouts: their joists and trimmers.
         Each(document.All<BeamSystem>(), system => meshes.AddRange(BeamSystems.Meshes(document, system)));
 
+        // The timber frames of floors and roofs, where their joists' and rafters' layers were (round 251).
+        Each(document.All<SlabFraming>(), framing =>
+        {
+            if (SlabFramings.Mesh(document, framing) is { } frameMesh) meshes.Add(frameMesh);
+        });
+
         // The services' pipes, each in its system's colour, stopping where the fittings joining them take them (round 187).
         IReadOnlyList<Mep.ServiceFitting>? fittings = null;
         IReadOnlyDictionary<Guid, (double Start, double End)>? trims = null;
@@ -1533,10 +1539,13 @@ public static class ModelMeshBuilder
         // Hollowcore units, side by side the way it spans, their cores open at their ends (round 239).
         var laid = slab is Floor ? Hollowcores.In(document, type.Structure) : null;
 
+        // A framed floor's joists stand where their layer was, as a framed wall's studs do (round 251).
+        var framed = FramedLayer(document, slab, type);
+
         foreach (var (layer, start, end) in type.Structure.GetLayerOffsets())
         {
             // A membrane is a line with no volume: nothing to build or cut.
-            if (layer.Thickness <= 0) continue;
+            if (layer.Thickness <= 0 || ReferenceEquals(layer, framed)) continue;
 
             if (laid is { } units && ReferenceEquals(layer, units.Layer))
             {
@@ -1570,6 +1579,11 @@ public static class ModelMeshBuilder
             meshes.Add(mesh);
         }
     }
+
+    /// <summary>The layer a floor's or roof's timber frame stands in place of; null for one not framed, or whose frame is not shown.</summary>
+    private static MaterialLayer? FramedLayer(BimDocument document, Slab slab, SlabType type) =>
+        slab is Floor or Roof && SlabFramings.Of(document, slab) is { } framing && _shows?.Invoke(framing) != false && SlabFramings.Layout(document, framing).Count > 0
+            ? SlabFramings.LayerOf(document, type)?.Layer : null;
 
     /// <summary>
     /// A floor's hollowcore units: each along the way the floor spans where it covers the unit's whole width, its concrete round its cores - open at
@@ -1654,7 +1668,10 @@ public static class ModelMeshBuilder
         // The pieces are the same ones a section cuts, eaves and all, so the two agree. Where one
         // layer lies on the next, the face between them is inside the roof: neither is drawn,
         // or far off the two would flicker through the finish as one.
+        // A framed roof's rafters stand where their layer was (round 251), and what lay on it shows.
+        var framed = FramedLayer(document, roof, type);
         var all = RoofSolid.Pieces(document, roof);
+        if (framed is not null) all = all.Where(piece => !ReferenceEquals(piece.Layer, framed)).ToList();
         foreach (var group in all.GroupBy(piece => piece.Layer))
         {
             var layer = group.Key;

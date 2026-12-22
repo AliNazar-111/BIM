@@ -48,7 +48,7 @@ public class SapTests
     }
 
     /// <summary>A two-storey house of 90 m², built to the notional home's own fabric, heated by a heat pump.</summary>
-    private static SapDwelling House(double windows = 18, SapHeatSource source = SapHeatSource.HeatPump) => new()
+    internal static SapDwelling House(double windows = 18, SapHeatSource source = SapHeatSource.HeatPump) => new()
     {
         FloorArea = 90, Volume = 90 * 2.6, Storeys = 2, LivingArea = 18, GroundFloorArea = 45, ThermalMass = 250,
         Elements = new[]
@@ -273,6 +273,7 @@ public class SapTests
         energy.Overshading = SapOvershading.Heavy;
         energy.ShelteredSides = 3;
         energy.Bridging = ThermalBridging.Defaults;
+        energy.SolarSupply = SolarSupply.SharedDirectly;
         energy.YValue = 0.08;
         energy.Psi["E2"] = 0.03;
         energy.WasteWaterRecovery = 0.6;
@@ -289,6 +290,7 @@ public class SapTests
         var settings = kept.ProjectInformation.Energy;
         Assert.Equal((SapOvershading.Heavy, 3, ThermalBridging.Defaults, 0.08, 0.03, 0.6, 4.8, true),
             (settings.Overshading, settings.ShelteredSides, settings.Bridging, settings.YValue, settings.Psi["E2"], settings.WasteWaterRecovery, settings.Battery, settings.Flat));
+        Assert.Equal(SolarSupply.SharedDirectly, settings.SolarSupply);
         var keptRoof = kept.All<Roof>().Single();
         Assert.Equal((3.6, PvOvershading.Modest), (keptRoof.SolarPeakPower, keptRoof.SolarOvershading));
         var keptWindow = kept.TypesOf<RoofWindowType>().Single(type => type.Name == roofWindow.Name);

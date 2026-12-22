@@ -39,6 +39,12 @@ public sealed class ProjectInformation
     public bool Sprinklered { get; set; }
 
     /// <summary>
+    /// Whether a US building other than a home is designed with automatic fire detection throughout - NFPA 72's total coverage (17.5.3.1), a detector
+    /// in every room - by its owner's choice or its authority's, more than the IBC asks (round 250).
+    /// </summary>
+    public bool DetectionThroughout { get; set; }
+
+    /// <summary>
     /// A material change of use into homes in England (regulation 5(a), (b) or (g)), or none for a new building - what regulation 6 then asks
     /// of it (round 145); and what the building was used for before.
     /// </summary>
@@ -3495,13 +3501,13 @@ public sealed class BimDocument
             new ComponentType("Manual Pull Station - Double Action, UL 38", BuiltInCategory.FireAlarmDevices, ComponentForm.FireAlarmCallPoint, 90, 60, 130)
                 { TypeMark = "US-FA5", Colour = new ColourRgb(0xD0, 0x22, 0x1C), Cost = 90m, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1100, Description = "A double-action manual pull station listed to UL 38, its handle within reach - 48 in at most over the floor (ADA 309.3, 308.2.1)" },
             new ComponentType("Horn/Strobe - Wall, 75 cd", BuiltInCategory.FireAlarmDevices, ComponentForm.FireAlarmSounder, 120, 60, 140)
-                { TypeMark = "US-FA6", Colour = new ColourRgb(0xD0, 0x22, 0x1C), Cost = 110m, Placement = ComponentPlacement.FaceBased, DefaultElevation = 2100, Description = "A wall horn listed to UL 464 and strobe listed to UL 1971 at 75 candela: the alarm heard and seen" },
+                { TypeMark = "US-FA6", Colour = new ColourRgb(0xD0, 0x22, 0x1C), Cost = 110m, Candela = 75, Placement = ComponentPlacement.FaceBased, DefaultElevation = 2100, Description = "A wall horn listed to UL 464 and strobe listed to UL 1971 at 75 candela: the alarm heard and seen" },
             new ComponentType("Strobe - Ceiling, 110 cd", BuiltInCategory.FireAlarmDevices, ComponentForm.VisualAlarm, 150, 150, 60)
-                { TypeMark = "US-FA7", Colour = white, Cost = 95m, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2340, Description = "A ceiling strobe listed to UL 1971 at 110 candela, for people who cannot hear the horns" },
+                { TypeMark = "US-FA7", Colour = white, Cost = 95m, Candela = 110, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2340, Description = "A ceiling strobe listed to UL 1971 at 110 candela, for people who cannot hear the horns" },
             new ComponentType("Smoke Detector - Photoelectric, UL 268", BuiltInCategory.FireAlarmDevices, ComponentForm.SmokeDetector, 130, 130, 55)
                 { TypeMark = "US-FA8", Colour = white, Cost = 70m, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2345, Description = "A photoelectric system smoke detector listed to UL 268 on its base, wired to the control unit" },
             new ComponentType("Heat Detector - Fixed 135 °F, UL 521", BuiltInCategory.FireAlarmDevices, ComponentForm.HeatDetector, 130, 130, 55)
-                { TypeMark = "US-FA9", Colour = white, Cost = 60m, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2345, Description = "A fixed-temperature heat detector listed to UL 521, 135 °F (57 °C), wired to the control unit - for a kitchen or a garage" },
+                { TypeMark = "US-FA9", Colour = white, Cost = 60m, ListedSpacing = Nfpa72.UsualHeatSpacing, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2345, Description = "A fixed-temperature heat detector listed to UL 521, 135 °F (57 °C) and for a 50 ft spacing, wired to the control unit - for a kitchen or a garage" },
             new ComponentType("EV Charger - Level 2, 7.7 kW Wall", BuiltInCategory.ElectricalEquipment, ComponentForm.EvChargePoint, 250, 120, 400)
                 { TypeMark = "US-EV1", Colour = new ColourRgb(0x2B, 0x2F, 0x36), Cost = 1100m, Load = 7680, Outlets = 1, Tethered = true, Placement = ComponentPlacement.FaceBased, DefaultElevation = 900, Description = "Level 2 electric vehicle supply equipment, 32 A at 240 V, its SAE J1772 connector on a cord: NEC Article 625, on a branch circuit of its own" },
             new ComponentType("EV Charger - Level 2, 2 x 7.7 kW Pedestal", BuiltInCategory.ElectricalEquipment, ComponentForm.EvChargePoint, 300, 300, 1300)

@@ -17,8 +17,10 @@ namespace BIMDesigner.Core.Architecture;
 ///
 /// In the US, the IRC (R314.3): a smoke alarm in every bedroom, one by the bedrooms outside them,
 /// and one on every storey; 3 ft (914) at least from the door of a bathroom with a tub or shower,
-/// and 6 ft (1828) from a cooking appliance - a photoelectric alarm's, R314.3.1. A carbon monoxide
-/// alarm by the bedrooms where there is a fuel-fired appliance, and in a bedroom with one in it (R315).
+/// and 6 ft (1828) from a cooking appliance - a photoelectric alarm's, R314.3.1 - and where NFPA 72's
+/// Chapter 29 puts them besides (HouseholdAlarms). A carbon monoxide alarm by the bedrooms where there is
+/// a fuel-fired appliance, and in a bedroom with one in it (R315). A US building other than a home has a
+/// fire alarm system instead, by the IBC and NFPA 72 (FireAlarmSystem, round 250).
 /// </summary>
 public static class Alarms
 {
@@ -83,16 +85,18 @@ public static class Alarms
     /// <summary>What is wrong with where one alarm is, as the project's standard asks.</summary>
     public static IReadOnlyList<PlacementProblem> Problems(BimDocument document, Component piece, ClearanceStandard standard)
     {
-        if (document.FindType<ComponentType>(piece.TypeId) is not { } type || !IsAlarm(type)) return Array.Empty<PlacementProblem>();
-
+        if (document.FindType<ComponentType>(piece.TypeId) is not { } type) return Array.Empty<PlacementProblem>();
         var us = standard.IsUs();
+        if (!IsAlarm(type) && !(us && SystemPart(type))) return Array.Empty<PlacementProblem>();
+
         var footprint = ComponentModel.Footprint(type, ComponentModel.FrameOf(piece, 0));
+        if (us) return (SystemPart(type) ? FireAlarmSystem.Problems(document, piece, type, footprint) : HouseholdAlarms.Problems(document, piece, type, footprint)).ToList();
         var problems = new List<PlacementProblem>();
         var room = RoomsOf.Containing(document, piece.LevelId, piece.Location);
 
         // A home's alarm in a building other than a dwelling: its fire detection is a system's, to BS 5839-1 - Approved Document J's carbon
         // monoxide alarms asked only in a dwelling (2.34, 3.43), and sited as it says there.
-        if (!us && !Domestic.Rules(document, room))
+        if (!Domestic.Rules(document, room))
         {
             if (type.Form is ComponentForm.SmokeAlarm or ComponentForm.HeatAlarm)
                 problems.Add(new PlacementProblem(piece, $"it is a home's {(type.Form == ComponentForm.SmokeAlarm ? "smoke" : "heat")} alarm, to BS 5839-6.",
@@ -106,7 +110,6 @@ public static class Alarms
             : All(document, piece.LevelId, _ => true).Where(entry => Polygon2D.Contains(outline, entry.Piece.Location)).ToList();
 
         // 300 from the walls on the ceiling, and from the lights.
-        if (!us)
         {
             var wall = document.Walls
                 .Where(other => other.LevelId == piece.LevelId && document.GetWallType(other) is { } t && t.Structure.TotalWidth > 0)
@@ -131,37 +134,12 @@ public static class Alarms
 
         switch (type.Form)
         {
-            case ComponentForm.SmokeAlarm when !us && inRoom.Any(entry => entry.Type.Form is ComponentForm.Cooker or ComponentForm.Bath or ComponentForm.Shower):
+            case ComponentForm.SmokeAlarm when inRoom.Any(entry => entry.Type.Form is ComponentForm.Cooker or ComponentForm.Bath or ComponentForm.Shower):
                 problems.Add(new PlacementProblem(piece, "it is in a kitchen or a bathroom, where cooking or steam will set it off.",
                     "BS 5839-6 keeps smoke alarms out of kitchens and bathrooms; a heat alarm goes in a kitchen.", footprint));
                 break;
 
-            case ComponentForm.SmokeAlarm when us:
-            {
-                var cooker = All(document, piece.LevelId, other => other.Form == ComponentForm.Cooker)
-                    .Select(entry => Kitchens.Apart(ComponentModel.Footprint(entry.Type, ComponentModel.FrameOf(entry.Piece, 0)), footprint))
-                    .DefaultIfEmpty(double.MaxValue)
-                    .Min();
-                if (cooker < 1828 - 0.5)
-                    problems.Add(new PlacementProblem(piece, $"it is {Units.Bare(cooker)} from the cooker.",
-                        $"IRC R314.3.1 keeps a smoke alarm 6 ft{Units.MetricAside("1828")} from a cooking appliance - a photoelectric one; an ionization one 20 ft.", footprint));
-
-                var bathroomDoor = document.All<Room>()
-                    .Where(other => other.LevelId == piece.LevelId)
-                    .Select(other => (Room: other, Boundary: other.GetBoundary(document)))
-                    .Where(other => other.Boundary.IsEnclosed && All(document, piece.LevelId, t => t.Form is ComponentForm.Bath or ComponentForm.Shower)
-                        .Any(entry => Polygon2D.Contains(other.Boundary.Polygon, entry.Piece.Location)))
-                    .SelectMany(other => Doors(document, other.Room, other.Boundary.Polygon))
-                    .Select(door => door.DistanceTo(piece.Location))
-                    .DefaultIfEmpty(double.MaxValue)
-                    .Min();
-                if (bathroomDoor < 914 - 0.5)
-                    problems.Add(new PlacementProblem(piece, $"it is {Units.Bare(bathroomDoor)} from a bathroom's door.",
-                        $"IRC R314.3 keeps a smoke alarm 3 ft{Units.MetricAside("914")} from the door of a bathroom with a tub or shower, out of its steam.", footprint));
-                break;
-            }
-
-            case ComponentForm.CarbonMonoxideAlarm when !us:
+            case ComponentForm.CarbonMonoxideAlarm:
             {
                 var near = Appliances(document, piece.LevelId)
                     .Where(appliance => outline is null || Polygon2D.Contains(outline, appliance.At))
@@ -187,7 +165,7 @@ public static class Alarms
                     document.FindType<ComponentType>(piece.TypeId)?.Name ?? "An alarm", problem.Said)))
             .ToList();
 
-    /// <summary>Whether a piece is part of a fire detection and alarm system to BS 5839-1: a call point, a sounder or beacon, a detector, the panel.</summary>
+    /// <summary>Whether a piece is part of a fire detection and alarm system to BS 5839-1, or NFPA 72's fire alarm system: a call point, a sounder or beacon, a detector, the panel.</summary>
     public static bool SystemPart(ComponentType type) =>
         type.Form is ComponentForm.FireAlarmCallPoint or ComponentForm.FireAlarmSounder or ComponentForm.VisualAlarm or ComponentForm.SmokeDetector
             or ComponentForm.HeatDetector or ComponentForm.FireAlarmPanel;
@@ -344,21 +322,23 @@ public static class Alarms
     /// <summary>
     /// What a room lacks for its alarms - a smoke alarm on its storey, near its door or in it, a
     /// heat alarm, a carbon monoxide alarm by its stove or boiler - or null where it lacks nothing.
-    /// In a building other than a dwelling, what its fire detection and alarm system lacks instead.
+    /// In a building other than a dwelling, what its fire detection and alarm system lacks instead, in the
+    /// US by the IBC and NFPA 72.
     /// </summary>
     public static string? Verdict(BimDocument document, Room room)
     {
         var boundary = room.GetBoundary(document);
         if (!boundary.IsEnclosed || boundary.Polygon.Count < 3) return null;
+        var us = document.ProjectInformation.ClearanceStandard.IsUs();
+        if (us && FireAlarmSystem.Reaches(document, room)) return FireAlarmSystem.Verdict(document, room);
         if (!Domestic.Rules(document, room)) return Volume2(document, room, boundary.Polygon);
 
-        var us = document.ProjectInformation.ClearanceStandard.IsUs();
         var everything = All(document, room.LevelId, _ => true);
         var inRoom = everything.Where(entry => Polygon2D.Contains(boundary.Polygon, entry.Piece.Location)).ToList();
         var smoke = everything.Where(entry => entry.Type.Form == ComponentForm.SmokeAlarm).Select(entry => entry.Piece.Location).ToList();
         bool Has(ComponentForm form) => inRoom.Any(entry => entry.Type.Form == form);
 
-        var bedroom = Has(ComponentForm.Bed) || Has(ComponentForm.BunkBed);
+        var bedroom = Has(ComponentForm.Bed) || Has(ComponentForm.BunkBed) || us && HouseholdAlarms.Bedroom(document, room, boundary.Polygon);
         var wet = Has(ComponentForm.Bath) || Has(ComponentForm.Shower) || inRoom.Any(entry => Bathrooms.IsWc(entry.Type));
         var kitchen = Has(ComponentForm.Cooker);
         var doors = Doors(document, room, boundary.Polygon);
@@ -384,9 +364,9 @@ public static class Alarms
         {
             if (bedroom && !Has(ComponentForm.SmokeAlarm)) wanting.Add($"no smoke alarm in this bedroom - {code} asks for one in every bedroom");
 
-            var outside = smoke.Where(alarm => !Polygon2D.Contains(boundary.Polygon, alarm)).ToList();
-            if (bedroom && doors.Count > 0 && doors.Min(door => outside.Count == 0 ? double.MaxValue : outside.Min(alarm => alarm.DistanceTo(door))) > 3000 + 0.5)
-                wanting.Add($"no smoke alarm by its door outside it - {code} asks for one outside every sleeping area, by the bedrooms");
+            // By NFPA 72's Chapter 29 as well: 21 ft from its door, both sides of a hall's door, and enough of them on a large level (round 250).
+            if (bedroom && HouseholdAlarms.Outside(document, room, code) is { } outside) wanting.Add(outside);
+            wanting.AddRange(HouseholdAlarms.Storey(document, room, boundary.Polygon));
         }
         else if (!wet && !kitchen && doors.Count > 0)
         {

@@ -497,6 +497,10 @@ public static class Connectors
                     new Connector("Loop", SystemKind.FireAlarm, ConnectorFlow.Both, 0, 0, -halfD, h - 60) { Points = Back }
                 };
 
+            // One on the ceiling is wired from above, as the detectors are; one on a wall from behind (round 250).
+            case ComponentForm.VisualAlarm when type.Placement != ComponentPlacement.FaceBased:
+                return new[] { new Connector("Loop", SystemKind.FireAlarm, ConnectorFlow.Both, 0, 0, 0, h) { Points = Up } };
+
             case ComponentForm.FireAlarmCallPoint or ComponentForm.FireAlarmSounder or ComponentForm.VisualAlarm:
                 return new[] { new Connector("Loop", SystemKind.FireAlarm, ConnectorFlow.Both, 0, 0, -halfD, h / 2) { Points = Back } };
 

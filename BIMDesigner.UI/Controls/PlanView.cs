@@ -5944,13 +5944,24 @@ public partial class PlanView : FrameworkElement
                 .Where(candidate => candidate.LevelId == ActiveLevelId && candidate.Contains(component.Location))
                 .OrderBy(candidate => candidate.GetBottomElevation(Document))
                 .FirstOrDefault();
-            if (ceiling is not null) component.HostOn(Document, ceiling, component.Location, underneath: true);
-            else component.Elevation = type.DefaultElevation;
+            component.Elevation = type.DefaultElevation;
+
+            // A US smoke or heat detector or alarm, or a ceiling strobe, with no ceiling over it goes up against the floor above: NFPA 72 has it there (round 250).
+            var above = ceiling is null && Document.ProjectInformation.ClearanceStandard.IsUs()
+                        && type.Form is ComponentForm.SmokeAlarm or ComponentForm.HeatAlarm or ComponentForm.SmokeDetector or ComponentForm.HeatDetector or ComponentForm.VisualAlarm
+                ? Services.CeilingOver(Document, ActiveLevelId, component.Location) - (Document.FindLevel(ActiveLevelId)?.Elevation ?? 0) - type.Height : null;
+            if (ceiling is not null)
+            {
+                component.Elevation = 0;
+                component.HostOn(Document, ceiling, component.Location, underneath: true);
+            }
+            else if (above > 0) component.Elevation = above.Value;
 
             Apply(new AddElementCommand(Document, component, "Place Component"));
             Select(component);
             HintChanged?.Invoke(this, ceiling is not null
                 ? $"{type.Name} hung from the ceiling. Click for the next one."
+                : above > 0 ? $"{type.Name} put up against the floor above. Click for the next one."
                 : $"{type.Name} hung with its top {Core.Units.FormatMm(type.DefaultElevation + type.Height)} above the floor - there's no ceiling over it to hang from.");
             InvalidateVisual();
             return;
@@ -6752,6 +6763,10 @@ public partial class PlanView : FrameworkElement
                 break;
             }
 
+            case SlabFraming timbers:
+                ring = SlabFramings.Host(Document, timbers)?.Boundary;
+                break;
+
             case Part part:
             {
                 var host = Document.Find<Wall>(part.HostId);
@@ -6962,6 +6977,7 @@ public partial class PlanView : FrameworkElement
         // joist layout under the floor is picked by its joists, before the room and the floor over it.
         foreach (var wall in WallsAt(model)) yield return wall;
         foreach (var system in JoistLayoutsAt(model)) yield return system;
+        foreach (var framing in SlabFramesAt(model)) yield return framing;
 
         foreach (var room in OnActiveLevel<Room>().Where(room => ContainsPoint(room.GetBoundary(Document), model)))
             yield return room;

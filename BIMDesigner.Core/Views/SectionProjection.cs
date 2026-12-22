@@ -198,7 +198,7 @@ public static class SectionProjection
         if (marker.Length > Epsilon)
         {
             foreach (var wall in document.Walls.Where(wall => shows(wall))) Guarded(wall, () => AddWall(document, marker, wall, pieces));
-            foreach (var slab in document.All<Slab>()) Guarded(slab, () => AddSlab(document, marker, slab, pieces));
+            foreach (var slab in document.All<Slab>()) Guarded(slab, () => AddSlab(document, marker, slab, pieces, shows));
             foreach (var mass in document.All<Mass>().Where(mass => shows(mass) && mass.Boundary.Count >= 3))
                 AddCut(marker, new[] { Masses.Mesh(document, mass) }, pieces);
 
@@ -263,6 +263,13 @@ public static class SectionProjection
 
             foreach (var system in document.All<BeamSystem>().Where(system => shows(system) && system.Boundary.Any(point => Near(marker, point, 20000))))
                 AddCut(marker, BeamSystems.Meshes(document, system), pieces);
+
+            // The timber frames of floors and roofs: their joists, rafters and what ties them, cut as they are built (round 251).
+            foreach (var framing in document.All<SlabFraming>().Where(framing => shows(framing)))
+                Guarded(framing, () =>
+                {
+                    if (SlabFramings.Host(document, framing) is { } framed && SlabFramings.Mesh(document, framing) is { } frame && Crosses(marker, framed)) AddCut(marker, new[] { frame }, pieces);
+                });
             // The pipes and ducts stopping at their fittings, and the fittings (round 187).
             var serviceFittings = Mep.ServiceFittings.Of(document);
             var serviceTrims = Mep.ServiceFittings.Trims(serviceFittings);
@@ -1282,7 +1289,7 @@ public static class SectionProjection
     // ---- slabs -----------------------------------------------------------------
 
     private static void AddSlab(
-        BimDocument document, SectionMarker marker, Slab slab, List<SectionPiece> pieces)
+        BimDocument document, SectionMarker marker, Slab slab, List<SectionPiece> pieces, Func<Element, bool> shows)
     {
         var type = document.FindType<SlabType>(slab.TypeId);
         if (type is null || slab.Boundary.Count < 3) return;
@@ -1294,7 +1301,7 @@ public static class SectionProjection
         // A roof stands on its base and may slope, so it is cut by its own rule.
         if (slab is Roof roof)
         {
-            AddRoof(document, marker, roof, structure, pieces);
+            AddRoof(document, marker, roof, structure, pieces, FramedLayer(document, roof, type, shows));
             return;
         }
 
@@ -1330,11 +1337,14 @@ public static class SectionProjection
         // CLT panels: each layer of lamellas (round 240).
         var panelled = slab is Floor ? Clts.In(document, structure) : null;
 
+        // A framed floor's joists are cut themselves: nothing of their layer is, but what is laid between them (round 251).
+        var framed = FramedLayer(document, slab, type, shows);
+
         foreach (var (from, to) in spans)
         {
             foreach (var (layer, start, end) in structure.GetLayerOffsets())
             {
-                if (layer.Thickness <= 0) continue;
+                if (layer.Thickness <= 0 || ReferenceEquals(layer, framed)) continue;
 
                 if (panelled is { } clt && ReferenceEquals(layer, clt.Layer))
                 {
@@ -1386,6 +1396,18 @@ public static class SectionProjection
             at -= deep;
         }
     }
+
+    /// <summary>
+    /// The layer of a floor or roof its timber frame is cut in place of: the space between its joists, or the timber standing for them. Null
+    /// for one not framed, or with insulation between them, which is cut behind them.
+    /// </summary>
+    private static MaterialLayer? FramedLayer(BimDocument document, Slab slab, SlabType type, Func<Element, bool> shows) =>
+        slab is Floor or Roof && SlabFramings.Of(document, slab) is { } framing && shows(framing) && SlabFramings.LayerOf(document, type) is { } framed
+        && !SlabFramings.IsFilled(document, framed.Layer) && SlabFramings.Layout(document, framing).Count > 0 ? framed.Layer : null;
+
+    /// <summary>Whether a section's line comes over a floor or a roof.</summary>
+    private static bool Crosses(SectionMarker marker, Slab slab) =>
+        slab.Boundary.Count >= 3 && CrossPolygon(marker, slab.Boundary).Any();
 
     /// <summary>Timber cut end on: a shade darker than along its grain.</summary>
     public static ColourRgb EndGrain(ColourRgb colour) => new((byte)(colour.R * 0.82), (byte)(colour.G * 0.82), (byte)(colour.B * 0.82));
@@ -1540,14 +1562,14 @@ public static class SectionProjection
     /// </summary>
     private static void AddRoof(
         BimDocument document, SectionMarker marker, Roof roof, CompoundStructure structure,
-        List<SectionPiece> pieces)
+        List<SectionPiece> pieces, MaterialLayer? framed)
     {
         var origin = marker.Start;
         var ray = marker.Direction;
 
         // The same pieces the 3D model is built from, eave cuts included, so the cut through
         // the roof and the roof itself agree.
-        foreach (var layer in RoofSolid.Pieces(document, roof).GroupBy(piece => piece.Layer))
+        foreach (var layer in RoofSolid.Pieces(document, roof).Where(piece => !ReferenceEquals(piece.Layer, framed)).GroupBy(piece => piece.Layer))
         {
             var material = document.FindMaterial(layer.Key.MaterialId);
 
@@ -1610,7 +1632,7 @@ public static class SectionProjection
             Flush();
         }
 
-        AddRoofSeen(document, marker, roof, pieces);
+        AddRoofSeen(document, marker, roof, pieces, framed);
     }
 
     /// <summary>
@@ -1619,10 +1641,10 @@ public static class SectionProjection
     /// rooms, as the inside of the roof is seen from below, its underside toward the viewer. A
     /// face seen edge on, as the slopes of a gable cut across its ridge are, shows nothing.
     /// </summary>
-    private static void AddRoofSeen(BimDocument document, SectionMarker marker, Roof roof, List<SectionPiece> pieces)
+    private static void AddRoofSeen(BimDocument document, SectionMarker marker, Roof roof, List<SectionPiece> pieces, MaterialLayer? framed)
     {
         // The underside's layer: the lowest of them.
-        var underside = RoofSolid.Pieces(document, roof)
+        var underside = RoofSolid.Pieces(document, roof).Where(piece => !ReferenceEquals(piece.Layer, framed))
             .GroupBy(piece => piece.Layer)
             .OrderBy(layer => layer.Min(piece => piece.Bottom.HeightAt(piece.Outline[0])))
             .FirstOrDefault();

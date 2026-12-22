@@ -52,6 +52,7 @@ public sealed partial class PlanRenderer
     private readonly Pen _stairShortPen;
     private readonly Pen _selectedPen;
     private readonly Pen _overheadPen;
+    private readonly Pen _framePen;
     private readonly Pen _slabEdgePen;
     private readonly Pen _previewPen;
     private readonly Pen _locationLinePen;
@@ -130,6 +131,7 @@ public sealed partial class PlanRenderer
         _layerPen = RenderPens.Solid(ink.LayerSeparator, 0.7);
         _membranePen = RenderPens.Dashed(ink.WallOutline, 1.0, 5, 3);
         _overheadPen = RenderPens.Dashed(ink.WallOutline, 0.9, 7, 4);
+        _framePen = RenderPens.Dashed(ink.LayerSeparator, 0.7, 9, 4);
         _slabEdgePen = RenderPens.Dashed(ink.WallOutline, 1.4, 6, 3);
         _componentPen = RenderPens.Solid(ink.Component, 1.1);
         _stairShortPen = RenderPens.Solid(Color.FromRgb(0xE0, 0x4B, 0x3A), 1.4);
@@ -415,6 +417,11 @@ public sealed partial class PlanRenderer
                 Styled(dc, beam, d => DrawBeam(d, beam, own: beam.LevelId == ActiveLevelId));
             foreach (var system in Document.All<BeamSystem>().Where(system => (system.LevelId == ActiveLevelId || system.LevelId == above) && Filter(system)))
                 Styled(dc, system, d => DrawBeamSystem(d, system, own: system.LevelId == ActiveLevelId));
+
+            // The timber frames of this level's floors and roofs, as a framing plan draws them (round 251).
+            if (!underlay)
+                foreach (var framing in Document.All<SlabFraming>().Where(framing => SlabFramings.Host(Document, framing)?.LevelId == ActiveLevelId && Filter(framing)))
+                    Styled(dc, framing, d => DrawSlabFraming(d, framing));
 
             // Trusses on this level, and those standing on the level over this storey, overhead: the band of their chords, dashed (round 237).
             foreach (var truss in Document.All<Truss>().Where(truss => (truss.LevelId == ActiveLevelId || truss.LevelId == above) && Filter(truss)))
@@ -2307,6 +2314,28 @@ public sealed partial class PlanRenderer
     }
 
     /// <summary>
+    /// A floor's or roof's timber frame in plan, as a framing plan draws it: each timber in its build-up a dashed line, those doubled round an
+    /// opening each their own, and what it is in the middle: "47 x 195 C24 @ 400". Picked, every timber's outline, its ties and plates with them.
+    /// </summary>
+    private void DrawSlabFraming(DrawingContext dc, SlabFraming framing)
+    {
+        if (Document is null || SlabFramings.Host(Document, framing) is not { } host) return;
+
+        var selected = IsSelected(framing);
+        foreach (var member in SlabFramings.Layout(Document, framing))
+        {
+            if (selected) dc.DrawGeometry(null, _selectedPen, BuildOutline(member.Outline));
+            else if (member.Role is not (FrameRole.CeilingJoist or FrameRole.CollarTie or FrameRole.WallPlate)) dc.DrawLine(_framePen, ModelToScreen(member.From), ModelToScreen(member.To));
+        }
+
+        // What it is, over the middle of a floor and under the middle of a roof, so one over the other can both be read.
+        var label = Text($"{framing.Section} @ {Core.Units.Bare(framing.Spacing)}", Page(9), _roomTagBrush);
+        var at = ModelToScreen(host.Centroid) + new Vector(0, (host is Roof ? 0.75 : -0.75) * label.Height);
+        dc.DrawRectangle(_labelBackdrop, null, new Rect(at.X - label.Width / 2 - 2, at.Y - label.Height / 2, label.Width + 4, label.Height));
+        dc.DrawText(label, new Point(at.X - label.Width / 2, at.Y - label.Height / 2));
+    }
+
+    /// <summary>
     /// A beam in plan: its outline dashed - under this level's floor, or overhead from the level
     /// above - and its line, as a beam is drawn on a framing plan.
     /// </summary>
@@ -2744,6 +2773,7 @@ public sealed partial class PlanRenderer
             Beam beam => beam.Start.MidpointTo(beam.End),
             GroundRegion region when region.Boundary.Count >= 3 => Polygon2D.Centroid(region.Boundary, region.Boundary[0]),
             BeamSystem system when system.Boundary.Count >= 3 => Polygon2D.Centroid(system.Boundary, system.Boundary[0]),
+            SlabFraming framing => SlabFramings.Host(Document, framing)?.Centroid,
             Toposurface ground when ground.Points.Count > 0 => new Point2D(ground.Points.Average(point => point.X), ground.Points.Average(point => point.Y)),
             Railing railing when Railings.Lengths(railing).Count > 0
                 => Railings.Lengths(railing).OrderByDescending(length => (length.To - length.From).Length).Select(length => length.From.MidpointTo(length.To)).First(),

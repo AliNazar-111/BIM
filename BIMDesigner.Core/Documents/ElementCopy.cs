@@ -65,6 +65,8 @@ public static class ElementCopy
 
         foreach (var original in originals)
         {
+            // A frame is its wall's, floor's or roof's: there is no second one of it there, so without that it is not copied.
+            if (original is WallFraming or SlabFraming && !seen.Contains(((IHostedElement)original).HostId)) continue;
             if (Clone(original) is not { } copy) continue;
 
             replacements[original.Id] = copy.Id;
@@ -338,6 +340,12 @@ public static class ElementCopy
         {
             HostId = framing.HostId, Material = framing.Material, Section = framing.Section, Spacing = framing.Spacing,
             TopPlates = framing.TopPlates, NoggingRows = framing.NoggingRows, FromEnd = framing.FromEnd
+        }, framing),
+        SlabFraming framing => CarryCommon(new SlabFraming
+        {
+            HostId = framing.HostId, Section = framing.Section, Spacing = framing.Spacing, Turned = framing.Turned, TrimmerPlies = framing.TrimmerPlies,
+            RidgeBoard = framing.RidgeBoard, Ties = framing.Ties, TieSection = framing.TieSection, WallPlates = framing.WallPlates,
+            RimJoists = framing.RimJoists, Strutting = framing.Strutting
         }, framing),
         Part part => CarryCommon(new Part
         {
@@ -845,6 +853,19 @@ public static class ElementCopy
 
             case Component component when replacements.TryGetValue(component.HostId, out var componentHost):
                 component.HostId = componentHost;
+                break;
+
+            // A frame and a part go with the copy of what they are in, not back into the first one (round 251).
+            case WallFraming studs when replacements.TryGetValue(studs.HostId, out var framedWall):
+                studs.HostId = framedWall;
+                break;
+
+            case SlabFraming timbers when replacements.TryGetValue(timbers.HostId, out var framedSlab):
+                timbers.HostId = framedSlab;
+                break;
+
+            case Part part when replacements.TryGetValue(part.HostId, out var partWall):
+                part.HostId = partWall;
                 break;
 
             case Wall joined when joined.JoinedTo.Count > 0:

@@ -620,6 +620,12 @@ public sealed class ComponentType : ElementType
     /// <summary>For a sprinkler, its K-factor, l/min a bar to the half: what it discharges goes as the square root of the pressure at it.</summary>
     public double KFactor { get; set; }
 
+    /// <summary>For a visible alarm - a strobe, a horn and strobe - its light's effective intensity, candela, which NFPA 72 sizes a room for it by; none where not given.</summary>
+    public double Candela { get; set; }
+
+    /// <summary>For a heat detector, the spacing it is listed for on a smooth ceiling 10 ft high, mm - 50 ft for a usual one, taken where none is given.</summary>
+    public double ListedSpacing { get; set; }
+
     /// <summary>For a sprinkler, the temperature it opens at, °C: 68 ordinary, 79 intermediate.</summary>
     public double Temperature { get; set; }
 
@@ -858,7 +864,7 @@ public sealed class ComponentType : ElementType
         Enclosure = Enclosure, Mesh = Mesh, ExtractRate = ExtractRate, Efficacy = Efficacy, WaterDemand = WaterDemand, StemDiameter = StemDiameter,
         HotWater = HotWater, FlowRate = FlowRate, FlushVolume = FlushVolume, PartFlushVolume = PartFlushVolume, Capacity = Capacity, WaterPerUse = WaterPerUse,
         SpaceEfficiency = SpaceEfficiency, WaterEfficiency = WaterEfficiency, StandingLoss = StandingLoss, SpecificFanPower = SpecificFanPower,
-        Access = Access, HeatOutput = HeatOutput, CoolingOutput = CoolingOutput, Seer = Seer, ChillerKind = ChillerKind, GasInput = GasInput, Flue = Flue, Coverage = Coverage, KFactor = KFactor, Temperature = Temperature, SupplyPressure = SupplyPressure, HeatExponent = HeatExponent, FloorOutput = FloorOutput, FloorOutputLimit = FloorOutputLimit, PipeSpacing = PipeSpacing,
+        Access = Access, HeatOutput = HeatOutput, CoolingOutput = CoolingOutput, Seer = Seer, ChillerKind = ChillerKind, GasInput = GasInput, Flue = Flue, Coverage = Coverage, KFactor = KFactor, Candela = Candela, ListedSpacing = ListedSpacing, Temperature = Temperature, SupplyPressure = SupplyPressure, HeatExponent = HeatExponent, FloorOutput = FloorOutput, FloorOutputLimit = FloorOutputLimit, PipeSpacing = PipeSpacing,
         Airflow = Airflow, AvailablePressure = AvailablePressure, HeatRecovery = HeatRecovery, PressureLoss = PressureLoss, RatedAirflow = RatedAirflow,
         MinimumAirflow = MinimumAirflow, OutdoorAirShare = OutdoorAirShare, Safeguard = Safeguard, Hepa = Hepa, Humidifier = Humidifier,
         ContinuousRate = ContinuousRate, VentArea = VentArea, Load = Load, Lumens = Lumens, Distribution = Distribution, Photometry = Photometry,
@@ -1150,6 +1156,11 @@ public sealed class ComponentType : ElementType
                 ? ParameterValue.BindValidated<double>(ComponentTypeParameters.TemperatureF, () => Math.Round(Temperature * 1.8 + 32), v => NotNegative(v, x => Temperature = (x - 32) / 1.8))
                 : ParameterValue.BindValidated(ComponentTypeParameters.Temperature, () => Temperature, v => NotNegative(v, x => Temperature = x));
         }
+        // What NFPA 72 spaces a visible alarm and a heat detector by (round 250).
+        if (Form is ComponentForm.VisualAlarm or ComponentForm.FireAlarmSounder && (Units.Imperial || Candela > 0))
+            yield return ParameterValue.BindValidated(ComponentTypeParameters.Candela, () => Candela, v => NotNegative(v, x => Candela = x));
+        if (Form == ComponentForm.HeatDetector && (Units.Imperial || ListedSpacing > 0))
+            yield return ParameterValue.BindValidated(ComponentTypeParameters.ListedSpacing, () => ListedSpacing, v => NotNegative(v, x => ListedSpacing = x));
         if (Form == ComponentForm.SprinklerValve)
             yield return ParameterValue.BindScaled(ComponentTypeParameters.SupplyPressure, ComponentTypeParameters.SupplyPressurePsi, Mep.Sprinklers.PsiPerBar, 1,
                 () => SupplyPressure, v => NotNegative(v, x => SupplyPressure = x));
@@ -1712,6 +1723,8 @@ public static class ComponentTypeParameters
     public static readonly ParameterDefinition ListedFlowGpm = new("Listed Flow (gpm)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition KFactor = new("K-Factor (l/min/bar½)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition KFactorUs = new("K-Factor (gpm/psi½)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition Candela = new("Candela (cd, 0 = none)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition ListedSpacing = new("Listed Spacing", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition Temperature = new("Temperature Rating (°C)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition TemperatureF = new("Temperature Rating (°F)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition SupplyPressure = new("Supply Pressure (bar, 0 = not known)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);

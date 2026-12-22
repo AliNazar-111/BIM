@@ -52,6 +52,9 @@ public partial class PlanView
                          .Concat(Outside.Problems(Document, component, standard)).Concat(Lifts.Problems(Document, component, standard))))
             dc.DrawGeometry(BlockedFill, BlockedPen, Outline(problem.Outline));
 
+        // Where a US building's fire detectors and strobes do not reach, by NFPA 72 (round 250).
+        if (FireAlarmSystem.Gaps(Document, ActiveLevelId) is { Count: > 0 } gaps) dc.DrawGeometry(BlockedFill, null, Outlines(gaps));
+
         // A floor or roof short of its rules, outlined: its U-value, its sound, its fire, its pitch.
         foreach (var problem in Document.All<Slab>().Where(slab => slab.LevelId == ActiveLevelId && slab is Floor or Roof && _shows(slab))
                      .SelectMany(slab => SlabRules.Problems(Document, slab, standard)))

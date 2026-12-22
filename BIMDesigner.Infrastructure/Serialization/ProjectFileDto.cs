@@ -181,6 +181,7 @@ internal sealed class ProjectFileDto
     public List<ChimneyDto> Chimneys { get; set; } = new();
     public List<PartDto> Parts { get; set; } = new();
     public List<WallFramingDto> WallFramings { get; set; } = new();
+    public List<SlabFramingDto> SlabFramings { get; set; } = new();
     public List<PolygonWallDto> PolygonWalls { get; set; } = new();
     public List<WallOpeningDto> WallOpenings { get; set; } = new();
 
@@ -1378,6 +1379,10 @@ internal sealed class ComponentTypeDto
     /// <summary>A sprinkler's listing - the side of the square it covers, mm, its K-factor, l/min/bar½, and its temperature rating, °C - and a sprinkler valve set's supply pressure, bar.</summary>
     public double? Coverage { get; set; }
     public double? KFactor { get; set; }
+
+    /// <summary>A visible alarm's candela, and a heat detector's listed spacing, mm; none in a file from before, where a template type takes its own (round 250).</summary>
+    public double? Candela { get; set; }
+    public double? ListedSpacing { get; set; }
     public double? Temperature { get; set; }
     public double? SupplyPressure { get; set; }
     public double? HeatExponent { get; set; }
@@ -1587,6 +1592,9 @@ internal sealed class EnergyDto
     public double Battery { get; set; }
     public bool Flat { get; set; }
 
+    /// <summary>Where a block of flats' solar arrays go (round 249); none - to the landlord's supply.</summary>
+    public string? SolarSupply { get; set; }
+
     /// <summary>Approved Document O: the location as set (none - by postcode), the postcode, shutters, noise at night.</summary>
     public string? OverheatingLocation { get; set; }
     public string? Postcode { get; set; }
@@ -1619,6 +1627,7 @@ internal sealed class ProjectInformationDto
     public string? PreviousUse { get; set; }
 
     public bool PhasedEvacuation { get; set; }
+    public bool DetectionThroughout { get; set; }
 
     /// <summary>A wheelchair user dwelling wheelchair accessible, M4(3)(2)(b), not adaptable; none in a file from before.</summary>
     public bool? WheelchairAccessible { get; set; }
@@ -2703,6 +2712,25 @@ internal sealed class WallFramingDto
     public int TopPlates { get; set; } = 2;
     public int NoggingRows { get; set; } = 1;
     public bool FromEnd { get; set; }
+    public string? Mark { get; set; }
+    public string? Comments { get; set; }
+}
+
+internal sealed class SlabFramingDto
+{
+    public Guid Id { get; set; }
+    public Guid HostId { get; set; }
+    public Guid LevelId { get; set; }
+    public string? Section { get; set; }
+    public double Spacing { get; set; } = 400;
+    public bool Turned { get; set; }
+    public int TrimmerPlies { get; set; } = 2;
+    public bool RidgeBoard { get; set; } = true;
+    public string? Ties { get; set; }
+    public string? TieSection { get; set; }
+    public bool WallPlates { get; set; } = true;
+    public bool RimJoists { get; set; }
+    public bool Strutting { get; set; } = true;
     public string? Mark { get; set; }
     public string? Comments { get; set; }
 }

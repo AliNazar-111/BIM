@@ -10,7 +10,7 @@ namespace BIMDesigner.Core.Mep;
 /// hole drilled through it - how big, how high, how far along its span from its nearer support, and
 /// the joist's depth and span.
 /// </summary>
-public sealed record JoistCut(Element Service, BeamSystem Joists, Point3D At, double Size, bool Notch, double FromSupport, double Span, double Depth, double Top)
+public sealed record JoistCut(Element Service, Element Joists, Point3D At, double Size, bool Notch, double FromSupport, double Span, double Depth, double Top)
 {
     /// <summary>A hole's middle over the joist's underside, mm.</summary>
     public double Centre => At.Z - (Top - Depth);
@@ -67,12 +67,18 @@ public static class Notching
         var services = document.All<Pipe>().Cast<Element>().Concat(document.All<Duct>()).Select(service => (Service: service, Run: Run(document, service)))
             .Where(entry => entry.Run is not null).ToList();
         if (services.Count == 0) return cuts;
-        foreach (var system in document.All<BeamSystem>())
+
+        // A joist layout's timber joists, and those of a floor framed in timber (round 251).
+        var layouts = document.All<BeamSystem>().Where(system => BeamSystems.TypeOf(document, system) is { Material: BeamMaterial.Timber })
+            .Select(system => (Joists: (Element)system, Top: BeamSystems.Top(document, system), BeamSystems.TypeOf(document, system).Depth, Lines: BeamSystems.Joists(document, system).AsEnumerable()))
+            .Concat(document.All<SlabFraming>().Select(framing => (Framing: framing, Floor: SlabFramings.Host(document, framing) as Floor)).Where(framed => framed.Floor is not null)
+                .Select(framed => (Joists: (Element)framed.Framing, Top: framed.Floor!.GetTopElevation(document) - (SlabFramings.LayerOf(document, document.FindType<SlabType>(framed.Floor.TypeId))?.Start ?? 0),
+                    framed.Framing.SectionSize.Depth,
+                    Lines: SlabFramings.Layout(document, framed.Framing).Where(member => member.Role is FrameRole.Joist or FrameRole.Trimmer).Select(member => (member.From, member.To)))));
+        foreach (var (system, top, joistDepth, lines) in layouts)
         {
-            if (BeamSystems.TypeOf(document, system) is not { Material: BeamMaterial.Timber } type) continue;
-            var top = BeamSystems.Top(document, system);
-            var bottom = top - type.Depth;
-            foreach (var (from, to) in BeamSystems.Joists(document, system))
+            var bottom = top - joistDepth;
+            foreach (var (from, to) in lines)
             {
                 var span = from.DistanceTo(to);
                 if (span < 1) continue;
@@ -86,7 +92,7 @@ public static class Notching
                     var fromBelow = !fromTop && z - size / 2 <= bottom + 1;
                     var notch = fromTop || fromBelow;
                     cuts.Add(new JoistCut(service, system, new Point3D(at.X, at.Y, z), fromTop ? top - (z - size / 2) : fromBelow ? z + size / 2 - bottom : size, notch,
-                        Math.Min(u, 1 - u) * span, span, type.Depth, top) { FromBelow = fromBelow, Across = width });
+                        Math.Min(u, 1 - u) * span, span, joistDepth, top) { FromBelow = fromBelow, Across = width });
                 }
             }
         }

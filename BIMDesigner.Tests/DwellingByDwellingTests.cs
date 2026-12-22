@@ -174,7 +174,7 @@ public class DwellingByDwellingTests
         home.ProjectInformation.BuildingType = "Shop";
         rooms[2].Dwelling = "Flat 1";
         Assert.Equal("Flat 1", Assert.Single(Overheating.All(home)).Unit);
-        Assert.Contains("Part O does reach its flats", Domestic.NotHomes(home));
+        Assert.Contains("SAP, the Future Homes Standard and Part O do reach its flats", Domestic.NotHomes(home));
 
         // A house is one home, as before.
         home.ProjectInformation.BuildingType = "House";

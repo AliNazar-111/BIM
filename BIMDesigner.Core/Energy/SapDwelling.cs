@@ -101,6 +101,9 @@ public sealed record SapElement(string Name, SapSurface Kind, double Area, doubl
     /// <summary>Triple glazing, for a roof window's allowance for its slope (Table 6e).</summary>
     public bool Triple { get; init; }
 
+    /// <summary>A window onto a corridor or a stair that is not heated: no sun through it, and what daylight it brings shaded heavily (SAP conventions 5.17).</summary>
+    public bool Indoors { get; init; }
+
     public Element? Source { get; init; }
 
     /// <summary>Whether its sun is counted - glazing of any kind.</summary>
@@ -111,7 +114,20 @@ public sealed record SapElement(string Name, SapSurface Kind, double Area, doubl
 }
 
 /// <summary>A junction where the heat finds a way round the insulation: its kind (Table K1's reference), its length, m, and its ψ, W/m·K.</summary>
-public sealed record SapJunction(string Code, string What, double Length, double Psi);
+public sealed record SapJunction(string Code, string What, double Length, double Psi)
+{
+    /// <summary>How many dwellings share it: Table K1's ψ, and one modelled, are the whole junction's, each home taking its part (SAP conventions 5.11); Table R2's are each home's own.</summary>
+    public int Dwellings { get; init; } = 1;
+
+    /// <summary>What of its ψ is left where it is to a space not heated rather than to outside (SAP conventions 5.12, Figure 2.3); 1 outside.</summary>
+    public double Shelter { get; init; } = 1;
+
+    /// <summary>The home's part of what it loses, W/K.</summary>
+    public double Loss => Length * Psi * Shelter / Math.Max(1, Dwellings);
+
+    /// <summary>What of its ψ is counted, as a sentence has it - ", shared by 2 homes" - and nothing where it is all.</summary>
+    public string Counted => (Dwellings > 1 ? $", shared by {Dwellings} homes" : string.Empty) + (Shelter < 1 ? $", x {Shelter:0.00} to a space not heated" : string.Empty);
+}
 
 /// <summary>A solar array: its peak power, kWp; the way it faces and its pitch, degrees; its overshading factor (Table M1).</summary>
 public sealed record SapPhotovoltaic(string Name, double PeakPower, double Orientation, double Tilt, double Shading)
@@ -141,6 +157,9 @@ public sealed record SapHeating(SapHeatSource Source, string Name)
     public int ControlType { get; init; } = 2;
     public double TemperatureAdjustment { get; init; }
     public string Controls { get; init; } = "Programmer, room thermostat and TRVs";
+
+    /// <summary>Its controls within a sentence: "programmer, room thermostat and TRVs".</summary>
+    public string ControlsSaid => Controls.Length == 0 ? Controls : char.ToLowerInvariant(Controls[0]) + Controls[1..];
 
     /// <summary>Whether a room thermostat switches it - a boiler without one loses 5% (Table 4c) and its pump runs 30% longer (Table 4f).</summary>
     public bool RoomThermostat { get; init; } = true;
@@ -177,6 +196,12 @@ public sealed record SapDwelling
     /// <summary>How many storeys it has; and whether it is a flat.</summary>
     public int Storeys { get; init; } = 1;
     public bool Flat { get; init; }
+
+    /// <summary>
+    /// How many storeys its block has where a flat is - its own and those directly over and under it, each reaching over the greater part of it (SAP
+    /// conventions 2.08) - what the notional flat's solar array is shared by (Table R1); none given, and its own are taken.
+    /// </summary>
+    public int BlockStoreys { get; init; }
 
     /// <summary>The floor area of its living room, m² - the lounge, or the biggest room for sitting in (section 7).</summary>
     public double LivingArea { get; init; }
@@ -240,6 +265,12 @@ public sealed record SapDwelling
     /// <summary>A battery's usable capacity, kWh; and whether the meter can export.</summary>
     public double Battery { get; init; }
     public bool Export { get; init; } = true;
+
+    /// <summary>
+    /// Whether its solar electricity counts towards its costs and its SAP rating as well as its emissions and primary energy - not where a block's
+    /// arrays feed the landlord's supply (Appendix M1, case c).
+    /// </summary>
+    public bool PhotovoltaicsCutCosts { get; init; } = true;
 
     /// <summary>Fixed cooling: the share of the floor it cools, and its seasonal energy efficiency ratio; none at 0.</summary>
     public double CooledFraction { get; init; }

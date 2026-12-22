@@ -52,6 +52,9 @@ public sealed record HeatLossLine(string What, double Area, double U, HeatPath P
 
     /// <summary>A roof window's tilt from the level, degrees - 0 for a rooflight on a flat roof; none for what stands upright.</summary>
     public double? Tilt { get; init; }
+
+    /// <summary>For a wall, how far it runs along the room, m; 0 for the rest.</summary>
+    public double Run { get; init; }
 }
 
 /// <summary>
@@ -72,6 +75,14 @@ public sealed record RoomHeatLoss(
 
     /// <summary>What it loses out of the heated building - outside, to the ground and to unheated spaces, not to the rooms round it - W.</summary>
     public double Lost => Lines.Where(line => line.Path != HeatPath.Room).Sum(line => line.Watts);
+
+    /// <summary>How high its walls are counted, m: storey to storey where another is over it, or its own height - an energy rating measures a home's top storey to its ceiling.</summary>
+    public double Storey { get; init; }
+
+    /// <summary>The floor of the storey over it, and how much of the room is under that, 0 to 1.</summary>
+    public Floor? FloorOver { get; init; }
+
+    public double UnderFloor { get; init; }
 
     /// <summary>Air supplied to it by a heat recovery unit, m³/h, and how warm it comes in, °C.</summary>
     public double Supply { get; init; }
@@ -208,17 +219,18 @@ public static class HeatLoss
         var temperatures = rooms.ToDictionary(entry => entry.Room, entry => Temperature(document, entry.Room));
         var levels = document.Levels.OrderBy(level => level.Elevation).ToList();
 
-        Room? RoomAt(Guid level, Point2D at, Room except) =>
-            rooms.FirstOrDefault(entry => entry.Room.LevelId == level && !ReferenceEquals(entry.Room, except) && Polygon2D.Contains(entry.Boundary.Polygon, at)).Room;
+        var roomAt = RoomsBy(rooms.Select(entry => (entry.Room, entry.Boundary.Polygon)));
+        var inWall = InWalls(document);
 
         var surveyed = new List<(Room Room, RoomBoundaryResult Boundary, List<HeatLossLine> Lines, List<string> Notes, double Volume)>();
+        var overhead = new Dictionary<Room, (double Storey, Floor? Over, double Share)>();
         foreach (var (room, boundary) in rooms)
         {
             var lines = new List<HeatLossLine>();
             var notes = new List<string>();
             var volume = (RoomHeadroom.Measure(document, room)?.Volume ?? boundary.Area * room.Height) / 1e9;
             if (temperatures[room] is { } inside)
-                Surfaces(document, room, boundary, inside, outside, ground, volume, levels, temperatures, RoomAt, lines, notes, us, every);
+                overhead[room] = Surfaces(document, room, boundary, inside, outside, ground, volume, levels, temperatures, roomAt, inWall, lines, notes, us, every);
             surveyed.Add((room, boundary, lines, notes, volume));
         }
 
@@ -262,7 +274,8 @@ public static class HeatLoss
             results.Add(new RoomHeatLoss(room, room.ToString(), temperature, lines, boundary.Area / 1e6, volume, envelope,
                 leakage, minimum, temperature is null ? 0 : flow, temperature is null ? 0 : Air * (flow * difference + warmed), notes)
             {
-                Supply = temperature is null ? 0 : supply, SupplyTemperature = supplied
+                Supply = temperature is null ? 0 : supply, SupplyTemperature = supplied,
+                Storey = overhead.GetValueOrDefault(room).Storey, FloorOver = overhead.GetValueOrDefault(room).Over, UnderFloor = overhead.GetValueOrDefault(room).Share
             });
         }
 
@@ -319,9 +332,10 @@ public static class HeatLoss
     /// <summary>A room's heat loss on its own - the building's worked out for it.</summary>
     public static RoomHeatLoss? OfRoom(BimDocument document, Room room) => Of(document)?.Of(room);
 
-    private static void Surfaces(
+    /// <summary>A room's surfaces found, line by line - and how high its storey is counted, m, the floor over it, and how much of it is under that.</summary>
+    private static (double Storey, Floor? Over, double Share) Surfaces(
         BimDocument document, Room room, RoomBoundaryResult boundary, double inside, double outside, double ground, double volume,
-        IReadOnlyList<Datums.Level> levels, IReadOnlyDictionary<Room, double?> temperatures, Func<Guid, Point2D, Room, Room?> roomAt,
+        IReadOnlyList<Datums.Level> levels, IReadOnlyDictionary<Room, double?> temperatures, Func<Guid, Point2D, Room, Room?> roomAt, Func<Guid, Point2D, bool> inWall,
         List<HeatLossLine> lines, List<string> notes, bool us, bool every)
     {
         // How much of its floor's edge is exposed: along outside walls and walls to spaces not heated, as ASHRAE counts it for a slab.
@@ -334,16 +348,30 @@ public static class HeatLoss
         var above = level is null ? null : levels.FirstOrDefault(each => each.Elevation > level.Elevation + 1);
         var below = level is null ? null : levels.LastOrDefault(each => each.Elevation < level.Elevation - 1);
 
-        // The walls' height: storey to storey, as a net internal height with the floor between; under the roof, the room's own.
-        var storey = above is not null && level is not null ? above.Elevation - level.Elevation : area > 0 ? volume / area * 1000 : room.Height;
+        // What is over it, a piece of it at a time: the floor of the storey above, or the roof - a room may lie partly under each.
+        var covers = RoomHeadroom.Covers(document, room, polygon);
+        var pieces = Pieces(polygon);
+        Floor? FloorOver(Point2D at) => covers.OfType<Floor>().Where(each => each.Contains(at)).MinBy(each => each.GetBottomElevation(document)) is { } slab
+            && !covers.OfType<Roof>().Any(each => each.Contains(at) && each.UndersideAt(document, at) < slab.GetBottomElevation(document) - 1) ? slab : null;
+        var floors = covers.Any(each => each is Floor) ? pieces.Select(FloorOver).ToList() : new List<Floor?>();
+        var upper = floors.OfType<Floor>().GroupBy(each => each).MaxBy(group => group.Count())?.Key;
+        var underFloor = upper is null ? 0 : (double)floors.Count(each => each is not null) / pieces.Count;
+        if (underFloor > 0.98) underFloor = 1;
+        if (underFloor < 0.02) underFloor = 0;
 
-        void Add(string what, double square, double u, HeatPath path, double beyond, Element? through, Room? next = null, HeatSurface kind = HeatSurface.Wall, double? facing = null, double? tilt = null)
+        // The walls' height: storey to storey under another, as a net internal height with the floor between; under the roof, the room's own (round 249:
+        // it was the height to the next level drawn, whether or not anything was on it). Nothing over it yet, the next level's.
+        var storey = underFloor >= 0.5 && level is not null && levels.FirstOrDefault(each => each.Id == upper!.LevelId) is { } theirs && theirs.Elevation > level.Elevation + 1 ? theirs.Elevation - level.Elevation
+            : covers.Count == 0 && above is not null && level is not null ? above.Elevation - level.Elevation
+            : area > 0 ? volume / area * 1000 : room.Height;
+
+        void Add(string what, double square, double u, HeatPath path, double beyond, Element? through, Room? next = null, HeatSurface kind = HeatSurface.Wall, double? facing = null, double? tilt = null, double run = 0)
         {
             if (square <= 1e-6) return;
             // A US window's or door's rated U-factor is its whole product's, frame and all; a slab's edge is reckoned on its own.
             var bridged = us && kind is HeatSurface.Window or HeatSurface.Door or HeatSurface.SlabEdge ? u
                 : u + (path is HeatPath.Outside or HeatPath.Ground ? ExternalBridging : InternalBridging);
-            lines.Add(new HeatLossLine(what, square, bridged, path, beyond, square * bridged * (inside - beyond), through, next, kind, facing) { Bare = u, Tilt = tilt });
+            lines.Add(new HeatLossLine(what, square, bridged, path, beyond, square * bridged * (inside - beyond), through, next, kind, facing) { Bare = u, Tilt = tilt, Run = run });
         }
 
         // What is beyond a surface: another room at its temperature, or a space nobody heats.
@@ -352,6 +380,25 @@ public static class HeatLoss
             if (next is null) return (otherwise, otherwise == HeatPath.Outside ? outside : ground, null);
             if (temperatures.GetValueOrDefault(next) is not { } theirs) return (HeatPath.Unheated, ground, next);
             return Math.Abs(theirs - inside) < 0.05 && !every ? null : (HeatPath.Room, theirs, next);
+        }
+
+        // The rooms it lies over or under on another storey, each with its share of these pieces of it - what stands over the walls between them shared out
+        // among them; with no room there, a space not heated, or the open air. By its middle alone a floor over a partition was over nothing (round 249).
+        IEnumerable<(Room? Next, bool Open, double Share)> Spread(Guid levelId, IReadOnlyList<Point2D> over, Func<Point2D, bool> open)
+        {
+            var found = new List<(Room? Next, bool Open)>();
+            foreach (var at in over)
+            {
+                var next = roomAt(levelId, at, room);
+                if (next is null && inWall(levelId, at)) continue;
+                found.Add((next, next is null && open(at)));
+            }
+
+            if (found.Count == 0) return new[] { ((Room?)null, false, 1.0) };
+            var parts = found.GroupBy(each => each).Select(group => (group.Key.Next, group.Key.Open, Share: (double)group.Count() / found.Count)).ToList();
+            var kept = parts.Where(part => part.Share >= 0.02).ToList();
+            var all = kept.Sum(part => part.Share);
+            return kept.Select(part => (part.Next, part.Open, part.Share / all));
         }
 
         // Its walls, side by side round it: what each faces, and the windows and doors in it.
@@ -406,13 +453,9 @@ public static class HeatLoss
 
             var named = path switch { HeatPath.Outside => "Wall", HeatPath.Room => $"Wall to {neighbour}", _ => neighbour is null ? "Wall to a space not heated" : $"Wall to {neighbour}, not heated" };
             if (wallU is { } u) Add($"{named} ({curtain?.Name ?? type!.Name})", Math.Max(0, gross - openings), u, path, beyond, wall, neighbour,
-                curtain is not null ? HeatSurface.Window : HeatSurface.Wall, facing);
+                curtain is not null ? HeatSurface.Window : HeatSurface.Wall, facing, run: length / 1000);
             else notes.Add($"{curtain?.Name ?? type?.Name ?? "a wall"}'s U-value is not known - its layers' materials want their conductivity");
         }
-
-        // Whether the storey below has nothing under this room's middle - no floor, no room: it overhangs, the air under it outside.
-        bool Exposed(Guid levelBelow) =>
-            roomAt(levelBelow, centre, room) is null && !document.All<Floor>().Any(slab => slab.LevelId == levelBelow && slab.Contains(centre));
 
         // Its floor: the ground under the lowest storey, or what is under it.
         var floor = document.All<Floor>().FirstOrDefault(slab => slab.LevelId == room.LevelId && slab.Contains(centre));
@@ -435,16 +478,51 @@ public static class HeatLoss
             }
             else notes.Add($"{floorType?.Name ?? "its floor"}'s U-value is not known");
         }
-        else if (Across(roomAt(below.Id, centre, room), Exposed(below.Id) ? HeatPath.Outside : HeatPath.Unheated) is { } under)
+        else
         {
-            var (path, beyond, neighbour) = under;
-            if (floorType is not null && Thermal.UValue(document, floorType.Structure, Thermal.Flow.Downward) is { } u)
-                Add(path == HeatPath.Room ? $"Floor over {neighbour}" : neighbour is null ? "Floor over a space not heated" : $"Floor over {neighbour}, not heated", area, u, path, beyond, floor, neighbour, HeatSurface.Floor);
-            else notes.Add("the U-value of the floor under it is not known");
+            // Where the storey below has nothing under it - no floor, no room - it overhangs, the air under it outside.
+            var under = document.All<Floor>().Where(slab => slab.LevelId == below.Id).ToList();
+            foreach (var (next, open, share) in Spread(below.Id, pieces, at => !under.Any(slab => slab.Contains(at))))
+            {
+                if (Across(next, open ? HeatPath.Outside : HeatPath.Unheated) is not { } faces) continue;
+                var (path, beyond, neighbour) = faces;
+                if (floorType is not null && Thermal.UValue(document, floorType.Structure, Thermal.Flow.Downward) is { } u)
+                    Add(path == HeatPath.Room ? $"Floor over {neighbour}" : path == HeatPath.Outside ? "Floor over the open air" : neighbour is null ? "Floor over a space not heated" : $"Floor over {neighbour}, not heated",
+                        area * share, u, path, beyond, floor, neighbour, HeatSurface.Floor);
+                else if (!notes.Contains(NoFloorU)) notes.Add(NoFloorU);
+            }
         }
 
-        // What is over it: the roof - with any ceiling and its insulation - or the storey above.
-        var covers = RoomHeadroom.Covers(document, room, polygon);
+        // What is over it: the storey above, and the roof - with any ceiling and its insulation - over the rest.
+        if (underFloor > 0)
+        {
+            var roofs = document.All<Roof>().ToList();
+            var upperType = document.FindType<SlabType>(upper!.TypeId);
+            foreach (var (next, open, share) in Spread(upper.LevelId, pieces.Where((_, i) => floors[i] is not null).ToList(),
+                         at => !roofs.Any(each => each.Contains(at) && each.Surface(document).HeightAt(at) > upper.GetTopElevation(document) + 1)))
+            {
+                // A floor over it with no roof over that is open to the sky - a terrace, a balcony.
+                if (Across(next, open ? HeatPath.Outside : HeatPath.Unheated) is not { } overhead) continue;
+                var (path, beyond, neighbour) = overhead;
+                if (upperType is not null && Thermal.UValue(document, upperType.Structure, Thermal.Flow.Upward) is { } u)
+                    Add(path == HeatPath.Room ? $"Ceiling under {neighbour}" : path == HeatPath.Outside ? "Ceiling under the open air" : neighbour is null ? "Ceiling under a space not heated" : $"Ceiling under {neighbour}, not heated",
+                        area * underFloor * share, u, path, beyond, upper, neighbour, HeatSurface.Ceiling);
+                else if (!notes.Contains(NoCeilingU)) notes.Add(NoCeilingU);
+            }
+        }
+
+        var said = (storey / 1000, underFloor > 0 ? upper : null, underFloor);
+        if (underFloor >= 1) return said;
+
+        // The rest of it by its middle - or, some of it under the storey above, by the middle of what is not.
+        if (underFloor > 0)
+        {
+            var rest = pieces.Where((_, i) => floors[i] is null).ToList();
+            var mean = new Point2D(rest.Average(at => at.X), rest.Average(at => at.Y));
+            area *= 1 - underFloor;
+            centre = rest.MinBy(at => at.DistanceTo(mean));
+        }
+
         var over = RoomHeadroom.Over(document, floorLevel, centre, covers);
         // A ceiling is under the roof only where no floor comes between them.
         var roof = over?.By as Roof ?? (over?.By is Ceiling
@@ -474,7 +552,7 @@ public static class HeatLoss
                 }
 
                 if (glazing.HeatTransferCoefficient <= 0) notes.Add("the sloped glazing's U-value is not given");
-                return;
+                return said;
             }
 
             // The roof windows in the roof over it, lying in its slope - or level, rooflights on a flat roof.
@@ -495,19 +573,60 @@ public static class HeatLoss
                     kind: over?.By is Roof ? HeatSurface.Roof : HeatSurface.CeilingUnderLoft);
             else notes.Add("the roof's U-value is not known");
         }
-        else if (covers.OfType<Floor>().Where(each => each.Contains(centre)).OrderBy(each => each.GetBottomElevation(document)).FirstOrDefault() is { } upper)
-        {
-            // A floor over it with no roof over that is open to the sky - a terrace, a balcony.
-            var open = !document.All<Roof>().Any(each => each.Contains(centre) && each.Surface(document).HeightAt(centre) > upper.GetTopElevation(document) + 1);
-            if (Across(roomAt(upper.LevelId, centre, room), open ? HeatPath.Outside : HeatPath.Unheated) is { } overhead)
-            {
-                var (path, beyond, neighbour) = overhead;
-                if (document.FindType<SlabType>(upper.TypeId) is { } upperType && Thermal.UValue(document, upperType.Structure, Thermal.Flow.Upward) is { } u)
-                    Add(path == HeatPath.Room ? $"Ceiling under {neighbour}" : neighbour is null ? "Ceiling under a space not heated" : $"Ceiling under {neighbour}, not heated", area, u, path, beyond, upper, neighbour, HeatSurface.Ceiling);
-                else notes.Add("the U-value of the floor over it is not known");
-            }
-        }
         else notes.Add("nothing over it - no roof or floor found, so nothing lost upward is counted");
+        return said;
+    }
+
+    private const string NoFloorU = "the U-value of the floor under it is not known", NoCeilingU = "the U-value of the floor over it is not known";
+
+    /// <summary>The room of a storey a point is in, but for one: by the box each lies in first - asked for hundreds of points of each room.</summary>
+    internal static Func<Guid, Point2D, Room, Room?> RoomsBy(IEnumerable<(Room Room, IReadOnlyList<Point2D> Outline)> rooms)
+    {
+        var storeys = rooms.GroupBy(entry => entry.Room.LevelId).ToDictionary(storey => storey.Key, storey => storey.Select(entry =>
+            (entry.Room, entry.Outline, Box: entry.Outline.Aggregate(BoundingBox2D.Empty, (box, point) => box.Include(point)))).ToList());
+        return (level, at, except) =>
+        {
+            if (!storeys.TryGetValue(level, out var storey)) return null;
+            foreach (var (room, outline, box) in storey)
+                if (at.X >= box.MinX && at.X <= box.MaxX && at.Y >= box.MinY && at.Y <= box.MaxY && !ReferenceEquals(room, except) && Polygon2D.Contains(outline, at)) return room;
+            return null;
+        };
+    }
+
+    /// <summary>A room's outline in pieces, the middle of each: what is over it and under it is asked of them all, some hundreds at the most.</summary>
+    internal static IReadOnlyList<Point2D> Pieces(IReadOnlyList<Point2D> polygon)
+    {
+        var (left, right, bottom, top) = (polygon.Min(p => p.X), polygon.Max(p => p.X), polygon.Min(p => p.Y), polygon.Max(p => p.Y));
+        var cell = Math.Max(100, Math.Sqrt((right - left) * (top - bottom) / 400));
+        var (across, up) = (Math.Max(1, (int)Math.Ceiling((right - left) / cell)), Math.Max(1, (int)Math.Ceiling((top - bottom) / cell)));
+        var pieces = new List<Point2D>();
+        for (var i = 0; i < across; i++)
+        for (var j = 0; j < up; j++)
+        {
+            var at = new Point2D(left + (right - left) * (i + 0.5) / across, bottom + (top - bottom) * (j + 0.5) / up);
+            if (Polygon2D.Contains(polygon, at)) pieces.Add(at);
+        }
+
+        return pieces.Count > 0 ? pieces : new[] { new Point2D((left + right) / 2, (bottom + top) / 2) };
+    }
+
+    /// <summary>Whether a point on a storey is within one of its walls - in no room, and in no space beyond one either.</summary>
+    internal static Func<Guid, Point2D, bool> InWalls(BimDocument document)
+    {
+        const double reach = 600;
+        var storeys = document.Walls.Where(wall => wall.Length >= 1).GroupBy(wall => wall.LevelId).ToDictionary(storey => storey.Key, storey => storey.ToList());
+        return (levelId, at) =>
+        {
+            if (!storeys.TryGetValue(levelId, out var walls)) return false;
+            IReadOnlyList<Wall> near = ModelCache.Of(document) is { } kept ? kept.Near(walls, new BoundingBox2D(at.X - reach, at.Y - reach, at.X + reach, at.Y + reach)) : walls;
+            return near.Any(wall =>
+            {
+                if (document.GetWallType(wall) is not { } type) return false;
+                var half = type.Structure.TotalWidth / 2 + 1;
+                var (along, across) = wall.Locate(type.Structure, at);
+                return along >= -half && along <= wall.Length + half && Math.Abs(across) <= half;
+            });
+        };
     }
 
     /// <summary>What is said of a door between two rooms whose U-value is not given.</summary>
