@@ -629,7 +629,37 @@ public static class Terrains
     /// </summary>
     public static (double Cut, double Fill) CutAndFill(BimDocument document, Toposurface surface)
     {
-        if (surface.Points.Count < 3) return (0, 0);
+        if (Grid(document, surface) is not { } grid) return (0, 0);
+        double cut = 0, fill = 0;
+        for (var i = 0; i < grid.Across; i++)
+        for (var j = 0; j < grid.Up; j++)
+        {
+            if (!grid.Worked[i, j] || grid.Before[i, j] is not { } was || grid.After[i, j] is not { } to) continue;
+            var change = to - was;
+            if (change > 0) fill += change;
+            else cut -= change;
+        }
+
+        return (cut * grid.Cell * grid.Cell, fill * grid.Cell * grid.Cell);
+    }
+
+    /// <summary>
+    /// The ground as it was and as it is to be over a grid of squares - each square's middle, its
+    /// side so long - where it is worked, and what each square is under: the building's floors on the
+    /// ground's storey, a basement's, a retaining wall's footprint, or open ground.
+    /// </summary>
+    internal sealed record EarthGrid(double MinX, double MinY, double Cell, int Across, int Up, double?[,] Before, double?[,] After, bool[,] Worked, GroundUnder[,] Under)
+    {
+        public Point2D Centre(int i, int j) => new(MinX + (i + 0.5) * Cell, MinY + (j + 0.5) * Cell);
+    }
+
+    /// <summary>What a square of the ground's grid is under.</summary>
+    internal enum GroundUnder : byte { Open, Floor, Basement, Wall }
+
+    /// <summary>The ground's grid as worked, built again only when the ground, its walls or the floors set into it change; none for ground of fewer than three points.</summary>
+    internal static EarthGrid? Grid(BimDocument document, Toposurface surface)
+    {
+        if (surface.Points.Count < 3) return null;
         var model = Graded(document, surface);
         var pads = PadFloors(document, surface).Select(floor => (floor.Boundary, Formation: floor.GetBottomElevation(document))).ToList();
 
@@ -641,7 +671,7 @@ public static class Terrains
 
         // Worked out again only when the ground, its walls or the floors set into it change.
         var key = $"{model.Signature}|" + string.Join(";", pads.Concat(basements).Select(pad => $"{pad.Formation:0}:{string.Join(",", pad.Boundary)}"));
-        if (Volumes.TryGetValue(surface, out var known) && known.Key == key) return known.Volumes;
+        if (Grids.TryGetValue(surface, out var known) && known.Key == key) return known.Grid;
 
         var (minX, maxX) = (surface.Points.Min(point => point.X), surface.Points.Max(point => point.X));
         var (minY, maxY) = (surface.Points.Min(point => point.Y), surface.Points.Max(point => point.Y));
@@ -685,28 +715,20 @@ public static class Terrains
                 worked[i, j] = true;
         }
 
-        foreach (var wall in model.Walls) Over(wall, (i, j) => (after[i, j], worked[i, j]) = (null, true));
-        foreach (var (boundary, formation) in pads) Over(boundary, (i, j) => (after[i, j], worked[i, j]) = (formation, true));
-        foreach (var (boundary, formation) in basements) Over(boundary, (i, j) => (after[i, j], worked[i, j]) = (after[i, j] is { } above ? Math.Min(above, formation) : formation, true));
+        var under = new GroundUnder[across, up];
+        foreach (var wall in model.Walls) Over(wall, (i, j) => (after[i, j], worked[i, j], under[i, j]) = (null, true, GroundUnder.Wall));
+        foreach (var (boundary, formation) in pads) Over(boundary, (i, j) => (after[i, j], worked[i, j], under[i, j]) = (formation, true, GroundUnder.Floor));
+        foreach (var (boundary, formation) in basements)
+            Over(boundary, (i, j) => (after[i, j], worked[i, j], under[i, j]) = (after[i, j] is { } above ? Math.Min(above, formation) : formation, true, GroundUnder.Basement));
 
-        double cut = 0, fill = 0;
-        for (var i = 0; i < across; i++)
-        for (var j = 0; j < up; j++)
-        {
-            if (!worked[i, j] || before[i, j] is not { } was || after[i, j] is not { } to) continue;
-            var change = to - was;
-            if (change > 0) fill += change;
-            else cut -= change;
-        }
-
-        var volumes = (cut * cell * cell, fill * cell * cell);
-        Volumes.AddOrUpdate(surface, new Measured(key, volumes));
-        return volumes;
+        var grid = new EarthGrid(minX, minY, cell, across, up, before, after, worked, under);
+        Grids.AddOrUpdate(surface, new Measured(key, grid));
+        return grid;
     }
 
-    private sealed record Measured(string Key, (double Cut, double Fill) Volumes);
+    private sealed record Measured(string Key, EarthGrid Grid);
 
-    private static readonly ConditionalWeakTable<Toposurface, Measured> Volumes = new();
+    private static readonly ConditionalWeakTable<Toposurface, Measured> Grids = new();
 
     /// <summary>A surface's height over the middle of each square of a grid, triangle by triangle: none where it does not reach.</summary>
     private static double?[,] Raster(IReadOnlyList<Point3D> points, IReadOnlyList<(int A, int B, int C)> triangles, Func<int, int, Point2D> centre,

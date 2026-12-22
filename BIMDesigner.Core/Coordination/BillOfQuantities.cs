@@ -37,7 +37,8 @@ public sealed record Bill(IReadOnlyList<BillSection> Sections, IReadOnlyList<str
 /// tonnes to two places; dimensions measured from the model stated to the nearest 10 mm, 5 rounded up, sizes specified as they are; voids deducted as each work section has it - masonry's over
 /// 0.50 m² (WS14), linings', finishes', insulation's and coverings' over 1 m² (WS20, 28, 31, 18), formwork's over 5 m² (WS11), concrete's over 0.05 m³.
 /// <para>
-/// What is measured: in-situ concrete by horizontal, sloping and vertical work and its formwork, bars by size and shape, and mesh (WS11); masonry by skin, the
+/// What is measured: excavating and filling - topsoil, bulk and foundation excavation, support, groundwater, disposal, filling, hardcore and
+/// membranes under ground floors - from the ground as surveyed (WS5); in-situ concrete by horizontal, sloping and vertical work and its formwork, bars by size and shape, and mesh (WS11); masonry by skin, the
 /// cavity and its insulation (WS14); structural steel by length and weight a metre, its fittings and bolts (WS15); timber members and boarding (WS16); roof
 /// coverings (WS17, 18); framed partitions and dry linings (WS20); cladding and curtain walling (WS21); windows, doors, stairs and balustrades (WS23 to 25);
 /// screeds and finishes (WS28); suspended ceilings (WS30); insulation (WS31); fixtures and fittings (WS32); drainage above and below ground with their fittings
@@ -97,6 +98,7 @@ public static class BillOfQuantities
         Stairs(document, take);
         Members(document, take);
         Foundations(document, take);
+        Earth(document, take);
         Bars(document, take);
         Joints(document, take);
         Components(document, take);
@@ -135,12 +137,18 @@ public static class BillOfQuantities
 
     // ---- what a layer is ------------------------------------------------------------------------------
 
-    private enum Stuff { Brick, Block, Stone, Concrete, Timber, Rafters, Board, Plaster, Screed, Insulation, Air, Sheathing, Cladding, Tiles, Sheet, Thatch, Glass, CeilingTile, Other }
+    private enum Stuff { Brick, Block, Stone, Concrete, Timber, Rafters, Board, Plaster, Screed, Insulation, Air, Sheathing, Cladding, Tiles, Sheet, Thatch, Glass, CeilingTile, Fill, Membrane, Other }
 
     private static Stuff StuffOf(string name)
     {
         bool Has(string word) => name.Contains(word, StringComparison.OrdinalIgnoreCase);
         if (Has("Air Cavity")) return Stuff.Air;
+
+        // What a ground floor is laid on (round 252): its hardcore or base course and blinding, and the membranes under it.
+        if (Has("Hardcore") || Has("Granular Fill") || Has("Crushed Stone") || Has("Crushed Rock") || Has("Type 1") || Has("Sub-base") || Has("Blinding") || Has("Gravel Base") || Has("Base Course"))
+            return Stuff.Fill;
+        if (Has("DPM") || Has("Damp-proof Membrane") || Has("Damp Proof Membrane") || Has("Polythene") || Has("Polyethylene") || Has("Radon") || Has("Methane") || Has("Geotextile") || Has("Vapor Retarder"))
+            return Stuff.Membrane;
         if (Has("Rafters")) return Stuff.Rafters;
         if (Has("Insulation") || Has("Mineral Wool") || Has("PIR")) return Stuff.Insulation;
         if (Has("Ceiling Tile")) return Stuff.CeilingTile;
@@ -383,6 +391,7 @@ public static class BillOfQuantities
 
                 if (decked is { } own && ReferenceEquals(layer, own.Layer)) continue;
                 if (laid is { } ownUnits && (ReferenceEquals(layer, ownUnits.Layer) || ReferenceEquals(layer, topped))) continue;
+                if (onGround && Laid(take, layer, name, net, floor.Id)) continue;
                 if (panelled is { } ownPanels && ReferenceEquals(layer, ownPanels.Layer)) continue;
                 switch (StuffOf(name))
                 {
@@ -752,6 +761,173 @@ public static class BillOfQuantities
         foreach (var group in document.All<Pile>().GroupBy(pile => Nearest10(pile.Diameter)))
             foreach (var pile in group)
                 take.Add("7.2.2", $"Bored piles; {group.Key:0}mm diameter; total number {group.Count()}; maximum length {Mm(group.Max(each => each.Length))}mm", "m", pile.Length, pile.Id);
+    }
+
+    /// <summary>
+    /// What a floor on the ground is laid on, as work section 5 has it (round 252): its hardcore, base course or blinding as imported filling under
+    /// it (5.12) - a blinding bed to 50 thick, beds over that to 500, beds thicker - level; its damp-proof membrane (5.16), radon (5.14) or methane
+    /// barrier (5.15) or geotextile (5.13), over 500 wide, horizontal. A membrane layer of no other name is taken to be its damp-proof membrane.
+    /// </summary>
+    private static bool Laid(Takeoff take, Materials.MaterialLayer layer, string name, double area, Guid floor)
+    {
+        var stuff = StuffOf(name);
+        if (stuff == Stuff.Fill)
+        {
+            var t = layer.Thickness;
+            var (rule, bed) = t <= 50 ? ("5.12.1.1.1", "blinding bed not exceeding 50mm thick") : t <= 500 ? ("5.12.2.1.1", "beds and voids over 50mm but not exceeding 500mm thick") : ("5.12.3.1.1", "beds and voids exceeding 500mm thick");
+            take.Add(rule, $"Imported filling; {bed}, {Size(t)}mm finished thickness; level; {name}, under ground floor slabs", "m3", area * t, floor);
+            return true;
+        }
+
+        if (stuff != Stuff.Membrane && !(stuff == Stuff.Other && layer.Function == Materials.LayerFunction.Membrane)) return false;
+        bool Has(string word) => name.Contains(word, StringComparison.OrdinalIgnoreCase);
+        var (item, what) = Has("Radon") ? ("5.14.2.1", "Radon barrier") : Has("Methane") ? ("5.15.2.1", "Methane barrier") : Has("Geotextile") ? ("5.13.2.1", "Geotextile fabric") : ("5.16.2.1", "Damp-proof membrane");
+        take.Add(item, $"{what}; over 500mm wide, {name}{(layer.Thickness > 0 ? $", {Size(layer.Thickness)}mm" : string.Empty)}; horizontal", "m2", area, floor);
+        return true;
+    }
+
+    /// <summary>
+    /// Excavating and filling (WS5, round 252), from the earthworks worked out for the building: its topsoil stripped (5.5.2) and kept in spoil
+    /// heaps on site (5.10.1); bulk excavation under its floors, for its basements and about it (5.6.1), and its foundations' (5.6.2), each by its
+    /// greatest depth, saying where it starts where that is not the ground as it was; extra over for what is dug below the groundwater (5.7.1.3), and
+    /// the groundwater disposed of (5.9.1); support to the faces of every excavation over 250 deep (5.8), by its depth and how far apart its faces
+    /// stand; what is dug and not put back taken off site (5.9.2); what goes back - the foundations backfilled, the ground about the building made
+    /// up, the topsoil spread back where nothing is built - as filling obtained from excavated material (5.11), to 500 thick by area, thicker by
+    /// volume; and what is brought in (5.12): all that makes up the ground under the floors, and what the dig falls short of. Piles' tops cut off (5.20).
+    /// </summary>
+    private static void Earth(BimDocument document, Takeoff take)
+    {
+        foreach (var pile in document.All<Pile>()) take.Add("5.20.1", $"Cutting off tops of piles; {Mm(pile.Diameter)}mm diameter", "nr", 1, pile.Id);
+        var works = Excavations.Of(document);
+        if (!works.Any) return;
+        if (!works.GroundModelled)
+            take.NotMeasured.Add("Excavation: no ground is modelled, so it is measured from each storey's level as the ground - put in the ground as surveyed (Toposurface, with its existing ground) to measure from it");
+
+        // Topsoil: stripped, and kept on site.
+        var topsoil = works.TopsoilDepth;
+        var sources = works.Beds.Select(bed => (Area: bed.Area, Id: bed.Floor.Id)).Concat(works.Foundations.Select(dig => (Area: dig.Stripped, Id: dig.Foundation.Id)))
+            .Concat(works.Open.Select(dig => (Area: dig.Stripped, Id: dig.Surface.Id))).ToList();
+        foreach (var (area, id) in sources)
+        {
+            take.Add("5.5.2.1", $"Site preparation; remove topsoil, average depth {Size(topsoil)}mm; to temporary spoil heaps on site", "m2", area, id);
+            take.Add("5.10.1.1", "Retaining excavated material on site; topsoil; to temporary spoil heaps", "m3", area * topsoil, id);
+        }
+
+        // Excavation, where it starts if not the ground as it was.
+        var stripped = topsoil > 0 ? $", starting at stripped level, {Size(topsoil)}mm below original ground level" : string.Empty;
+        foreach (var bed in works.Beds.Where(bed => bed.Volume > 0))
+        {
+            var (band, said) = Excavations.DepthBand(bed.Deepest);
+            take.Add($"5.6.1.{band}", $"Excavation{stripped}; bulk excavation {(bed.Basement ? "to form basements" : "to reduce levels under the building")}, {said}", "m3", bed.Volume, bed.Floor.Id);
+        }
+
+        foreach (var dig in works.Open.Where(dig => dig.Cut > 0))
+        {
+            var (band, said) = Excavations.DepthBand(dig.Deepest);
+            take.Add($"5.6.1.{band}", $"Excavation{stripped}; bulk excavation to reduce levels about the building, {said}", "m3", dig.Cut, dig.Surface.Id);
+        }
+
+        foreach (var dig in works.Foundations.Where(dig => dig.Volume > 0))
+        {
+            var (band, said) = Excavations.DepthBand(dig.Deepest);
+            var start = dig.FromReduced ? ", starting at reduced level" : stripped;
+            take.Add($"5.6.2.{band}", $"Excavation{start}; foundation excavation ({dig.Kind}), {said}", "m3", dig.Volume, dig.Foundation.Id);
+        }
+
+        // Below the groundwater: extra over, and the water pumped away.
+        var wet = works.Beds.Select(bed => (bed.BelowWater, bed.Floor.Id)).Concat(works.Open.Select(dig => (dig.BelowWater, dig.Surface.Id)))
+            .Concat(works.Foundations.Select(dig => (dig.BelowWater, dig.Foundation.Id))).Where(each => each.BelowWater > 0).ToList();
+        foreach (var (below, id) in wet) take.Add("5.7.1.3", "Extra over all types of excavation irrespective of depth; excavating below groundwater level", "m3", below, id);
+        if (wet.Count > 0) take.Add("5.9.1.1", $"Disposal; groundwater; {Mm(works.GroundwaterDepth)}mm below original ground level", "item", 1, wet[0].Id);
+
+        // Support to the faces of excavations over 250 deep.
+        foreach (var dig in works.Foundations.Where(dig => dig.Faces > 0))
+        {
+            var (rule, apart) = Excavations.Apart(dig.Opposing);
+            take.Add($"5.8.1.1.{rule}", $"Support to faces of excavation; {Excavations.SupportBand(dig.Deepest)}; to foundation excavations ({dig.Kind}); {apart}", "m2", dig.Faces, dig.Foundation.Id);
+        }
+
+        foreach (var bed in works.Beds.Where(bed => bed.Faces > 0))
+        {
+            var (rule, apart) = Excavations.Apart(bed.Opposing);
+            take.Add($"5.8.1.1.{rule}", $"Support to faces of excavation; {Excavations.SupportBand(bed.Deepest)}; to bulk excavation {(bed.Basement ? "to form basements" : "under the building")}; {apart}", "m2", bed.Faces, bed.Floor.Id);
+        }
+
+        // What is not put back, off site - each dig's share.
+        var share = works.OffSiteShare;
+        var dug = works.Beds.Select(bed => (bed.Volume, bed.Floor.Id)).Concat(works.Open.Select(dig => (Volume: dig.Cut, dig.Surface.Id)))
+            .Concat(works.Foundations.Select(dig => (dig.Volume, dig.Foundation.Id)));
+        if (share > 0)
+            foreach (var (volume, id) in dug) take.Add("5.9.2", "Disposal; excavated material off site", "m3", volume * share, id);
+
+        // The foundations backfilled from what was dug - the shallow by area at their average thickness, the deep by volume - and any shortfall brought in.
+        var fromDug = works.Backfill > 0 ? works.BackfillFromDug / works.Backfill : 0;
+        var shallow = works.Foundations.Where(dig => dig.Backfill > 0 && dig.BackfillDepth <= 500).ToList();
+        var shallowDepth = shallow.Sum(dig => dig.Backfill) / Math.Max(1, shallow.Sum(dig => dig.BackfillArea));
+        foreach (var dig in works.Foundations.Where(dig => dig.Backfill > 0))
+        {
+            if (fromDug > 0)
+            {
+                if (dig.BackfillDepth <= 500)
+                    take.Add("5.11.1.1", $"Filling obtained from excavated material; final thickness of filling not exceeding 500mm deep, average {Mm(shallowDepth)}mm finished thickness; from the excavations; backfilling foundation excavations",
+                        "m2", dig.BackfillArea * fromDug, dig.Foundation.Id);
+                else
+                    take.Add("5.11.2.1", "Filling obtained from excavated material; final thickness of filling exceeding 500mm deep; from the excavations; backfilling foundation excavations", "m3", dig.Backfill * fromDug, dig.Foundation.Id);
+            }
+
+            if (fromDug < 1)
+                Imported(take, dig.BackfillDepth, "backfilling foundation excavations", dig.Backfill * (1 - fromDug), dig.Foundation.Id);
+        }
+
+        // A basement's ground filled back against its walls, where it is dug out past them to their footings.
+        foreach (var bed in works.Beds.Where(bed => bed.Backfill > 0))
+        {
+            if (fromDug > 0)
+            {
+                if (bed.BackfillDepth <= 500)
+                    take.Add("5.11.1.1", $"Filling obtained from excavated material; final thickness of filling not exceeding 500mm deep, average {Mm(bed.BackfillDepth)}mm finished thickness; from the excavations; backfilling against basement walls",
+                        "m2", bed.BackfillArea * fromDug, bed.Floor.Id);
+                else
+                    take.Add("5.11.2.1", "Filling obtained from excavated material; final thickness of filling exceeding 500mm deep; from the excavations; backfilling against basement walls", "m3", bed.Backfill * fromDug, bed.Floor.Id);
+            }
+
+            if (fromDug < 1) Imported(take, bed.BackfillDepth, "backfilling against basement walls", bed.Backfill * (1 - fromDug), bed.Floor.Id);
+        }
+
+        // The ground about the building made up, from what is left of the dig, the rest brought in.
+        var aboutFromDug = works.FillAbout > 0 ? works.AboutFromDug / works.FillAbout : 0;
+        foreach (var dig in works.Open.Where(dig => dig.Fill > 0))
+        {
+            var average = dig.Fill / Math.Max(1, dig.FillArea);
+            if (aboutFromDug > 0)
+            {
+                if (dig.FillThickest <= 500)
+                    take.Add("5.11.1.1", $"Filling obtained from excavated material; final thickness of filling not exceeding 500mm deep, average {Mm(average)}mm finished thickness; from the excavations; to make up levels about the building",
+                        "m2", dig.FillArea * aboutFromDug, dig.Surface.Id);
+                else
+                    take.Add("5.11.2.1", "Filling obtained from excavated material; final thickness of filling exceeding 500mm deep; from the excavations; to make up levels about the building", "m3", dig.Fill * aboutFromDug, dig.Surface.Id);
+            }
+
+            if (aboutFromDug < 1) Imported(take, dig.FillThickest, "to make up levels about the building", dig.Fill * (1 - aboutFromDug), dig.Surface.Id);
+        }
+
+        // Topsoil spread back where the ground stripped is not built over or paved - over a basement's backfill too.
+        if (topsoil > 0)
+            foreach (var (area, id) in works.Foundations.Select(dig => (dig.Spread, dig.Foundation.Id)).Concat(works.Open.Select(dig => (dig.Spread, dig.Surface.Id)))
+                         .Concat(works.Beds.Select(bed => (bed.BackfillArea, bed.Floor.Id))))
+                take.Add("5.11.1.1", $"Filling obtained from excavated material; final thickness of filling not exceeding 500mm deep, {Size(topsoil)}mm finished thickness; topsoil from temporary spoil heaps; spread where the ground stripped is not built over or paved",
+                    "m2", area, id);
+
+        // Under the floors: made up with filling brought in.
+        foreach (var bed in works.Beds.Where(bed => bed.Fill > 0))
+            Imported(take, bed.FillThickest, "to make up levels under ground floors", bed.Fill, bed.Floor.Id);
+    }
+
+    /// <summary>Imported filling (5.12) so thick at most, to a place: a blinding bed to 50, beds over 50 to 500, beds thicker; level.</summary>
+    private static void Imported(Takeoff take, double thickest, string where, double volume, Guid from)
+    {
+        var (rule, bed) = thickest <= 50 ? ("5.12.1.1.1", "blinding bed not exceeding 50mm thick") : thickest <= 500 ? ("5.12.2.1.1", "beds and voids over 50mm but not exceeding 500mm thick") : ("5.12.3.1.1", "beds and voids exceeding 500mm thick");
+        take.Add(rule, $"Imported filling; {bed}; level; {where}", "m3", volume, from);
     }
 
     /// <summary>Whether a member is reinforced: bars scheduled for it, or mesh in it - "reinforced" or "plain" in-situ concrete as WS11's headings have it.</summary>

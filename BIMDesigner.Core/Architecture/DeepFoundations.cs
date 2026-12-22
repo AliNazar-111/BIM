@@ -68,6 +68,7 @@ public sealed class RaftFoundation : Element
         yield return ParameterValue.ReadOnly(DeepFoundationParameters.Area, () => Polygon2D.Area(Outline));
         yield return ParameterValue.ReadOnly(FootingParameters.BelowGround, () => Math.Round(Rafts.EdgeBelowGround(document, this)));
         yield return ParameterValue.ReadOnly(FootingParameters.Volume, () => Rafts.Volume(document, this));
+        foreach (var dug in FootingParameters.Dug(document, this)) yield return dug;
         yield return ParameterValue.ReadOnly(FootingParameters.Regulations, () => StructureRules.Verdict(document, this));
         yield return AnalyticalParameters.Said(document, this);
         foreach (var parameter in GetCommonParameters(document)) yield return parameter;
@@ -131,6 +132,7 @@ public sealed class GroundBeam : Element, IHostedElement
         yield return ParameterValue.BindValidated(DeepFoundationParameters.Links, () => Links, v => RaftFoundation.Spec(v, x => Links = x));
         yield return ParameterValue.ReadOnly(DeepFoundationParameters.Piles, () => Piles.On(document, this).Count);
         yield return ParameterValue.ReadOnly(FootingParameters.Volume, () => Piles.Volume(document, this));
+        foreach (var dug in FootingParameters.Dug(document, this)) yield return dug;
         yield return ParameterValue.ReadOnly(FootingParameters.Regulations, () => StructureRules.Verdict(document, this));
         yield return AnalyticalParameters.Said(document, this);
         foreach (var parameter in GetCommonParameters(document)) yield return parameter;

@@ -4470,6 +4470,8 @@ public partial class MainWindow : Window
     private static readonly ParameterDefinition GroundParameter = new("Ground", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition ClayShrinkageParameter = new("Clay Shrinkage", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition FrostDepthParameter = new("Frost Line (US, 0 = none)", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition TopsoilDepthParameter = new("Topsoil Depth (0 = none stripped)", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition GroundwaterDepthParameter = new("Groundwater below Ground (0 = none found)", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition GroundSnowParameter = new("Ground Snow Load (US, psf)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition SeismicSsParameter = new("Seismic Ss (US, g, 0 = none)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition SeismicS1Parameter = new("Seismic S1 (US, g)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Graphics);
@@ -4766,6 +4768,19 @@ public partial class MainWindow : Window
             {
                 _document.ProjectInformation.FrostDepth = Math.Max(0, depth);
                 Plan.RefreshModel();
+            }),
+            // What the bill's excavating and filling is measured from (round 252): the topsoil stripped first, and how deep the groundwater was found.
+            ParameterValue.BindValidated(TopsoilDepthParameter, () => _document.ProjectInformation.TopsoilDepth, (double depth) =>
+            {
+                if (!double.IsFinite(depth) || depth < 0 || depth > 2000) return false;
+                _document.ProjectInformation.TopsoilDepth = depth;
+                return true;
+            }),
+            ParameterValue.BindValidated(GroundwaterDepthParameter, () => _document.ProjectInformation.GroundwaterDepth, (double depth) =>
+            {
+                if (!double.IsFinite(depth) || depth < 0 || depth > 100000) return false;
+                _document.ProjectInformation.GroundwaterDepth = depth;
+                return true;
             }),
             ParameterValue.Bind(GroundSnowParameter, () => _document.ProjectInformation.GroundSnowLoad, snow =>
             {

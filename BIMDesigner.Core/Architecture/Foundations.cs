@@ -157,6 +157,7 @@ public sealed class WallFooting : Element, IHostedElement
             ? ParameterValue.ReadOnly(FootingParameters.LineLoadPounds, () => document.Find<Wall>(WallId) is { } wall ? Math.Round(Loads.OnWall(document, wall) * Units.PoundsPerFootPerKilonewtonPerMetre) : 0)
             : ParameterValue.ReadOnly(FootingParameters.LineLoad, () => document.Find<Wall>(WallId) is { } wall ? Math.Round(Loads.OnWall(document, wall), 1) : 0);
         yield return ParameterValue.ReadOnly(FootingParameters.Volume, () => Footings.Volume(document, this));
+        foreach (var dug in FootingParameters.Dug(document, this)) yield return dug;
         yield return ParameterValue.ReadOnly(FootingParameters.Regulations, () => StructureRules.Verdict(document, this));
         yield return AnalyticalParameters.FixityOf(() => Fixity, v => Fixity = v);
         yield return AnalyticalParameters.Said(document, this);
@@ -217,6 +218,7 @@ public sealed class PadFooting : Element, IHostedElement
             ? ParameterValue.ReadOnly(FootingParameters.PointLoadPounds, () => ColumnId is { } id && document.FindElement(id) is Column carried ? Math.Round(Loads.OnColumn(document, carried) * Units.PoundsPerKilonewton) : 0)
             : ParameterValue.ReadOnly(FootingParameters.PointLoad, () => ColumnId is { } id && document.FindElement(id) is Column carried ? Math.Round(Loads.OnColumn(document, carried), 1) : 0);
         yield return ParameterValue.ReadOnly(FootingParameters.Volume, () => Footings.Volume(document, this));
+        foreach (var dug in FootingParameters.Dug(document, this)) yield return dug;
         yield return ParameterValue.ReadOnly(FootingParameters.Regulations, () => StructureRules.Verdict(document, this));
         yield return AnalyticalParameters.FixityOf(() => Fixity, v => Fixity = v);
         yield return AnalyticalParameters.Said(document, this);
@@ -247,6 +249,15 @@ public static class FootingParameters
     public static readonly ParameterDefinition LineLoadPounds = new("Load Carried (lb/ft)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Analytical);
     public static readonly ParameterDefinition PointLoadPounds = new("Load Carried (lb)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Analytical);
     public static readonly ParameterDefinition Volume = new("Volume", ParameterDataType.Volume, ParameterBinding.Instance, ParameterGroup.Dimensions);
+    public static readonly ParameterDefinition Excavation = new("Excavation", ParameterDataType.Volume, ParameterBinding.Instance, ParameterGroup.Dimensions);
+    public static readonly ParameterDefinition Backfill = new("Backfill", ParameterDataType.Volume, ParameterBinding.Instance, ParameterGroup.Dimensions);
+
+    /// <summary>What is dug for a foundation and what goes back round it (round 252), as the bill measures them.</summary>
+    public static IEnumerable<ParameterValue> Dug(BimDocument document, Element foundation)
+    {
+        yield return ParameterValue.ReadOnly(Excavation, () => Excavations.For(document, foundation)?.Volume ?? 0);
+        yield return ParameterValue.ReadOnly(Backfill, () => Excavations.For(document, foundation)?.Backfill ?? 0);
+    }
     public static readonly ParameterDefinition Regulations = new("Regulations", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.IdentityData);
     public static readonly ParameterDefinition Reinforced = new("Reinforced", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Structural);
     public static readonly ParameterDefinition Bars = new("Reinforcement", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Structural);
@@ -312,9 +323,13 @@ public static class Footings
     }
 
     /// <summary>The masonry from a strip footing up to its wall's base, in plan: the wall's thickness, run on into the walls it joins.</summary>
-    public static IReadOnlyList<Point2D>? StemOutline(BimDocument document, WallFooting footing)
+    public static IReadOnlyList<Point2D>? StemOutline(BimDocument document, WallFooting footing) =>
+        document.Find<Wall>(footing.WallId) is { } wall ? StemOutline(document, wall) : null;
+
+    /// <summary>A wall's masonry down to what carries it, in plan: its thickness, run on into the walls it joins.</summary>
+    public static IReadOnlyList<Point2D>? StemOutline(BimDocument document, Wall wall)
     {
-        if (document.Find<Wall>(footing.WallId) is not { } wall || wall.IsCurved || wall.Length < 1) return null;
+        if (wall.IsCurved || wall.Length < 1) return null;
         if (document.GetWallType(wall) is not { } wallType) return null;
         var along = (wall.End - wall.Start).NormalisedOrDefault(Vector2D.UnitX);
         var middle = wall.PointAt(wallType.Structure, 0, 0);

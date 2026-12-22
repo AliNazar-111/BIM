@@ -121,6 +121,8 @@ public static partial class ProjectFile
                 Ground = document.ProjectInformation.Ground.ToString(),
                 ClayShrinkage = document.ProjectInformation.ClayShrinkage.ToString(),
                 FrostDepth = document.ProjectInformation.FrostDepth,
+                TopsoilDepth = document.ProjectInformation.TopsoilDepth,
+                GroundwaterDepth = document.ProjectInformation.GroundwaterDepth,
                 GroundSnowLoad = document.ProjectInformation.GroundSnowLoad,
                 SnowZone = document.ProjectInformation.SnowZone,
                 RetainedSurcharge = document.ProjectInformation.RetainedSurcharge,
@@ -2058,6 +2060,8 @@ public static partial class ProjectFile
         document.ProjectInformation.Ground = ParseEnum(dto.Project.Ground, GroundType.FirmClay);
         document.ProjectInformation.ClayShrinkage = ParseEnum(dto.Project.ClayShrinkage, ClayShrinkage.None);
         document.ProjectInformation.FrostDepth = double.IsFinite(dto.Project.FrostDepth) && dto.Project.FrostDepth > 0 ? dto.Project.FrostDepth : 0;
+        document.ProjectInformation.TopsoilDepth = double.IsFinite(dto.Project.TopsoilDepth) && dto.Project.TopsoilDepth > 0 ? Math.Min(dto.Project.TopsoilDepth, 2000) : 0;
+        document.ProjectInformation.GroundwaterDepth = double.IsFinite(dto.Project.GroundwaterDepth) && dto.Project.GroundwaterDepth > 0 ? dto.Project.GroundwaterDepth : 0;
         document.ProjectInformation.GroundSnowLoad = double.IsFinite(dto.Project.GroundSnowLoad) && dto.Project.GroundSnowLoad >= 0 ? dto.Project.GroundSnowLoad : 20;
         document.ProjectInformation.SnowZone = double.IsFinite(dto.Project.SnowZone) && dto.Project.SnowZone is >= 1 and <= 5 ? dto.Project.SnowZone : 1;
         document.ProjectInformation.RetainedSurcharge = double.IsFinite(dto.Project.RetainedSurcharge) && dto.Project.RetainedSurcharge is >= 0 and <= 100 ? dto.Project.RetainedSurcharge : 5;
