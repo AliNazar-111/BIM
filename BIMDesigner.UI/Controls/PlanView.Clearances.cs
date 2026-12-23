@@ -52,7 +52,7 @@ public partial class PlanView
                          .Concat(Outside.Problems(Document, component, standard)).Concat(Lifts.Problems(Document, component, standard))))
             dc.DrawGeometry(BlockedFill, BlockedPen, Outline(problem.Outline));
 
-        // Where a US building's fire detectors and strobes do not reach, by NFPA 72 (round 250).
+        // Where a fire alarm system's detectors do not reach - by NFPA 72, a US building's strobes too (round 250); by BS 5839-1 (round 257).
         if (FireAlarmSystem.Gaps(Document, ActiveLevelId) is { Count: > 0 } gaps) dc.DrawGeometry(BlockedFill, null, Outlines(gaps));
 
         // A floor or roof short of its rules, outlined: its U-value, its sound, its fire, its pitch.

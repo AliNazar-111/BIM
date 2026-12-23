@@ -557,10 +557,11 @@ public class FireAlarmSpacingTests
         room.Name = "Security Office";
         Assert.Empty(Problems(document, panel));
 
-        // England's own system is not asked NFPA 72's places.
+        // England's own system is not asked NFPA 72's places, but BS 5839-1's (round 257): its call point 1.4 m up, near enough; its gaps by 7.5 m.
         document.ProjectInformation.ClearanceStandard = ClearanceStandard.ApprovedDocumentM;
         Assert.Empty(Alarms.Problems(document, pull, ClearanceStandard.ApprovedDocumentM));
-        Assert.Empty(FireAlarmSystem.Gaps(document, document.Levels[0].Id));
+        Assert.DoesNotContain("NFPA 72", Said(document, room));
+        Assert.Contains("BS 5839-1", Said(document, room));
     }
 
     [Fact]

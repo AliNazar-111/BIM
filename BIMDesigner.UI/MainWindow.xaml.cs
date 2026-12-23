@@ -3249,11 +3249,13 @@ public partial class MainWindow : Window
                 ? $"Clearances shown as {standard}: nothing is in the way."
                 : $"Clearances shown as {standard}: {blocked.Count} with something in the way, in red. {blocked[0].Message}";
 
-        // A US building's fire alarm system: where its detectors and strobes do not reach is shaded, not one fitting's (round 250).
+        // A fire alarm system: where its detectors - in the US its strobes too - do not reach is shaded, not one fitting's (rounds 250, 257).
         if (!show) return;
         using (Plan.KeepingModel(_document))
             if (FireAlarmSystem.Gaps(_document, Plan.ActiveLevelId).Count > 0)
-                StatusHint.Text = $"Shaded red: where this storey's fire detectors and strobes do not reach, by NFPA 72 - each room's Alarms says how much. {StatusHint.Text}";
+                StatusHint.Text = (_document.ProjectInformation.ClearanceStandard.IsUs()
+                    ? "Shaded red: where this storey's fire detectors and strobes do not reach, by NFPA 72"
+                    : "Shaded red: where this storey's fire detectors do not reach, by BS 5839-1") + $" - each room's Alarms says how much. {StatusHint.Text}";
     }
 
     /// <summary>
@@ -4477,6 +4479,9 @@ public partial class MainWindow : Window
     /// <summary>Automatic fire detection throughout a US building, NFPA 72's total coverage (17.5.3.1), by choice (round 250).</summary>
     private static readonly ParameterDefinition DetectionThroughoutParameter = new("Fire Detection Throughout (NFPA 72)", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Graphics);
 
+    /// <summary>The same in an English project: BS 5839-1's category L1, a detector in every room but its sanitary rooms and small cupboards (round 257).</summary>
+    private static readonly ParameterDefinition DetectionL1Parameter = new("Fire Detection Throughout (BS 5839-1 L1)", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Graphics);
+
     /// <summary>A wheelchair user dwelling wheelchair accessible, M4(3)(2)(b) - else adaptable, (a) (Approved Document M 3.33, 3.34, 3.42, 3.43).</summary>
     private static readonly ParameterDefinition WheelchairAccessibleParameter = new("Wheelchair Accessible (M4(3)(2)(b))", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Graphics);
 
@@ -4640,7 +4645,7 @@ public partial class MainWindow : Window
     {
         SnowZoneParameter,
         WaterOptionalParameter, ClayShrinkageParameter, HeatingLocationParameter, DwellingSizeParameter,
-        WheelchairAccessibleParameter, PeopleAtWorkParameter, PupilsParameter
+        WheelchairAccessibleParameter, PeopleAtWorkParameter, PupilsParameter, DetectionL1Parameter
     };
 
     private IReadOnlyList<ParameterValue> PlanViewParameters(string levelName)
@@ -4739,6 +4744,12 @@ public partial class MainWindow : Window
                 if (Plan.ShowClearances) ShowClearances(true);
             }),
             ParameterValue.Bind(DetectionThroughoutParameter, () => _document.ProjectInformation.DetectionThroughout, throughout =>
+            {
+                _document.ProjectInformation.DetectionThroughout = throughout;
+                Plan.RefreshModel();
+                if (Plan.ShowClearances) ShowClearances(true);
+            }),
+            ParameterValue.Bind(DetectionL1Parameter, () => _document.ProjectInformation.DetectionThroughout, throughout =>
             {
                 _document.ProjectInformation.DetectionThroughout = throughout;
                 Plan.RefreshModel();

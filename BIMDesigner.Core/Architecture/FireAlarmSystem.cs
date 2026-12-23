@@ -17,10 +17,12 @@ namespace BIMDesigner.Core.Architecture;
 ///
 /// Rooms parted by nothing but room separation lines are one space: a detector or a strobe in one of them reaches into the next.
 ///
-/// Not worked out: how loud its horns are, a voice system's words, exits grouped over 40 ft wide, detectors by doors held open and in ducts, beams under a sloping
-/// ceiling, moving air's effect on spacing, and an ambulatory care facility's or a high-rise's own systems.
+/// How loud its horns are, and carbon monoxide detection by the IBC (915), are worked out beside a UK building's system by BS 5839-1 (round 257).
+///
+/// Not worked out: a voice system's words, exits grouped over 40 ft wide, detectors by doors held open and in ducts, beams under a sloping ceiling,
+/// moving air's effect on spacing, and an ambulatory care facility's or a high-rise's own systems.
 /// </summary>
-public static class FireAlarmSystem
+public static partial class FireAlarmSystem
 {
     /// <summary>Less of a room than this left out of reach is not said, mm²: a rounding of its corners.</summary>
     private const double Slight = 0.5e6;
@@ -249,6 +251,7 @@ public static class FireAlarmSystem
     /// <summary>Which squares of a room's ceiling its detectors do not reach.</summary>
     private static Reached Reach(BimDocument document, Shape shape, IReadOnlyList<(Component Piece, ComponentType Type)> detectors)
     {
+        if (!document.ProjectInformation.ClearanceStandard.IsUs()) return BritishReach(document, shape, detectors);
         var height = shape.Highest;
         var level = Peak(shape) is null;
         var beams = level ? BeamsUnder(document, shape) : Array.Empty<Hung>();
@@ -685,6 +688,7 @@ public static class FireAlarmSystem
         var wanting = new List<string>();
         var parts = Parts(document);
         if (Largest(document) == room) wanting.AddRange(Building(document));
+        if (CarbonMonoxide(document, room, shape.Outline) is { } carbon) wanting.Add(carbon);
 
         // A hotel's, a dormitory's or an assisted living building's sleeping room: a smoke alarm in it, or a detector of the system's (907.2.11.7).
         if (IbcOccupancy.Applies(document) && IbcOccupancy.Group(document) is IbcGroup.Transient or IbcGroup.Dormitory or IbcGroup.AssistedLiving && IbcOccupancy.Sleeps(document, room)
@@ -702,6 +706,7 @@ public static class FireAlarmSystem
             else if (document.ProjectInformation.DetectionThroughout) wanting.AddRange(Detection(document, shape));
 
             if (PullsAsked(document)) wanting.AddRange(Pulls(document, room.LevelId).Where(entry => entry.Room == room).Select(entry => entry.Said));
+            wanting.AddRange(Loudness(document, room, shape.Outline, us: true));
         }
 
         return wanting.Count == 0 ? null : $"Alarms: {string.Join("; ", wanting)}";
@@ -711,10 +716,12 @@ public static class FireAlarmSystem
     public static IReadOnlyList<IReadOnlyList<Point2D>> Gaps(BimDocument document, Guid levelId) => Kept<IReadOnlyList<IReadOnlyList<Point2D>>>(document, "gaps", levelId, () =>
     {
         var strips = new List<IReadOnlyList<Point2D>>();
-        if (!document.ProjectInformation.ClearanceStandard.IsUs() || Parts(document).Count == 0) return strips;
-        foreach (var room in document.All<Room>().Where(room => room.LevelId == levelId && Reaches(document, room)))
+        var us = document.ProjectInformation.ClearanceStandard.IsUs();
+        if (Parts(document).Count == 0) return strips;
+        foreach (var room in document.All<Room>().Where(room => room.LevelId == levelId && (us ? Reaches(document, room) : ByBs5839(document, room))))
         {
-            if (ShapeOf(document, room) is not { } shape || Verdict(document, room) is not { } said) continue;
+            // A UK building's: where its detectors do not reach, by BS 5839-1 (round 257).
+            if (ShapeOf(document, room) is not { } shape || (us ? Verdict(document, room) : string.Join("; ", BritishDetection(document, shape))) is not { Length: > 0 } said) continue;
             var bare = new HashSet<(int I, int J)>();
             if (said.Contains("of its ceiling is out of", StringComparison.Ordinal)) bare.UnionWith(Reach(document, shape, DetectorsIn(document, shape, near: true)).Bare);
             if (said.Contains("of it is beyond its", StringComparison.Ordinal)) bare.UnionWith(Dark(document, shape, StrobesIn(document, shape, near: true).Where(strobe => strobe.Candela > 0).ToList()));
@@ -741,6 +748,12 @@ public static class FireAlarmSystem
     public static IEnumerable<PlacementProblem> Problems(BimDocument document, Component piece, ComponentType type, IReadOnlyList<Point2D> footprint)
     {
         if (!Alarms.SystemPart(type)) yield break;
+        if (!document.ProjectInformation.ClearanceStandard.IsUs())
+        {
+            foreach (var problem in BritishProblems(document, piece, type, footprint)) yield return problem;
+            yield break;
+        }
+
         var room = RoomsOf.Containing(document, piece.LevelId, piece.Location);
         var floor = room is not null ? RoomHeadroom.Floor(document, room) : document.FindLevel(piece.LevelId)?.Elevation ?? 0;
         var foot = ComponentHosting.BaseElevation(document, piece, type) - floor;
@@ -819,15 +832,15 @@ public static class FireAlarmSystem
     }
 
     /// <summary>The nearest air terminal in a detector's room closer to it than 36 in - a supply diffuser, a return grille, an extract - and how far it is, edge to edge.</summary>
-    internal static (string Name, double Apart)? AirNear(BimDocument document, Component piece, ComponentType type, IReadOnlyList<Point2D> footprint, bool supplyOnly = false)
+    internal static (string Name, double Apart)? AirNear(BimDocument document, Component piece, ComponentType type, IReadOnlyList<Point2D> footprint, bool supplyOnly = false, double clear = Nfpa72.AirClear)
     {
         var room = RoomsOf.Containing(document, piece.LevelId, piece.Location);
         var near = document.All<Component>().Where(other => other.LevelId == piece.LevelId && other != piece)
             .Select(other => (Piece: other, Type: document.FindType<ComponentType>(other.TypeId)))
             .Where(entry => entry.Type?.Form == ComponentForm.SupplyTerminal || !supplyOnly && entry.Type?.Form is ComponentForm.ReturnTerminal or ComponentForm.ExtractTerminal)
-            .Where(entry => entry.Piece.Location.DistanceTo(piece.Location) < Nfpa72.AirClear + 1500 && RoomsOf.Containing(document, piece.LevelId, entry.Piece.Location) == room)
+            .Where(entry => entry.Piece.Location.DistanceTo(piece.Location) < clear + 1500 && RoomsOf.Containing(document, piece.LevelId, entry.Piece.Location) == room)
             .Select(entry => (entry.Type!.Name, Apart: Kitchens.Apart(ComponentModel.Footprint(entry.Type, ComponentModel.FrameOf(entry.Piece, 0)), footprint)))
             .OrderBy(entry => entry.Apart).FirstOrDefault();
-        return near.Name is not null && near.Apart < Nfpa72.AirClear - 0.5 ? near : null;
+        return near.Name is not null && near.Apart < clear - 0.5 ? near : null;
     }
 }

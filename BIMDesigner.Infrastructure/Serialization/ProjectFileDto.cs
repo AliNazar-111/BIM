@@ -1383,6 +1383,9 @@ internal sealed class ComponentTypeDto
     /// <summary>A visible alarm's candela, and a heat detector's listed spacing, mm; none in a file from before, where a template type takes its own (round 250).</summary>
     public double? Candela { get; set; }
     public double? ListedSpacing { get; set; }
+
+    /// <summary>A sounder's sound output, dB(A) at 1 m; none in a file from before, where a template type takes its own (round 257).</summary>
+    public double? SoundOutput { get; set; }
     public double? Temperature { get; set; }
     public double? SupplyPressure { get; set; }
     public double? HeatExponent { get; set; }
@@ -1489,6 +1492,9 @@ internal sealed class RoomDto
     /// <summary>The temperature it is heated to where set, °C, and whether it is not heated; none by its use.</summary>
     public double? DesignTemperature { get; set; }
     public bool? Unheated { get; set; }
+
+    /// <summary>The background noise in it that lasts, dB(A), where given (round 257).</summary>
+    public double? BackgroundNoise { get; set; }
 
     public string Comments { get; set; } = string.Empty;
     public string Workset { get; set; } = "Workset1";

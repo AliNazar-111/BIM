@@ -626,6 +626,12 @@ public sealed class ComponentType : ElementType
     /// <summary>For a heat detector, the spacing it is listed for on a smooth ceiling 10 ft high, mm - 50 ft for a usual one, taken where none is given.</summary>
     public double ListedSpacing { get; set; }
 
+    /// <summary>
+    /// For a sounder - a horn, a horn and strobe - how loud it is, dB(A) at 1 m in front of it: what the loudness of its alarm through the building is
+    /// worked out from (round 257); none where not given. A US horn's, rated at 10 ft, is shown as that.
+    /// </summary>
+    public double SoundOutput { get; set; }
+
     /// <summary>For a sprinkler, the temperature it opens at, °C: 68 ordinary, 79 intermediate.</summary>
     public double Temperature { get; set; }
 
@@ -864,7 +870,7 @@ public sealed class ComponentType : ElementType
         Enclosure = Enclosure, Mesh = Mesh, ExtractRate = ExtractRate, Efficacy = Efficacy, WaterDemand = WaterDemand, StemDiameter = StemDiameter,
         HotWater = HotWater, FlowRate = FlowRate, FlushVolume = FlushVolume, PartFlushVolume = PartFlushVolume, Capacity = Capacity, WaterPerUse = WaterPerUse,
         SpaceEfficiency = SpaceEfficiency, WaterEfficiency = WaterEfficiency, StandingLoss = StandingLoss, SpecificFanPower = SpecificFanPower,
-        Access = Access, HeatOutput = HeatOutput, CoolingOutput = CoolingOutput, Seer = Seer, ChillerKind = ChillerKind, GasInput = GasInput, Flue = Flue, Coverage = Coverage, KFactor = KFactor, Candela = Candela, ListedSpacing = ListedSpacing, Temperature = Temperature, SupplyPressure = SupplyPressure, HeatExponent = HeatExponent, FloorOutput = FloorOutput, FloorOutputLimit = FloorOutputLimit, PipeSpacing = PipeSpacing,
+        Access = Access, HeatOutput = HeatOutput, CoolingOutput = CoolingOutput, Seer = Seer, ChillerKind = ChillerKind, GasInput = GasInput, Flue = Flue, Coverage = Coverage, KFactor = KFactor, Candela = Candela, ListedSpacing = ListedSpacing, SoundOutput = SoundOutput, Temperature = Temperature, SupplyPressure = SupplyPressure, HeatExponent = HeatExponent, FloorOutput = FloorOutput, FloorOutputLimit = FloorOutputLimit, PipeSpacing = PipeSpacing,
         Airflow = Airflow, AvailablePressure = AvailablePressure, HeatRecovery = HeatRecovery, PressureLoss = PressureLoss, RatedAirflow = RatedAirflow,
         MinimumAirflow = MinimumAirflow, OutdoorAirShare = OutdoorAirShare, Safeguard = Safeguard, Hepa = Hepa, Humidifier = Humidifier,
         ContinuousRate = ContinuousRate, VentArea = VentArea, Load = Load, Lumens = Lumens, Distribution = Distribution, Photometry = Photometry,
@@ -1159,6 +1165,12 @@ public sealed class ComponentType : ElementType
         // What NFPA 72 spaces a visible alarm and a heat detector by (round 250).
         if (Form is ComponentForm.VisualAlarm or ComponentForm.FireAlarmSounder && (Units.Imperial || Candela > 0))
             yield return ParameterValue.BindValidated(ComponentTypeParameters.Candela, () => Candela, v => NotNegative(v, x => Candela = x));
+        // How loud a sounder is, which the loudness of the alarm is worked out from (round 257): dB(A) at 1 m, a US horn's at 10 ft as it is rated.
+        if (Form == ComponentForm.FireAlarmSounder)
+            yield return Units.Imperial
+                ? ParameterValue.BindValidated<double>(ComponentTypeParameters.SoundOutputUs, () => SoundOutput > 0 ? Math.Round(SoundOutput - AlarmSound.TenFeet, 1) : 0,
+                    v => NotNegative(v, x => SoundOutput = x > 0 ? x + AlarmSound.TenFeet : 0))
+                : ParameterValue.BindValidated(ComponentTypeParameters.SoundOutput, () => SoundOutput, v => NotNegative(v, x => SoundOutput = x));
         if (Form == ComponentForm.HeatDetector && (Units.Imperial || ListedSpacing > 0))
             yield return ParameterValue.BindValidated(ComponentTypeParameters.ListedSpacing, () => ListedSpacing, v => NotNegative(v, x => ListedSpacing = x));
         if (Form == ComponentForm.SprinklerValve)
@@ -1725,6 +1737,8 @@ public static class ComponentTypeParameters
     public static readonly ParameterDefinition KFactorUs = new("K-Factor (gpm/psi½)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition Candela = new("Candela (cd, 0 = none)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition ListedSpacing = new("Listed Spacing", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition SoundOutput = new("Sound Output (dB(A) at 1 m, 0 = not given)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
+    public static readonly ParameterDefinition SoundOutputUs = new("Sound Output (dBA at 10 ft, 0 = not given)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition Temperature = new("Temperature Rating (°C)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition TemperatureF = new("Temperature Rating (°F)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);
     public static readonly ParameterDefinition SupplyPressure = new("Supply Pressure (bar, 0 = not known)", ParameterDataType.Number, ParameterBinding.Type, ParameterGroup.Construction);

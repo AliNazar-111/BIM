@@ -358,6 +358,7 @@ public static class AreaPlans
         // wall, and from beside each - a seed already inside a building, or by a wall already walked
         // round, is not tried again.
         var top = walls.SelectMany(wall => wall.LocationCurve.Points()).Max(point => point.Y) + 1000;
+        var round = RoomBoundary.Loops(document, level.Id, Bounding);
         var walked = new HashSet<Wall>();
         var buildings = new List<Outline>();
         foreach (var wall in walls)
@@ -373,10 +374,10 @@ public static class AreaPlans
             foreach (var seed in new[] { new Point2D(at.X + 0.37, top), at + across, at - across })
             {
                 if (walked.Contains(wall) || buildings.Any(known => Polygon2D.Contains(known.Gross, seed))) break;
-                if (RoomBoundary.Loop(document, level.Id, seed, Bounding, each => ToOutside(document, each)) is not { Outside: true } outer) continue;
+                if (round(seed, each => ToOutside(document, each)) is not { Outside: true } outer) continue;
                 var gross = outer.Polygon.Reverse().ToList();
                 if (Polygon2D.Area(gross) < 1e4 || buildings.Any(known => Same(known.Gross, gross))) continue;
-                if (RoomBoundary.Loop(document, level.Id, seed, Bounding, each => -Half(document, each)) is not { Outside: true } inner) continue;
+                if (round(seed, each => -Half(document, each)) is not { Outside: true } inner) continue;
                 walked.UnionWith(outer.Walls);
                 buildings.Add(new Outline(gross, inner.Polygon.Reverse().ToList()));
             }
@@ -388,15 +389,17 @@ public static class AreaPlans
         if (rooms.Count + floors.Count > 0)
         {
             var seen = new List<IReadOnlyList<Point2D>>();
+            var perimeter = new Lazy<Func<Point2D, Func<Wall, double>, (IReadOnlyList<Point2D> Polygon, bool Outside, IReadOnlyList<Wall> Walls)?>>(
+                () => RoomBoundary.Loops(document, level.Id, each => Perimeter(document, each)));
             foreach (var wall in walls.Where(wall => Perimeter(document, wall)))
             {
                 var middle = wall.Length / 2;
                 var seed = wall.LocationCurve.PointAt(middle) + wall.ExteriorNormalAt(middle) * (Half(document, wall) + 20);
                 if (!buildings.Any(known => Polygon2D.Contains(known.Inner, seed)) || seen.Any(known => Polygon2D.Contains(known, seed))) continue;
-                if (RoomBoundary.Loop(document, level.Id, seed, each => Perimeter(document, each), each => Half(document, each)) is not { Outside: false } court) continue;
+                if (perimeter.Value(seed, each => Half(document, each)) is not { Outside: false } court) continue;
                 seen.Add(court.Polygon);
                 if (rooms.Any(room => Polygon2D.Contains(court.Polygon, room.Location)) || floors.Any(floor => Polygon2D.Contains(floor.Boundary, seed))) continue;
-                if (RoomBoundary.Loop(document, level.Id, seed, each => Perimeter(document, each), each => -Half(document, each)) is not { Outside: false } far) continue;
+                if (perimeter.Value(seed, each => -Half(document, each)) is not { Outside: false } far) continue;
                 shape.Courts.Add(new Outline(court.Polygon, far.Polygon));
             }
         }

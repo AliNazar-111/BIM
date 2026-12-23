@@ -1538,6 +1538,7 @@ public static partial class ProjectFile
                 ClassificationCode = NullIfEmpty(room.ClassificationCode),
                 DesignTemperature = room.DesignTemperature,
                 Unheated = room.Unheated ? true : null,
+                BackgroundNoise = room.BackgroundNoise,
                 Comments = room.Comments,
                 Workset = room.Workset,
                 PhaseCreated = room.PhaseCreated.ToString()
@@ -3891,6 +3892,7 @@ public static partial class ProjectFile
                 ClassificationCode = room.ClassificationCode ?? string.Empty,
                 DesignTemperature = room.DesignTemperature is { } designed && double.IsFinite(designed) && designed is > -20 and < 40 ? designed : null,
                 Unheated = room.Unheated == true,
+                BackgroundNoise = room.BackgroundNoise is { } noise && double.IsFinite(noise) && noise is > 0 and < 140 ? noise : null,
                 Comments = room.Comments,
                 Workset = room.Workset,
                 PhaseCreated = ParseEnum(room.PhaseCreated, DesignPhase.New)

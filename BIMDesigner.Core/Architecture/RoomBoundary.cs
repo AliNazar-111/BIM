@@ -172,23 +172,36 @@ public static class RoomBoundary
     /// the point outside them all, round the outside of the building. Null where they make none.
     /// </summary>
     public static (IReadOnlyList<Point2D> Polygon, bool Outside, IReadOnlyList<Wall> Walls)? Loop(
-        BimDocument document, Guid levelId, Point2D seed, Func<Wall, bool> bounding, Func<Wall, double> toFace)
+        BimDocument document, Guid levelId, Point2D seed, Func<Wall, bool> bounding, Func<Wall, double> toFace) =>
+        Loops(document, levelId, bounding)(seed, toFace);
+
+    /// <summary>
+    /// Loop, round many points among the same walls: the walls joined up once, then walked round from each point asked. Joining them -
+    /// each split where another crosses it - is the slow part: a site of 120 buildings standing apart, its 480 walls joined up again for
+    /// each building's every trace, took 12 s to measure (round 257).
+    /// </summary>
+    public static Func<Point2D, Func<Wall, double>, (IReadOnlyList<Point2D> Polygon, bool Outside, IReadOnlyList<Wall> Walls)?> Loops(
+        BimDocument document, Guid levelId, Func<Wall, bool> bounding)
     {
         // A wall left hanging - a garden wall off a corner, a nib - closes nothing round and is not walked round.
         var segments = Pruned(SplitAtCrossings(document.Walls
             .Where(wall => wall.LevelId == levelId && wall.Length > NodeTolerance && bounding(wall))
             .SelectMany(Pieces).ToList()));
-        if (segments.Count == 0) return null;
+        var leaving = BuildAdjacency(segments);
+        return (seed, toFace) =>
+        {
+            if (segments.Count == 0) return null;
 
-        var start = FindEdgeFacing(segments, seed);
-        if (start is null) return null;
+            var start = FindEdgeFacing(segments, seed);
+            if (start is null) return null;
 
-        var loop = WalkFace(segments, start);
-        if (loop is null || loop.Count < 3) return null;
+            var loop = WalkFace(leaving, start);
+            if (loop is null || loop.Count < 3) return null;
 
-        var outside = Polygon2D.SignedArea(loop.Select(edge => edge.From).ToList()) <= 0;
-        var polygon = InsetToWallFaces(document, loop, toFace);
-        return polygon.Count < 3 ? null : (polygon, outside, loop.Select(edge => edge.Segment.Wall).OfType<Wall>().Distinct().ToList());
+            var outside = Polygon2D.SignedArea(loop.Select(edge => edge.From).ToList()) <= 0;
+            var polygon = InsetToWallFaces(document, loop, toFace);
+            return polygon.Count < 3 ? null : (polygon, outside, loop.Select(edge => edge.Segment.Wall).OfType<Wall>().Distinct().ToList());
+        };
     }
 
     /// <summary>
@@ -409,9 +422,10 @@ public static class RoomBoundary
     /// clockwise turn available, which is what hugs the face rather than wandering off into
     /// the next one.
     /// </summary>
-    private static List<HalfEdge>? WalkFace(List<Segment> segments, HalfEdge start)
+    private static List<HalfEdge>? WalkFace(List<Segment> segments, HalfEdge start) => WalkFace(BuildAdjacency(segments), start);
+
+    private static List<HalfEdge>? WalkFace(Dictionary<(long, long), List<HalfEdge>> leaving, HalfEdge start)
     {
-        var leaving = BuildAdjacency(segments);
         var loop = new List<HalfEdge> { start };
         var current = start;
 

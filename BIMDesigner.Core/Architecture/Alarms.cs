@@ -87,12 +87,16 @@ public static class Alarms
     {
         if (document.FindType<ComponentType>(piece.TypeId) is not { } type) return Array.Empty<PlacementProblem>();
         var us = standard.IsUs();
-        if (!IsAlarm(type) && !(us && SystemPart(type))) return Array.Empty<PlacementProblem>();
+        if (!IsAlarm(type) && !SystemPart(type)) return Array.Empty<PlacementProblem>();
 
         var footprint = ComponentModel.Footprint(type, ComponentModel.FrameOf(piece, 0));
         if (us) return (SystemPart(type) ? FireAlarmSystem.Problems(document, piece, type, footprint) : HouseholdAlarms.Problems(document, piece, type, footprint)).ToList();
         var problems = new List<PlacementProblem>();
         var room = RoomsOf.Containing(document, piece.LevelId, piece.Location);
+
+        // A system's part in a UK building other than a dwelling: where BS 5839-1 puts it (round 257).
+        if (SystemPart(type))
+            return FireAlarmSystem.ByBs5839(document, room) ? FireAlarmSystem.Problems(document, piece, type, footprint).ToList() : problems;
 
         // A home's alarm in a building other than a dwelling: its fire detection is a system's, to BS 5839-1 - Approved Document J's carbon
         // monoxide alarms asked only in a dwelling (2.34, 3.43), and sited as it says there.
@@ -232,8 +236,8 @@ public static class Alarms
     /// an electrically operated fire alarm system in all but small premises (1.2, 1.3), to BS 5839-1 (1.8) - said on the lowest storey's largest
     /// room; automatic fire detection on every storey of a hotel, a hostel, a hospital or a care home (1.4) - on each storey's largest; in a store
     /// or a plant room opening onto the escape route, where a fire could break out unseen and fill it (1.5) - in it, unless sprinklers, which can
-    /// work the alarm (1.3, note), are fitted; and to open an automatic smoke vent (1.6). BS 5839-1's own siting of call points, detectors and
-    /// sounders, and its categories (Table A1, 1.7), are not checked.
+    /// work the alarm (1.3, note), are fitted; and to open an automatic smoke vent (1.6). Where BS 5839-1 puts its call points and detectors, and
+    /// how loud its sounders are, by FireAlarmSystem (round 257); its categories (Table A1, 1.7) are not checked.
     /// </summary>
     private static string? Volume2(BimDocument document, Room room, IReadOnlyList<Point2D> outline)
     {
@@ -281,6 +285,15 @@ public static class Alarms
         if (automaticVents > 0 && detectors.Count == 0 && Largest(document, null) == room)
             wanting.Add($"{(automaticVents == 1 ? "an automatic opening vent opens" : $"{automaticVents} automatic opening vents open")} on detecting smoke, and nothing detects it - " +
                         "Approved Document B Volume 2 (1.6) asks automatic fire detection where fire protection systems are to work automatically");
+
+        // Where BS 5839-1 puts the system's parts (round 257): a room already said to want a detector is not said so twice, nor a school's call point
+        // too far away measured straight where it is so walked.
+        var british = FireAlarmSystem.British(document, room).ToList();
+        if (wanting.Any(said => said.StartsWith("no automatic fire detector in it", StringComparison.Ordinal)))
+            british.RemoveAll(said => said.StartsWith("no automatic fire detector in it", StringComparison.Ordinal));
+        if (british.Any(said => said.Contains("from the nearest manual call point, walked", StringComparison.Ordinal)))
+            wanting.RemoveAll(said => said.Contains("from the nearest call point, measured straight", StringComparison.Ordinal));
+        wanting.AddRange(british);
 
         return wanting.Count == 0 ? null : $"Alarms: {string.Join("; ", wanting)}";
     }

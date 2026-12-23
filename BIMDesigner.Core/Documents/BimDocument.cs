@@ -3315,8 +3315,8 @@ public sealed class BimDocument
             },
             new ComponentType("Fire Alarm Sounder - BS EN 54-3", BuiltInCategory.FireAlarmDevices, ComponentForm.FireAlarmSounder, 110, 90, 110)
             {
-                TypeMark = "FA6", Colour = new ColourRgb(0xD0, 0x22, 0x1C), Cost = 60m, Placement = ComponentPlacement.FaceBased, DefaultElevation = 2300,
-                Description = "A fire alarm sounder to BS EN 54-3, the warning heard throughout (Approved Document B Volume 2 1.2, 1.3)"
+                TypeMark = "FA6", Colour = new ColourRgb(0xD0, 0x22, 0x1C), Cost = 60m, SoundOutput = 100, Placement = ComponentPlacement.FaceBased, DefaultElevation = 2300,
+                Description = "A fire alarm sounder to BS EN 54-3, 100 dB(A) at 1 m, the warning heard throughout (Approved Document B Volume 2 1.2, 1.3)"
             },
             new ComponentType("Visual Alarm Beacon - BS EN 54-23", BuiltInCategory.FireAlarmDevices, ComponentForm.VisualAlarm, 110, 90, 110)
             {
@@ -3507,7 +3507,7 @@ public sealed class BimDocument
             new ComponentType("Manual Pull Station - Double Action, UL 38", BuiltInCategory.FireAlarmDevices, ComponentForm.FireAlarmCallPoint, 90, 60, 130)
                 { TypeMark = "US-FA5", Colour = new ColourRgb(0xD0, 0x22, 0x1C), Cost = 90m, Placement = ComponentPlacement.FaceBased, DefaultElevation = 1100, Description = "A double-action manual pull station listed to UL 38, its handle within reach - 48 in at most over the floor (ADA 309.3, 308.2.1)" },
             new ComponentType("Horn/Strobe - Wall, 75 cd", BuiltInCategory.FireAlarmDevices, ComponentForm.FireAlarmSounder, 120, 60, 140)
-                { TypeMark = "US-FA6", Colour = new ColourRgb(0xD0, 0x22, 0x1C), Cost = 110m, Candela = 75, Placement = ComponentPlacement.FaceBased, DefaultElevation = 2100, Description = "A wall horn listed to UL 464 and strobe listed to UL 1971 at 75 candela: the alarm heard and seen" },
+                { TypeMark = "US-FA6", Colour = new ColourRgb(0xD0, 0x22, 0x1C), Cost = 110m, Candela = 75, SoundOutput = 88 + AlarmSound.TenFeet, Placement = ComponentPlacement.FaceBased, DefaultElevation = 2100, Description = "A wall horn listed to UL 464, 88 dBA at 10 ft, and strobe listed to UL 1971 at 75 candela: the alarm heard and seen" },
             new ComponentType("Strobe - Ceiling, 110 cd", BuiltInCategory.FireAlarmDevices, ComponentForm.VisualAlarm, 150, 150, 60)
                 { TypeMark = "US-FA7", Colour = white, Cost = 95m, Candela = 110, Placement = ComponentPlacement.WorkPlaneBased, DefaultElevation = 2340, Description = "A ceiling strobe listed to UL 1971 at 110 candela, for people who cannot hear the horns" },
             new ComponentType("Smoke Detector - Photoelectric, UL 268", BuiltInCategory.FireAlarmDevices, ComponentForm.SmokeDetector, 130, 130, 55)

@@ -263,7 +263,8 @@ public static class ElementCopy
             BaseFinish = room.BaseFinish,
             ClassificationCode = room.ClassificationCode,
             DesignTemperature = room.DesignTemperature,
-            Unheated = room.Unheated
+            Unheated = room.Unheated,
+            BackgroundNoise = room.BackgroundNoise
         }, room),
 
         Grid grid => CarryCommon(new Grid

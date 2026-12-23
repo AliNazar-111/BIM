@@ -60,6 +60,12 @@ public sealed class Room : Element
     /// <summary>Whether it is not heated at all, whatever its use.</summary>
     public bool Unheated { get; set; }
 
+    /// <summary>
+    /// The background noise in it likely to last - over 30 s, BS 5839-1 has it; NFPA 72's average ambient sound level - dB(A), where given: the fire
+    /// alarm is to be heard over it (round 257).
+    /// </summary>
+    public double? BackgroundNoise { get; set; }
+
     /// <summary>Its code in the project's classification - a space's, in Uniclass its SL table: what COBie and IFC carry.</summary>
     public string ClassificationCode { get; set; } = string.Empty;
 
@@ -184,6 +190,19 @@ public sealed class Room : Element
         // Its extract, and in the US its lights and receptacles - only for a room that asks something of them.
         if (Architecture.Services.Verdict(document, this) is { } services)
             yield return ParameterValue.ReadOnly(RoomParameters.Services, () => services);
+
+        // The noise its fire alarm is to be heard over, where the building has sounders or one is given (round 257).
+        if (BackgroundNoise is not null || AlarmSound.Sounders(document).Count > 0)
+            yield return ParameterValue.Bind(RoomParameters.BackgroundNoise,
+                () => BackgroundNoise is { } noise ? $"{noise:0.#} dB(A)" : "Not given",
+                v =>
+                {
+                    var text = (v ?? string.Empty).Trim();
+                    if (text.Length == 0 || text.StartsWith("not", StringComparison.OrdinalIgnoreCase) || text.StartsWith("no", StringComparison.OrdinalIgnoreCase)) BackgroundNoise = null;
+                    else if (double.TryParse(text.Replace("dB(A)", string.Empty, StringComparison.OrdinalIgnoreCase).Replace("dBA", string.Empty, StringComparison.OrdinalIgnoreCase).Trim(),
+                                 System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.CurrentCulture, out var level) && level is > 0 and < 140)
+                        BackgroundNoise = Math.Round(level, 1);
+                });
 
         // The alarms it lacks: a smoke alarm near its door, a heat alarm, a carbon monoxide alarm by its boiler or stove.
         if (Architecture.Alarms.Verdict(document, this) is { } alarms)
@@ -362,6 +381,9 @@ public static class RoomParameters
 
     public static readonly ParameterDefinition Alarms =
         new("Alarms", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Dimensions);
+
+    public static readonly ParameterDefinition BackgroundNoise =
+        new("Background Noise", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Dimensions);
 
     public static readonly ParameterDefinition Windows =
         new("Windows", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Dimensions);
