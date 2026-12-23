@@ -45,10 +45,37 @@ public sealed class ParameterCommittedEventArgs : EventArgs
 /// Revit: it shows the value when they agree and is left blank when they differ, and an edit
 /// goes to all of them at once.
 /// </summary>
+public enum ParameterEditor
+{
+    ReadOnly,
+    Text,
+    Choice,
+    Flag
+}
+
+/// <summary>The editor a row of the property panel is shown with, picked by what the row asks for.</summary>
+public sealed class ParameterEditorSelector : System.Windows.Controls.DataTemplateSelector
+{
+    public System.Windows.DataTemplate? ReadOnly { get; set; }
+    public System.Windows.DataTemplate? Text { get; set; }
+    public System.Windows.DataTemplate? Choice { get; set; }
+    public System.Windows.DataTemplate? Flag { get; set; }
+
+    public override System.Windows.DataTemplate? SelectTemplate(object? item, System.Windows.DependencyObject container) => item is ParameterRow row
+        ? row.Editor switch
+        {
+            ParameterEditor.ReadOnly => ReadOnly,
+            ParameterEditor.Choice => Choice,
+            ParameterEditor.Flag => Flag,
+            _ => Text
+        }
+        : null;
+}
+
 public sealed class ParameterRow : INotifyPropertyChanged
 {
-    private readonly IReadOnlyList<ParameterValue> _parameters;
-    private readonly ParameterValue _parameter;
+    private IReadOnlyList<ParameterValue> _parameters;
+    private ParameterValue _parameter;
 
     public ParameterRow(ParameterValue parameter) : this(new[] { parameter })
     {
@@ -101,6 +128,24 @@ public sealed class ParameterRow : INotifyPropertyChanged
 
     /// <summary>Rendered as a text box.</summary>
     public bool IsEditableText => !IsReadOnly && !IsChoice && !IsFlag;
+
+    /// <summary>The editor it is shown with: the one made for it, and no other (round 255).</summary>
+    public ParameterEditor Editor => IsReadOnly ? ParameterEditor.ReadOnly : IsChoice ? ParameterEditor.Choice : IsFlag ? ParameterEditor.Flag : ParameterEditor.Text;
+
+    /// <summary>
+    /// Whether a row shown can be given a new one's values in place - the same parameter in the same group, shown with the same editor - so
+    /// the panel keeps what it shows rather than making it again (round 255).
+    /// </summary>
+    public bool CanBecome(ParameterRow fresh) => fresh.Name == Name && fresh._parameter.Group == _parameter.Group && fresh.Editor == Editor;
+
+    /// <summary>The row made to stand for what a new one does - its parameters and the value read from them - and shown so.</summary>
+    public void Become(ParameterRow fresh)
+    {
+        _parameters = fresh._parameters;
+        _parameter = fresh._parameter;
+        _read = fresh._read;
+        OnPropertyChanged(string.Empty);
+    }
 
     public IReadOnlyList<string> Choices => _parameter.AllowedValues ?? Array.Empty<string>();
 

@@ -285,6 +285,35 @@
             </Setter>
         </Style>
 
+        <!-- The editor a row is shown with: only the one it asks for is made (round 255) - four made for every row, three hidden,
+             cost a large building's panel hundreds of controls each time it was shown. -->
+        <vm:ParameterEditorSelector x:Key="ParameterEditor">
+            <!-- Computed values: length, area, volume. Not editable by design. -->
+            <vm:ParameterEditorSelector.ReadOnly>
+                <DataTemplate>
+                    <TextBlock Text="{Binding Text, Mode=OneWay}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" Margin="6,0" Foreground="{StaticResource Text.Muted}"/>
+                </DataTemplate>
+            </vm:ParameterEditorSelector.ReadOnly>
+            <vm:ParameterEditorSelector.Text>
+                <DataTemplate>
+                    <TextBox Text="{Binding Text, UpdateSourceTrigger=LostFocus}"
+                             VerticalAlignment="Center" Margin="2,1" Padding="4,1" MinHeight="22"/>
+                </DataTemplate>
+            </vm:ParameterEditorSelector.Text>
+            <vm:ParameterEditorSelector.Choice>
+                <DataTemplate>
+                    <ComboBox ItemsSource="{Binding Choices}"
+                              SelectedItem="{Binding SelectedChoice}" VerticalAlignment="Center" Margin="2,1" Padding="6,1" MinHeight="22"/>
+                </DataTemplate>
+            </vm:ParameterEditorSelector.Choice>
+            <vm:ParameterEditorSelector.Flag>
+                <DataTemplate>
+                    <CheckBox IsChecked="{Binding Flag}" VerticalAlignment="Center" Margin="6,0"/>
+                </DataTemplate>
+            </vm:ParameterEditorSelector.Flag>
+        </vm:ParameterEditorSelector>
+
         <!-- One parameter, as a row of the palette's ruled grid: its name on the left, and on
              the right an editor chosen by the parameter itself. -->
         <DataTemplate DataType="{x:Type vm:ParameterRow}">
@@ -300,21 +329,7 @@
                                    ToolTip="{Binding Name}" VerticalAlignment="Center"/>
                     </Border>
 
-                    <!-- Computed values: length, area, volume. Not editable by design. -->
-                    <TextBlock Grid.Column="1" Text="{Binding Text, Mode=OneWay}" VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" Margin="6,0" Foreground="{StaticResource Text.Muted}"
-                               Visibility="{Binding IsReadOnly, Converter={StaticResource BoolToVisibility}}"/>
-
-                    <TextBox Grid.Column="1" Text="{Binding Text, UpdateSourceTrigger=LostFocus}"
-                             VerticalAlignment="Center" Margin="2,1" Padding="4,1" MinHeight="22"
-                             Visibility="{Binding IsEditableText, Converter={StaticResource BoolToVisibility}}"/>
-
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding Choices}"
-                              SelectedItem="{Binding SelectedChoice}" VerticalAlignment="Center" Margin="2,1" Padding="6,1" MinHeight="22"
-                              Visibility="{Binding IsChoice, Converter={StaticResource BoolToVisibility}}"/>
-
-                    <CheckBox Grid.Column="1" IsChecked="{Binding Flag}" VerticalAlignment="Center" Margin="6,0"
-                              Visibility="{Binding IsFlag, Converter={StaticResource BoolToVisibility}}"/>
+                    <ContentPresenter Grid.Column="1" Content="{Binding}" ContentTemplateSelector="{StaticResource ParameterEditor}"/>
                 </Grid>
             </Border>
         </DataTemplate>

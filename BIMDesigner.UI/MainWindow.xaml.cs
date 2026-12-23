@@ -1,4 +1,5 @@
-﻿using System.ComponentModel;
+﻿using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -4304,16 +4305,14 @@ public partial class MainWindow : Window
 
         // The rows listed and read under one cache: some are worked out as they are listed - a room's linings - and the rest as they are read,
         // and between them they would walk a big building's storeys over and over (round 122).
-        ICollectionView? typeRows;
         using (Plan.KeepingModel(_document))
         {
-            InstanceParameterList.ItemsSource = BuildGroupedRows(
+            ShowRows(InstanceParameterList,
                 elements.Select(e => (IReadOnlyList<ParameterValue>)KeyLocked(e, e.GetInstanceParameters(_document)).ToList()).ToList());
 
             // Type parameters when the selection shares one type; several types have no one set of them.
-            typeRows = type is null ? null : BuildGroupedRows(new[] { (IReadOnlyList<ParameterValue>)type.AllTypeParameters(_document).ToList() });
+            ShowRows(TypeParameterList, type is null ? null : new[] { (IReadOnlyList<ParameterValue>)type.AllTypeParameters(_document).ToList() });
         }
-        TypeParameterList.ItemsSource = typeRows;
         TypeSection.Visibility = type is null ? Visibility.Collapsed : Visibility.Visible;
         EditTypeButton.IsEnabled = type is not null;
 
@@ -4394,7 +4393,7 @@ public partial class MainWindow : Window
         // A drafting view's own: its name to change, where it is placed, its scale - no template or phase, it shows no model.
         if (Plan.ActiveDrafting is { } drafting && view.Kind == ViewKind.Drafting)
         {
-            InstanceParameterList.ItemsSource = BuildGroupedRows(new[] { (IReadOnlyList<ParameterValue>)drafting.GetInstanceParameters(_document).Append(DraftingScale(view)).ToList() });
+            ShowRows(InstanceParameterList, new[] { (IReadOnlyList<ParameterValue>)drafting.GetInstanceParameters(_document).Append(DraftingScale(view)).ToList() });
             TypeSection.Visibility = Visibility.Collapsed;
             StructureSection.Visibility = Visibility.Collapsed;
             return;
@@ -4402,7 +4401,7 @@ public partial class MainWindow : Window
 
         var own = threeD ? ModelViewParameters() : plan ? PlanViewParameters(levelName) : OtherViewParameters(view);
         if (AreaPlans.Of(view) is { } scheme) own = AreaPlanParameters(view, scheme).Concat(own).ToList();
-        InstanceParameterList.ItemsSource = BuildGroupedRows(new[] { (IReadOnlyList<ParameterValue>)own.Concat(PhasingParameters(view)).ToList() });
+        ShowRows(InstanceParameterList, new[] { (IReadOnlyList<ParameterValue>)own.Concat(PhasingParameters(view)).ToList() });
         TypeSection.Visibility = Visibility.Collapsed;
         StructureSection.Visibility = Visibility.Collapsed;
     }
@@ -5130,7 +5129,78 @@ public partial class MainWindow : Window
     /// is one element's parameters; a row is made for each parameter they all have, standing
     /// for all of them, and the last element's order is the one kept.
     /// </summary>
-    private ICollectionView BuildGroupedRows(IReadOnlyList<IReadOnlyList<ParameterValue>> perElement)
+    /// <summary>
+    /// Shows these rows in a list of the panel, keeping the rows it shows (round 255): each that is the same row - the same parameter in the
+    /// same group, with the same editor - is given the new values in place, only the rows not shown before are made, and those no longer
+    /// wanted are taken out. The element picked again after an edit makes nothing; another of its kind next to nothing. Made afresh, a large
+    /// building's panel cost half a second a pick. Should the groups come out in any other order than the new rows' own, it is made afresh.
+    /// </summary>
+    private void ShowRows(ItemsControl list, IReadOnlyList<IReadOnlyList<ParameterValue>>? perElement)
+    {
+        if (perElement is null)
+        {
+            list.ItemsSource = null;
+            return;
+        }
+
+        var fresh = BuildRows(perElement);
+        if (list.ItemsSource is ICollectionView { SourceCollection: ObservableCollection<ParameterRow> shown } view && MergeRows(shown, fresh) && ShownInOrder(view, shown))
+            return;
+
+        var made = new CollectionViewSource { Source = new ObservableCollection<ParameterRow>(fresh) }.View;
+        made.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ParameterRow.GroupName)));
+        list.ItemsSource = made;
+    }
+
+    /// <summary>
+    /// The rows shown made to be the new ones, in their order: each kept that can become one, the rest put in or taken out. Done in that
+    /// order - the rows not wanted out, the kept ones into their new order, then the new ones in from the first - so the rows are in their
+    /// order whenever one is put in: a group shown is placed by the rows round it, and placed among rows yet to be dealt with it went astray.
+    /// Not done, and false, where fewer rows would be kept than put in and taken out: one at a time they cost more than all made afresh.
+    /// </summary>
+    private static bool MergeRows(ObservableCollection<ParameterRow> shown, IReadOnlyList<ParameterRow> fresh)
+    {
+        // Which row shown each new one is to be: the first not yet taken that can.
+        var taken = new bool[shown.Count];
+        var becomes = new ParameterRow?[fresh.Count];
+        for (var i = 0; i < fresh.Count; i++)
+            for (var j = 0; j < shown.Count; j++)
+                if (!taken[j] && shown[j].CanBecome(fresh[i]))
+                {
+                    taken[j] = true;
+                    becomes[i] = shown[j];
+                    break;
+                }
+
+        var keeping = taken.Count(each => each);
+        if (keeping < shown.Count - keeping + fresh.Count - keeping) return false;
+
+        for (var j = shown.Count - 1; j >= 0; j--)
+            if (!taken[j]) shown.RemoveAt(j);
+
+        var kept = becomes.OfType<ParameterRow>().ToList();
+        for (var k = 0; k < kept.Count; k++)
+            if (shown.IndexOf(kept[k]) is var at && at != k) shown.Move(at, k);
+
+        for (var i = 0; i < fresh.Count; i++)
+        {
+            if (becomes[i] is { } row) row.Become(fresh[i]);
+            else shown.Insert(i, fresh[i]);
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether the panel shows the rows grouped as they come: each group where its first row is, its rows in their order.</summary>
+    private static bool ShownInOrder(ICollectionView view, IReadOnlyList<ParameterRow> rows)
+    {
+        if (view.Groups is null) return false;
+        var shown = view.Groups.OfType<CollectionViewGroup>().SelectMany(group => group.Items.OfType<ParameterRow>()).ToList();
+        var wanted = rows.GroupBy(row => row.GroupName).SelectMany(group => group).ToList();
+        return shown.Count == wanted.Count && shown.Zip(wanted).All(pair => ReferenceEquals(pair.First, pair.Second));
+    }
+
+    private List<ParameterRow> BuildRows(IReadOnlyList<IReadOnlyList<ParameterValue>> perElement)
     {
         var primary = perElement[^1];
         var others = perElement.Take(perElement.Count - 1).ToList();
@@ -5161,9 +5231,7 @@ public partial class MainWindow : Window
             foreach (var row in rows)
                 row.Prime();
 
-        var view = new CollectionViewSource { Source = rows }.View;
-        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ParameterRow.GroupName)));
-        return view;
+        return rows;
     }
 
     private void OnParameterCommitted(object? sender, ParameterCommittedEventArgs e)
