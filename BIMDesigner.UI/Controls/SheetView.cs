@@ -94,6 +94,29 @@ public class SheetView : FrameworkElement
         }
     }
 
+    /// <summary>The same sheet on the project read again: as that reading has it, where it was looked at, not fitted afresh.</summary>
+    public void ReadAgain(BimDocument document, Sheet? sheet)
+    {
+        _document = document;
+        _renderer.InvalidateBrushes();
+        _sheet = sheet;
+        SelectedViewport = null;
+        SelectedImage = null;
+        InvalidateVisual();
+    }
+
+    /// <summary>Where the sheet is looked at and how near, in paper millimetres.</summary>
+    public (Point2D Centre, double PixelsPerPaperMm) Framing
+    {
+        get => (_centre, _pixelsPerPaperMm);
+        set
+        {
+            _centre = value.Centre;
+            _pixelsPerPaperMm = Clamp(value.PixelsPerPaperMm);
+            InvalidateVisual();
+        }
+    }
+
     /// <summary>The viewport picked on the sheet, if any.</summary>
     public Viewport? SelectedViewport { get; private set; }
 

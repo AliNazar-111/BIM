@@ -20,6 +20,9 @@ internal sealed class PlanWindow : Window
     private readonly TextBlock _hint = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.8 };
     private bool _choosing;
 
+    /// <summary>Taking up the project read again: what it picks then is its own, not picked in the main window, which keeps its own.</summary>
+    private bool _readingAgain;
+
     public PlanWindow(MainWindow main, Guid levelId)
     {
         _main = main;
@@ -62,7 +65,10 @@ internal sealed class PlanWindow : Window
             Plan.ZoomToFit();
             Said();
         };
-        Plan.SelectionChanged += (_, _) => _main.PickedElsewhere(Plan.SelectedElements);
+        Plan.SelectionChanged += (_, _) =>
+        {
+            if (!_readingAgain) _main.PickedElsewhere(Plan.SelectedElements);
+        };
         Plan.ModelChanged += (_, _) => _main.ChangedElsewhere();
         Plan.HintChanged += (_, hint) => _hint.Text = hint;
         PreviewKeyDown += OnKey;
@@ -85,7 +91,24 @@ internal sealed class PlanWindow : Window
     public void Refresh()
     {
         var document = _main.Document;
-        if (!ReferenceEquals(Plan.Document, document)) Plan.Document = document;
+        if (!ReferenceEquals(Plan.Document, document))
+        {
+            // The project read again - synchronised, reloaded: the same storey, framed where it was, the same things
+            // picked as that reading has them, and its edits made in the history the project has now, to undo there.
+            var picked = Plan.SelectedElements.Select(element => element.Id).ToList();
+            _readingAgain = true;
+            try
+            {
+                Plan.Document = document;
+                Plan.SelectMany(picked.Select(document.FindElement).OfType<Element>().ToList());
+            }
+            finally
+            {
+                _readingAgain = false;
+            }
+        }
+
+        Plan.History = _main.History;
         if (document.FindLevel(Plan.ActiveLevelId) is null && document.Levels.FirstOrDefault() is { } first) Plan.ActiveLevelId = first.Id;
         if (Plan.SelectedElements.Any(element => !document.Elements.Contains(element))) Plan.Select(null);
         Plan.RefreshModel();

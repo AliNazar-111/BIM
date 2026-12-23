@@ -497,16 +497,22 @@ public partial class MainWindow : Window
         TakeIn(document, path, seedExample);
     }
 
-    /// <summary>A project taken in: another, or the one open read again - after sharing, synchronising or reloading it - whose windows stay.</summary>
-    private void TakeIn(BimDocument document, string? path, bool seedExample)
+    /// <summary>
+    /// A project taken in: another, or the one open read again - after sharing, synchronising or reloading it - whose
+    /// windows stay, and whose views, given what was open on it, open again as they were (round 256).
+    /// </summary>
+    private void TakeIn(BimDocument document, string? path, bool seedExample, ViewsOpen? again = null)
     {
         // A central model opened makes a local copy to work in; a local copy is taken up as shared.
         (document, path, var sharedSaid) = Shared(document, path);
 
-        // What was read for the last project's links forgotten.
+        // What was read for the last project's links forgotten - and what was compared, and the views open, unless it is this one read again.
         ForgetLinks();
-        ForgetComparison();
-        ForgetViewTabs();
+        if (again is null)
+        {
+            ForgetComparison();
+            ForgetViewTabs();
+        }
 
         // Roofs on their walls and dormers on their roofs, as any edit would leave them: a file
         // saved before they followed as they do now opens as it would be drawn after one.
@@ -525,8 +531,8 @@ public partial class MainWindow : Window
         StatusGrid.Text = $"Grid: {Core.Units.FormatLength(Plan.SnapStepMm)}";
         StartToolFigures();
 
-        // A project opened is shown whole, not as built on a date of the last one's programme.
-        Model3D.ConstructionDate = null;
+        // A project opened is shown whole, not as built on a date of the last one's programme; the same one read again, as it was.
+        if (again is null) Model3D.ConstructionDate = null;
         Dispatcher.BeginInvoke(RaiseCoordinationChanged);
 
         // Its sheets are not projected again at every move of the mouse: what was projected is kept till it changes.
@@ -614,20 +620,29 @@ public partial class MainWindow : Window
         Plan.History = _history;
         Plan.Document = document;
 
-        // The section and the sheets cut and lay out the same document object the plan draws;
-        // neither holds a copy.
-        Section.Marker = null;
-        Section.Document = document;
+        if (again is null)
+        {
+            // The section and the sheets cut and lay out the same document object the plan draws;
+            // neither holds a copy.
+            Section.Marker = null;
+            Section.Document = document;
 
-        SheetSurface.Sheet = null;
-        SheetSurface.Document = document;
+            SheetSurface.Sheet = null;
+            SheetSurface.Document = document;
 
-        // A section or sheet of the last project is not one of this: their panels close, rather than stand empty.
-        OnCloseSection(this, new RoutedEventArgs());
-        Plan.ActiveDiscipline = Core.Mep.Discipline.Architectural;
-        OnCloseSheet(this, new RoutedEventArgs());
+            // A section or sheet of the last project is not one of this: their panels close, rather than stand empty.
+            OnCloseSection(this, new RoutedEventArgs());
+            Plan.ActiveDiscipline = Core.Mep.Discipline.Architectural;
+            OnCloseSheet(this, new RoutedEventArgs());
 
-        Model3D.Document = document;
+            Model3D.Document = document;
+        }
+        else
+        {
+            // What was compared was of the reading before; what there is to compare is listed from this one.
+            CompareAgain();
+            ViewsOnNewReading(document);
+        }
 
         PopulateOptionBar();
         RefreshSectionPicker();
@@ -641,6 +656,8 @@ public partial class MainWindow : Window
 
         // From here on every step is told to the windows open beside the plan, last, once the main window has followed it.
         _history.Changed += (_, _) => RaiseHistoryChanged();
+
+        if (again is not null) ShowViewsAgain(again);
 
         RefreshProjectBrowser();
         RefreshProperties();
@@ -661,7 +678,8 @@ public partial class MainWindow : Window
         // Fitting needs the canvas's real size. Right after a load the window may not have
         // laid out yet - especially on the first show, where it is still being resized to
         // the work area - so the fit waits for layout rather than measuring a stale size.
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => Plan.ZoomToFit());
+        // The same project read again stays framed where it was.
+        if (again is null) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => Plan.ZoomToFit());
     }
 
     private void PopulateOptionBar()

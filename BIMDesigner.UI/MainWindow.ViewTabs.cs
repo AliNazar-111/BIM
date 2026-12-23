@@ -3,7 +3,9 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using BIMDesigner.Core.Annotation;
 using BIMDesigner.Core.Architecture;
+using Level = BIMDesigner.Core.Datums.Level;
 using BIMDesigner.Core.Sheets;
 using BIMDesigner.Core.Views;
 
@@ -84,18 +86,38 @@ public partial class MainWindow
         if (SheetPanel.Visibility == Visibility.Visible && SheetSurface.Sheet is { } sheet) yield return SheetTab(sheet);
     }
 
+    // A tab finds its view by id when it is picked, not by the object it was made with: the project read again - synchronised,
+    // reloaded - is new objects throughout, and its tabs stay (round 256).
+
+    /// <summary>Its view as the project now has it, shown - where it still has it.</summary>
+    private Action Shows<T>(Guid id, Action<T> show) where T : class => () =>
+    {
+        if (_document.Find<T>(id) is { } now) show(now);
+    };
+
+    /// <summary>Whether the project still has it.</summary>
+    private Func<bool> Has<T>(Guid id) where T : class => () => _document.Find<T>(id) is not null;
+
     private ViewTab? PlanTab()
     {
         if (Plan.ActiveDrafting is { } drafting)
-            return new ViewTab($"drafting:{drafting.Id}", PlanTitle.Text, ViewTabKind.Plan, () => OpenDrafting(drafting), () => _document.Elements.Contains(drafting), () => { });
+            return new ViewTab($"drafting:{drafting.Id}", PlanTitle.Text, ViewTabKind.Plan, Shows<DraftingView>(drafting.Id, OpenDrafting), Has<DraftingView>(drafting.Id), () => { });
         var level = _document.FindLevel(Plan.ActiveLevelId);
         var discipline = Plan.ActiveDiscipline;
         if (Plan.ActiveCallout is { } callout)
-            return new ViewTab($"callout:{callout.Id}", PlanTitle.Text, ViewTabKind.Plan, () => ShowCallout(callout), () => _document.Elements.Contains(callout), () => { });
+            return new ViewTab($"callout:{callout.Id}", PlanTitle.Text, ViewTabKind.Plan, Shows<Callout>(callout.Id, ShowCallout), Has<Callout>(callout.Id), () => { });
         if (level is null) return null;
+        var levelId = level.Id;
+        Action OnStorey(Action<Level> show) => () =>
+        {
+            if (_document.FindLevel(levelId) is { } now) show(now);
+        };
+        bool Stands() => _document.FindLevel(levelId) is not null;
         if (Plan.ActiveAreaScheme is { } scheme)
-            return new ViewTab($"area:{level.Id}:{scheme}", PlanTitle.Text, ViewTabKind.Plan, () => ShowAreaPlan(level, scheme), () => _document.Levels.Contains(level), () => { });
-        return new ViewTab($"plan:{level.Id}:{discipline}", PlanTitle.Text, ViewTabKind.Plan, () => ShowServicesPlan(level, discipline), () => _document.Levels.Contains(level), () => { });
+            return new ViewTab($"area:{levelId}:{scheme}", PlanTitle.Text, ViewTabKind.Plan, OnStorey(now => ShowAreaPlan(now, scheme)), Stands, () => { });
+        if (Plan.ActiveCeilingPlan)
+            return new ViewTab($"ceiling:{levelId}", PlanTitle.Text, ViewTabKind.Plan, OnStorey(ShowCeilingPlan), Stands, () => { });
+        return new ViewTab($"plan:{levelId}:{discipline}", PlanTitle.Text, ViewTabKind.Plan, OnStorey(now => ShowServicesPlan(now, discipline)), Stands, () => { });
     }
 
     private ViewTab ModelTab()
@@ -107,9 +129,12 @@ public partial class MainWindow
         }
 
         if (Model3D.Elevation is { } side) return new ViewTab($"elevation:{side}", title, ViewTabKind.Model, () => ShowElevation(side), () => true, PutAway);
-        if (_shownWalkthrough is { } walk) return new ViewTab($"walk:{walk.Id}", title, ViewTabKind.Model, () => ShowWalkthrough(walk), () => _document.Elements.Contains(walk), PutAway);
+        if (_shownWalkthrough is { } walk) return new ViewTab($"walk:{walk.Id}", title, ViewTabKind.Model, Shows<Walkthrough>(walk.Id, ShowWalkthrough), Has<Walkthrough>(walk.Id), PutAway);
         var view = Model3D.View;
-        return new ViewTab($"3d:{view.Id}", title, ViewTabKind.Model, () => Show3D(view), () => IsKept(view), PutAway);
+
+        // {3D} is the project's own view, with no id of its own from one reading to the next.
+        if (ReferenceEquals(view, _document.Default3D)) return new ViewTab("3d:{3D}", title, ViewTabKind.Model, () => Show3D(_document.Default3D), () => true, PutAway);
+        return new ViewTab($"3d:{view.Id}", title, ViewTabKind.Model, Shows<View3D>(view.Id, kept => Show3D(kept)), Has<View3D>(view.Id), PutAway);
     }
 
     private ViewTab? SectionTab()
@@ -118,12 +143,12 @@ public partial class MainWindow
             return new ViewTab($"interior:{interior}", interior.TitleIn(_document), ViewTabKind.Section, () => ShowInteriorElevation(interior), () => interior.ExistsIn(_document), () => OnCloseSection(this, new RoutedEventArgs()));
         if (Section.Visibility != Visibility.Visible || Section.Marker is not { } marker) return null;
         if (Section.Callout is { } callout)
-            return new ViewTab($"callout:{callout.Id}", callout.Name, ViewTabKind.Section, () => ShowCallout(callout), () => _document.Elements.Contains(callout), () => OnCloseSection(this, new RoutedEventArgs()));
-        return new ViewTab($"section:{marker.Id}", $"Section: {marker.Name}", ViewTabKind.Section, () => ShowSection(marker), () => _document.Elements.Contains(marker), () => OnCloseSection(this, new RoutedEventArgs()));
+            return new ViewTab($"callout:{callout.Id}", callout.Name, ViewTabKind.Section, Shows<Callout>(callout.Id, ShowCallout), Has<Callout>(callout.Id), () => OnCloseSection(this, new RoutedEventArgs()));
+        return new ViewTab($"section:{marker.Id}", $"Section: {marker.Name}", ViewTabKind.Section, Shows<SectionMarker>(marker.Id, ShowSection), Has<SectionMarker>(marker.Id), () => OnCloseSection(this, new RoutedEventArgs()));
     }
 
     private ViewTab SheetTab(Sheet sheet) =>
-        new($"sheet:{sheet.Id}", $"Sheet: {sheet.Number} - {sheet.Name}", ViewTabKind.Sheet, () => ShowSheet(sheet), () => _document.Elements.Contains(sheet), () => OnCloseSheet(this, new RoutedEventArgs()));
+        new($"sheet:{sheet.Id}", $"Sheet: {sheet.Number} - {sheet.Name}", ViewTabKind.Sheet, Shows<Sheet>(sheet.Id, ShowSheet), Has<Sheet>(sheet.Id), () => OnCloseSheet(this, new RoutedEventArgs()));
 
     /// <summary>The tabs brought up to date: a view in sight that has none gets one, at the end; one whose view has gone is closed; those in sight are lit.</summary>
     private void RefreshViewTabs()

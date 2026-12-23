@@ -121,6 +121,21 @@ internal sealed class CompareWindow : System.Windows.Window
         DialogLook.Warn(_problem, "The project has changed since it was compared: Compare again to see it as it is now.");
     }
 
+    /// <summary>
+    /// The project read again - synchronised, or the others' changes reloaded: what was found was of the reading
+    /// before, so it is put away, and what there is to compare listed as the project now has it; the window stays.
+    /// </summary>
+    public void ReadAgain()
+    {
+        _shown = null;
+        _stale = false;
+        _found.Text = string.Empty;
+        _report.IsEnabled = false;
+        Sources();
+        Fill();
+        DialogLook.Warn(_problem, "The project has been read again, with the others' changes: Compare again to see it as it is now.");
+    }
+
     /// <summary>What there is to compare: this project with its last save or a file, each linked model with its issue before or a file.</summary>
     public void Sources()
     {

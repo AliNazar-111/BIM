@@ -109,14 +109,16 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>A shared copy's document opened in place of the one open - after sharing, synchronising or reloading.</summary>
+    /// <summary>
+    /// A shared copy's document opened in place of the one open - after sharing, synchronising or reloading: the same
+    /// project read again, so what was open on it stays open, as it was (round 256).
+    /// </summary>
     private void TakeUpShared(WorkshareSession session, string said)
     {
-        var level = _document.FindLevel(Plan.ActiveLevelId)?.Id;
+        var open = ViewsNowOpen();
         var schedule = (SchedulePicker.SelectedItem as Core.Schedules.ScheduleDefinition)?.Id;
-        TakeIn(session.Document, session.LocalPath, seedExample: false);
+        TakeIn(session.Document, session.LocalPath, seedExample: false, open);
         _workshare = session;
-        if (level is { } id && _document.FindLevel(id) is { } same) LevelPicker.SelectedItem = same;
         if (schedule is { } picked && _document.FindSchedule(picked) is { } shown) SchedulePicker.SelectedItem = shown;
         _shareSaid = (session.Document.Worksharing.BaseVersion, 0);
         RefreshCollaborate();

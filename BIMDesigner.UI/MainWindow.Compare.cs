@@ -148,6 +148,13 @@ public partial class MainWindow
         ShowComparison(null);
     }
 
+    /// <summary>The same project read again: what was compared was of the reading before, so no longer coloured; the window stays, to compare again.</summary>
+    private void CompareAgain()
+    {
+        ShowComparison(null);
+        if (_compareWindow is { IsLoaded: true } window) window.ReadAgain();
+    }
+
     /// <summary>After a linked model is reloaded: what its new issue has changed, said, and shown where the Compare window is open.</summary>
     private void SayLinkChanges(ModelLink link)
     {

@@ -874,6 +874,18 @@ public partial class PlanView : FrameworkElement
     /// <summary>Model point (mm) shown at the centre of the viewport.</summary>
     public Point2D ViewCentre { get; private set; } = new(5000, 4000);
 
+    /// <summary>Where the plan looks and how near: kept over the project read again, and put back as it was.</summary>
+    public (Point2D Centre, double PixelsPerMm) Framing
+    {
+        get => (ViewCentre, PixelsPerMm);
+        set
+        {
+            ViewCentre = value.Centre;
+            PixelsPerMm = Clamp(value.PixelsPerMm);
+            RaiseViewChanged();
+        }
+    }
+
     public double GridStepMm { get; set; } = 100;
 
     public double SnapStepMm { get; set; } = 100;

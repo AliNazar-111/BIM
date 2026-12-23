@@ -131,6 +131,21 @@ public partial class ModelView : Border
     }
 
     /// <summary>
+    /// The project read again - after a synchronise or a reload - with the view that was shown, as that
+    /// reading has it: looked through from where it was left, and built once, not twice.
+    /// </summary>
+    public void ReadAgain(BimDocument document, View3D view, Camera3D? camera)
+    {
+        StopMoving();
+        _document = document;
+        _view = view;
+        if (camera is not null) _view.Camera = camera;
+        _hasFitted = false;
+        LoadCamera();
+        Rebuild();
+    }
+
+    /// <summary>
     /// The 3D view shown - the {3D} view, a camera's, a copy. Its camera is where the view
     /// opens looking, and every look round is kept in it, so the view placed on a sheet, or
     /// opened again, is the view as it was left.

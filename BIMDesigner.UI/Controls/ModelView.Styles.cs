@@ -34,6 +34,8 @@ public partial class ModelView
         get => _comparison;
         set
         {
+            // None shown and none to show: nothing to build again. The same overlay set again is built again - its kinds ticked may have changed.
+            if (value is null && _comparison is null) return;
             _comparison = value;
             Rebuild();
         }

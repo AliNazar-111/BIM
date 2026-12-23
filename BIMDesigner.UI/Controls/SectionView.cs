@@ -88,6 +88,30 @@ public class SectionView : FrameworkElement
         }
     }
 
+    /// <summary>
+    /// The same section on the project read again - after a synchronise or a reload: its marker and
+    /// callout as that reading has them, cut once, and framed as it was rather than fitted afresh.
+    /// </summary>
+    public void ReadAgain(BimDocument document, SectionMarker? marker, Callout? callout)
+    {
+        _document = document;
+        _marker = marker;
+        _callout = marker is null ? null : callout;
+        Rebuild();
+    }
+
+    /// <summary>Where the section looks and how near, along the cut and in elevation.</summary>
+    public (Point Centre, double PixelsPerMm) Framing
+    {
+        get => (_centre, _pixelsPerMm);
+        set
+        {
+            _centre = value.Centre;
+            _pixelsPerMm = Clamp(value.PixelsPerMm);
+            InvalidateVisual();
+        }
+    }
+
     /// <summary>The current cut. Recut on every <see cref="Rebuild"/>, never cached longer.</summary>
     public SectionDrawing? Drawing => _drawing;
 
