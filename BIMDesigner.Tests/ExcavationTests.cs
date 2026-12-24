@@ -21,7 +21,7 @@ public class ExcavationTests
     /// A house 10 x 8 m on the walls' middle lines: four 200 block walls on 600 x 225 strip footings with their undersides 1,000 below the
     /// level - each run on 300 past its wall's ends into the corners - and a 250 ground floor over the walls' middle lines.
     /// </summary>
-    private static BimDocument House(string? floorType = null)
+    internal static BimDocument House(string? floorType = null)
     {
         var document = BimDocument.CreateDefault();
         var ground = document.Levels[0];

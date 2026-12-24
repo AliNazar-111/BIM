@@ -5,6 +5,7 @@ using BIMDesigner.Core.Elements;
 using BIMDesigner.Core.Geometry;
 using BIMDesigner.Core.Mep;
 using BIMDesigner.Core.Schedules;
+using BIMDesigner.Core.Views;
 
 namespace BIMDesigner.Core.Coordination;
 
@@ -66,12 +67,24 @@ public static class BillOfQuantities
 
     private sealed class Takeoff
     {
+        private readonly Func<Guid, bool> _measured;
+
+        /// <summary>A takeoff that measures from what the work builds: what is there before it and kept, or comes later, is not measured (round 259).</summary>
+        public Takeoff(Func<Guid, bool> measured) => _measured = measured;
+
         public List<Take> Takes { get; } = new();
         public SortedSet<string> NotMeasured { get; } = new(StringComparer.Ordinal);
 
-        /// <summary>A measurement: so much of the item a rule describes, from an element - mm, mm², mm³ or kg turned to the unit.</summary>
+        /// <summary>
+        /// A measurement: so much of the item a rule describes, from an element - mm, mm², mm³ or kg turned to the unit. Not from
+        /// what the work does not build, outside demolitions and alterations (WS3 and WS4) and trees and growth cleared from the site
+        /// (5.2 to 5.4, round 260), which measure what it takes down.
+        /// </summary>
         public void Add(string rule, string description, string unit, double raw, Guid from)
         {
+            var section = int.Parse(rule[..rule.IndexOf('.')], CultureInfo.InvariantCulture);
+            var removing = section is 3 or 4 || rule.StartsWith("5.2.", StringComparison.Ordinal) || rule.StartsWith("5.3.", StringComparison.Ordinal) || rule.StartsWith("5.4.", StringComparison.Ordinal);
+            if (!removing && from != Guid.Empty && !_measured(from)) return;
             var quantity = unit switch
             {
                 "m" => raw / 1000,
@@ -81,15 +94,25 @@ public static class BillOfQuantities
                 _ => raw
             };
             if (quantity <= 0 || double.IsNaN(quantity)) return;
-            Takes.Add(new Take(int.Parse(rule[..rule.IndexOf('.')], CultureInfo.InvariantCulture), rule, description, unit, quantity, from));
+            Takes.Add(new Take(section, rule, description, unit, quantity, from));
+        }
+
+        /// <summary>One item, from all the elements it is made up of: each its share of it, so picking the item picks them all.</summary>
+        public void Item(string rule, string description, IReadOnlyList<Guid> from)
+        {
+            var section = int.Parse(rule[..rule.IndexOf('.')], CultureInfo.InvariantCulture);
+            foreach (var id in from) Takes.Add(new Take(section, rule, description, "item", 1.0 / from.Count, id));
         }
     }
+
+    /// <summary>What the work builds of a kind: new, or put up for a while - not what was there before it, nor what comes after.</summary>
+    private static IEnumerable<T> Work<T>(BimDocument document) where T : Element => document.All<T>().Where(Phasing.Built);
 
     /// <summary>The bill measured from the model, work section by work section, each section's items in the order of its rules.</summary>
     public static Bill Of(BimDocument document)
     {
         using var cache = ModelCache.Begin(document);
-        var take = new Takeoff();
+        var take = new Takeoff(id => document.FindElement(id) is not { } element || element is Toposurface || Phasing.Built(element));
         Walls(document, take);
         Floors(document, take);
         Roofs(document, take);
@@ -106,6 +129,7 @@ public static class BillOfQuantities
         Ductwork(document, take);
         Electrical(document, take);
         RainwaterGoods(document, take);
+        Alterations(document, take);
 
         var sections = take.Takes.GroupBy(each => each.Section).OrderBy(group => group.Key).Select(section =>
         {
@@ -201,7 +225,7 @@ public static class BillOfQuantities
 
     private static void Walls(BimDocument document, Takeoff take)
     {
-        foreach (var wall in document.All<Wall>())
+        foreach (var wall in Work<Wall>(document))
         {
             if (document.IsCurtainWall(wall))
             {
@@ -323,7 +347,7 @@ public static class BillOfQuantities
     private static void Floors(BimDocument document, Takeoff take)
     {
         var lowest = document.Levels.OrderBy(level => level.Elevation).FirstOrDefault();
-        foreach (var floor in document.All<Floor>())
+        foreach (var floor in Work<Floor>(document))
         {
             if (document.FindType<SlabType>(floor.TypeId) is not { } type) continue;
             var gross = Polygon2D.Area(floor.Boundary);
@@ -434,14 +458,14 @@ public static class BillOfQuantities
         }
 
         // Joist layouts: each joist and trimmer as a floor joist by its nominal size.
-        foreach (var system in document.All<BeamSystem>())
+        foreach (var system in Work<BeamSystem>(document))
             foreach (var joist in BeamSystems.Members(document, system))
             {
                 var joistType = Beams.TypeOf(document, joist);
                 take.Add("16.1.1.4", $"Primary or structural timbers; {Size(joistType.Width)} x {Size(joistType.Depth)}mm nominal; roof and floor joists", "m", joist.Length, system.Id);
             }
 
-        foreach (var framing in document.All<SlabFraming>()) Frame(document, framing, take);
+        foreach (var framing in Work<SlabFraming>(document)) Frame(document, framing, take);
     }
 
     /// <summary>
@@ -479,7 +503,7 @@ public static class BillOfQuantities
 
     private static void Roofs(BimDocument document, Takeoff take)
     {
-        foreach (var roof in document.All<Roof>())
+        foreach (var roof in Work<Roof>(document))
         {
             if (document.FindType<SlabType>(roof.TypeId) is not { } type) continue;
             var gross = roof.SlopingArea(document);
@@ -541,7 +565,7 @@ public static class BillOfQuantities
 
     private static void Ceilings(BimDocument document, Takeoff take)
     {
-        foreach (var ceiling in document.All<Ceiling>())
+        foreach (var ceiling in Work<Ceiling>(document))
         {
             if (document.FindType<SlabType>(ceiling.TypeId) is not { } type) continue;
             var area = Math.Max(0, ceiling.Area);
@@ -579,7 +603,7 @@ public static class BillOfQuantities
 
     private static void Openings(BimDocument document, Takeoff take)
     {
-        foreach (var opening in document.All<Opening>().Where(each => each.Category is BuiltInCategory.Doors or BuiltInCategory.Windows))
+        foreach (var opening in Work<Opening>(document).Where(each => each.Category is BuiltInCategory.Doors or BuiltInCategory.Windows))
         {
             if (document.FindType<OpeningType>(opening.TypeId) is not { } type) continue;
             var size = $"{Size(opening.WidthOf(type))} x {Size(opening.HeightOf(type))}mm";
@@ -593,7 +617,7 @@ public static class BillOfQuantities
                 take.Add("23.1.1", $"Windows and window frames; {type.Name}; {size}; factory glazed", "nr", 1, opening.Id);
         }
 
-        foreach (var window in document.All<RoofWindow>())
+        foreach (var window in Work<RoofWindow>(document))
         {
             var type = document.FindType<RoofWindowType>(window.TypeId);
             take.Add("23.1.1", $"Windows and window frames; roof window, {type?.Name ?? "roof window"}; {Size(window.Width ?? type?.Width ?? 0)} x {Size(window.Height ?? type?.Height ?? 0)}mm; factory glazed", "nr", 1, window.Id);
@@ -602,7 +626,7 @@ public static class BillOfQuantities
 
     private static void Stairs(BimDocument document, Takeoff take)
     {
-        foreach (var stair in document.All<Stair>())
+        foreach (var stair in Work<Stair>(document))
         {
             var type = document.FindType<StairType>(stair.TypeId);
             var layout = Architecture.Stairs.Layout(document, stair);
@@ -617,7 +641,7 @@ public static class BillOfQuantities
                 take.Add("25.1.1", $"Staircase, {type?.Name ?? "staircase"}; {Size(layout.Width)}mm wide, {layout.Risers} risers of {layout.Rise:0}mm, rising {Mm(layout.Top - layout.Bottom)}mm; with its balustrades", "nr", 1, stair.Id);
         }
 
-        foreach (var railing in document.All<Railing>())
+        foreach (var railing in Work<Railing>(document))
         {
             var type = document.FindType<RailingType>(railing.TypeId);
             take.Add("25.7.1", $"Balustrades; {type?.Name ?? "balustrade"}, {Size(type?.Height ?? 1100)}mm high", "m", Railings.Length(railing), railing.Id);
@@ -646,7 +670,7 @@ public static class BillOfQuantities
 
     private static void Members(BimDocument document, Takeoff take)
     {
-        foreach (var column in document.All<Column>())
+        foreach (var column in Work<Column>(document))
         {
             if (document.FindType<ColumnType>(column.TypeId) is not { Structural: true } type) continue;
             var length = Math.Max(0, column.GetHeight(document));
@@ -677,7 +701,7 @@ public static class BillOfQuantities
             }
         }
 
-        foreach (var beam in document.All<Beam>())
+        foreach (var beam in Work<Beam>(document))
         {
             var type = Beams.TypeOf(document, beam);
             var rise = Beams.Top(document, beam, 1) - Beams.Top(document, beam, 0);
@@ -708,7 +732,7 @@ public static class BillOfQuantities
         // A steel truss is billed member by member as framed members, trusses (15.1's third level 7), each at its length as built
         // and its own weight a metre, the erection with them; a timber one is an engineered or prefabricated member, by number
         // (16.2: 1 roof trusses, a pitched one; 3 trusses), its webs, gussets and plates deemed included (WS16 coverage rule 7).
-        foreach (var truss in document.All<Truss>())
+        foreach (var truss in Work<Truss>(document))
         {
             var type = Trusses.TypeOf(document, truss);
             if (Trusses.MemberType(document, type, TrussRole.BottomChord).Material == BeamMaterial.Steel)
@@ -734,13 +758,13 @@ public static class BillOfQuantities
         void Pour(Element footing, double thickness, double volume, string what) =>
             take.Add($"11.2.{(thickness <= 300 ? 1 : 2)}.2.1", $"{Concrete(document, footing)} in-situ concrete; horizontal work, {(thickness <= 300 ? "≤ 300mm" : "> 300mm")} thick; in structures ({what}); poured on or against earth or unblinded hardcore", "m3", volume, footing.Id);
 
-        foreach (var footing in document.All<PadFooting>().Cast<Element>().Concat(document.All<WallFooting>()))
+        foreach (var footing in Work<PadFooting>(document).Cast<Element>().Concat(Work<WallFooting>(document)))
         {
             var set = BaseQuantities.Footing(document, footing);
             Pour(footing, Value(set, "Height"), Value(set, "NetVolume"), footing is PadFooting ? "pad foundations" : "strip foundations");
         }
 
-        foreach (var beam in document.All<GroundBeam>())
+        foreach (var beam in Work<GroundBeam>(document))
         {
             var set = BaseQuantities.Footing(document, beam);
             Pour(beam, beam.Depth, Value(set, "NetVolume"), "ground beams");
@@ -750,7 +774,7 @@ public static class BillOfQuantities
                 beam.Depth <= 500 ? 2 * Value(set, "Length") : 2 * Value(set, "Length") * beam.Depth, beam.Id);
         }
 
-        foreach (var raft in document.All<RaftFoundation>())
+        foreach (var raft in Work<RaftFoundation>(document))
         {
             var set = BaseQuantities.Raft(document, raft);
             Pour(raft, raft.Thickness, Value(set, "NetVolume"), "raft");
@@ -758,7 +782,7 @@ public static class BillOfQuantities
         }
 
         // Bored piles (WS7 item 2): their total concreted length, each group by diameter with its number and longest.
-        foreach (var group in document.All<Pile>().GroupBy(pile => Nearest10(pile.Diameter)))
+        foreach (var group in Work<Pile>(document).GroupBy(pile => Nearest10(pile.Diameter)))
             foreach (var pile in group)
                 take.Add("7.2.2", $"Bored piles; {group.Key:0}mm diameter; total number {group.Count()}; maximum length {Mm(group.Max(each => each.Length))}mm", "m", pile.Length, pile.Id);
     }
@@ -786,6 +810,22 @@ public static class BillOfQuantities
         return true;
     }
 
+    /// <summary>NRM2 5.6's third level: the obstructions in the ground a dig meets, stated - "; obstructions in the ground: existing manhole".</summary>
+    private static string Obstructed(IReadOnlyList<string> obstructions) =>
+        obstructions.Count == 0 ? string.Empty : $"; obstructions in the ground: {string.Join(", ", obstructions)}";
+
+    /// <summary>NRM2 5.2's girths for a tree taken down, 500 and over: to 1,500, to 3,000, and on in stages of 1,500 - its rule and its words.</summary>
+    public static (string Rule, string Said) TreeGirth(double girth)
+    {
+        if (girth <= 1500) return ("5.2.1.1", "500mm to 1,500mm");
+        if (girth <= 3000) return ("5.2.2.1", "1,500mm to 3,000mm");
+        var stage = (int)Math.Ceiling((girth - 3000) / 1500 - 1e-9);
+        return ("5.2.3.1", $"{(3000 + 1500 * (stage - 1)).ToString("#,0", CultureInfo.InvariantCulture)}mm to {(3000 + 1500 * stage).ToString("#,0", CultureInfo.InvariantCulture)}mm");
+    }
+
+    /// <summary>How deep a service's top is stated, mm: up to the next tenth of a metre, so that services as deep are one item.</summary>
+    private static double ServiceDepth(double depth) => Math.Ceiling(depth / 100 - 1e-9) * 100;
+
     /// <summary>
     /// Excavating and filling (WS5, round 252), from the earthworks worked out for the building: its topsoil stripped (5.5.2) and kept in spoil
     /// heaps on site (5.10.1); bulk excavation under its floors, for its basements and about it (5.6.1), and its foundations' (5.6.2), each by its
@@ -794,12 +834,57 @@ public static class BillOfQuantities
     /// stand; what is dug and not put back taken off site (5.9.2); what goes back - the foundations backfilled, the ground about the building made
     /// up, the topsoil spread back where nothing is built - as filling obtained from excavated material (5.11), to 500 thick by area, thicker by
     /// volume; and what is brought in (5.12): all that makes up the ground under the floors, and what the dig falls short of. Piles' tops cut off (5.20).
+    /// What was there before and is kept in the ground a dig meets - foundations, piles, manholes - stated as its obstructions (5.6, round 259);
+    /// a new foundation under a floor kept dug from the floor's underside, and the opening cut in the floor for it (4.3).
+    /// Round 260: trees taken down (5.2), by their girth, and the site cleared of growth where its topsoil is stripped (5.4); what is dug in rock
+    /// broken up (5.7.2); excavating alongside and across the services kept in the ground (5.7.3, 5.7.4), and finding them first (5.1.1); and
+    /// what bored piles bring up taken off site (7.10).
     /// </summary>
     private static void Earth(BimDocument document, Takeoff take)
     {
-        foreach (var pile in document.All<Pile>()) take.Add("5.20.1", $"Cutting off tops of piles; {Mm(pile.Diameter)}mm diameter", "nr", 1, pile.Id);
+        foreach (var pile in Work<Pile>(document))
+        {
+            take.Add("5.20.1", $"Cutting off tops of piles; {Mm(pile.Diameter)}mm diameter", "nr", 1, pile.Id);
+            take.Add("7.10.1", "Disposal of excavated materials; off site; from bored piles", "m3", Math.PI * pile.Diameter * pile.Diameter / 4 * pile.Length, pile.Id);
+        }
+
+        // Trees taken down: each by its girth, worked out from its stem's diameter; those under 500 girth, and shrubs, with the site's clearance.
+        var small = 0;
+        var shrubs = 0;
+        foreach (var plant in document.All<Component>().Where(Phasing.TakenDown))
+        {
+            if (document.FindType<ComponentType>(plant.TypeId) is not { Form: ComponentForm.Tree or ComponentForm.Conifer or ComponentForm.Shrub } type) continue;
+            if (type.Form == ComponentForm.Shrub)
+            {
+                shrubs++;
+                continue;
+            }
+
+            if (type.StemDiameter <= 0)
+            {
+                take.NotMeasured.Add($"{type.Name}: its stem's diameter is not given, so its girth is not known - give it to measure removing it (5.2)");
+                continue;
+            }
+
+            var girth = Math.PI * type.StemDiameter;
+            if (girth < 500)
+            {
+                small++;
+                continue;
+            }
+
+            var (rule, band) = TreeGirth(girth);
+            take.Add(rule, $"Removing trees; girth {band}, from its stem's diameter; filling voids with excavated material", "nr", 1, plant.Id);
+        }
+
         var works = Excavations.Of(document);
-        if (!works.Any) return;
+        if (!works.Any)
+        {
+            if (small + shrubs > 0)
+                take.NotMeasured.Add("Site clearance: trees under 500mm girth and shrubs are taken down, but no ground is stripped of topsoil to measure what is cleared (5.4) - give the project's topsoil depth");
+            return;
+        }
+
         if (!works.GroundModelled)
             take.NotMeasured.Add("Excavation: no ground is modelled, so it is measured from each storey's level as the ground - put in the ground as surveyed (Toposurface, with its existing ground) to measure from it");
 
@@ -813,12 +898,25 @@ public static class BillOfQuantities
             take.Add("5.10.1.1", "Retaining excavated material on site; topsoil; to temporary spoil heaps", "m3", area * topsoil, id);
         }
 
+        // The site cleared of what grows on it, where its topsoil is stripped: the small trees and the shrubs taken down with it.
+        if (works.TopsoilArea > 0)
+        {
+            var growth = new List<string>();
+            if (small > 0) growth.Add($"{small} {(small == 1 ? "tree" : "trees")} under 500mm girth");
+            if (shrubs > 0) growth.Add($"{shrubs} {(shrubs == 1 ? "shrub" : "shrubs")}");
+            var including = growth.Count > 0 ? $", including {string.Join(" and ", growth)}" : string.Empty;
+            foreach (var (area, id) in sources)
+                take.Add("5.4.1.1", $"Site clearance; clear site of all vegetation and other growth and dispose off site; where the topsoil is stripped for the work{including}", "m2", area, id);
+        }
+        else if (small + shrubs > 0)
+            take.NotMeasured.Add("Site clearance: trees under 500mm girth and shrubs are taken down, but no ground is stripped of topsoil to measure what is cleared (5.4) - give the project's topsoil depth");
+
         // Excavation, where it starts if not the ground as it was.
         var stripped = topsoil > 0 ? $", starting at stripped level, {Size(topsoil)}mm below original ground level" : string.Empty;
         foreach (var bed in works.Beds.Where(bed => bed.Volume > 0))
         {
             var (band, said) = Excavations.DepthBand(bed.Deepest);
-            take.Add($"5.6.1.{band}", $"Excavation{stripped}; bulk excavation {(bed.Basement ? "to form basements" : "to reduce levels under the building")}, {said}", "m3", bed.Volume, bed.Floor.Id);
+            take.Add($"5.6.1.{band}", $"Excavation{stripped}; bulk excavation {(bed.Basement ? "to form basements" : "to reduce levels under the building")}, {said}{Obstructed(bed.Obstructions)}", "m3", bed.Volume, bed.Floor.Id);
         }
 
         foreach (var dig in works.Open.Where(dig => dig.Cut > 0))
@@ -830,8 +928,19 @@ public static class BillOfQuantities
         foreach (var dig in works.Foundations.Where(dig => dig.Volume > 0))
         {
             var (band, said) = Excavations.DepthBand(dig.Deepest);
-            var start = dig.FromReduced ? ", starting at reduced level" : stripped;
-            take.Add($"5.6.2.{band}", $"Excavation{start}; foundation excavation ({dig.Kind}), {said}", "m3", dig.Volume, dig.Foundation.Id);
+            var start = dig.Through is not null && dig.ThroughArea > dig.Stripped ? ", starting at the underside of the existing floor" : dig.FromReduced ? ", starting at reduced level" : stripped;
+            take.Add($"5.6.2.{band}", $"Excavation{start}; foundation excavation ({dig.Kind}), {said}{Obstructed(dig.Obstructions)}", "m3", dig.Volume, dig.Foundation.Id);
+        }
+
+        // A new foundation under a floor kept: the opening cut in the floor for it (4.3) - a pad's by its size, the rest by the area of floor cut away.
+        foreach (var dig in works.Foundations.Where(dig => dig.Through is not null && dig.ThroughArea > 0))
+        {
+            var floor = dig.Through!;
+            var where = $"in existing floor, {TypeName(document, floor)}, {Size(document.FindType<SlabType>(floor.TypeId)?.Thickness ?? 0)}mm thick";
+            if (dig.Foundation is PadFooting pad && document.FindType<FootingType>(pad.TypeId) is { } padType)
+                take.Add("4.3", $"Cutting or forming openings; {Size(padType.Width)} x {Size(padType.Length)}mm; {where}; for a new pad foundation", "nr", 1, pad.Id);
+            else
+                take.Add("4.3", $"Cutting or forming openings; {where}; for new {dig.Kind}", "m2", dig.ThroughArea, dig.Foundation.Id);
         }
 
         // Below the groundwater: extra over, and the water pumped away.
@@ -839,6 +948,26 @@ public static class BillOfQuantities
             .Concat(works.Foundations.Select(dig => (dig.BelowWater, dig.Foundation.Id))).Where(each => each.BelowWater > 0).ToList();
         foreach (var (below, id) in wet) take.Add("5.7.1.3", "Extra over all types of excavation irrespective of depth; excavating below groundwater level", "m3", below, id);
         if (wet.Count > 0) take.Add("5.9.1.1", $"Disposal; groundwater; {Mm(works.GroundwaterDepth)}mm below original ground level", "item", 1, wet[0].Id);
+
+        // In rock: extra over, broken up.
+        var rocky = works.Beds.Select(bed => (bed.InRock, bed.Floor.Id)).Concat(works.Open.Select(dig => (dig.InRock, dig.Surface.Id)))
+            .Concat(works.Foundations.Select(dig => (dig.InRock, dig.Foundation.Id))).Where(each => each.InRock > 0);
+        foreach (var (rock, id) in rocky)
+            take.Add("5.7.2.1", $"Extra over all types of excavation irrespective of depth; breaking up; rock, found {Mm(works.RockDepth)}mm below original ground level", "m3", rock, id);
+
+        // The services kept in the ground the digs come near: run alongside, crossed - and found first, each kind of them.
+        var risks = works.Foundations.SelectMany(dig => dig.Services.Select(risk => (Risk: risk, Id: dig.Foundation.Id)))
+            .Concat(works.Beds.SelectMany(bed => bed.Services.Select(risk => (Risk: risk, Id: bed.Floor.Id)))).ToList();
+        foreach (var (risk, id) in risks)
+        {
+            var said = $"existing {risk.Type}, {risk.Size}, its top not more than {Mm(ServiceDepth(risk.Depth))}mm below ground; live, kept in use and protected";
+            take.Add("5.7.3.1.1", $"Extra over all types of excavation irrespective of depth; excavating alongside existing underground services; {said}", "m", risk.Alongside, id);
+            take.Add("5.7.4.1.1", $"Extra over all types of excavation irrespective of depth; excavating across existing underground services; {said}", "nr", risk.Across, id);
+        }
+
+        foreach (var kind in risks.GroupBy(each => each.Risk.Type))
+            take.Item("5.1.1.1.1", $"Preliminary sitework; locating underground services; {kind.Key}, maximum depth {Mm(ServiceDepth(kind.Max(each => each.Risk.Depth)))}mm; where the new excavations come near it",
+                kind.Select(each => each.Id).Distinct().ToList());
 
         // Support to the faces of excavations over 250 deep.
         foreach (var dig in works.Foundations.Where(dig => dig.Faces > 0))
@@ -952,7 +1081,7 @@ public static class BillOfQuantities
     {
         // Each member's bar lines: straight (shape code 00), links (51 and 99, a column's ties), and bent; high yield, B500 or Grade 60.
         var mark = 0;
-        foreach (var element in document.Elements.ToList())
+        foreach (var element in document.Elements.Where(Phasing.Built).ToList())
             foreach (var line in Reinforcement.LinesOf(document, element, () => (++mark).ToString("00", CultureInfo.InvariantCulture)))
             {
                 var (level, said) = line.Shape switch
@@ -997,7 +1126,7 @@ public static class BillOfQuantities
             return kinds.Count == 0 ? "system not stated" : string.Join(" and ", kinds);
         }
 
-        foreach (var component in document.All<Component>())
+        foreach (var component in Work<Component>(document))
         {
             if (document.FindType<ComponentType>(component.TypeId) is not { } type || !ComponentMaterials.IsProduct(type.Form)) continue;
             var primary = sources.Contains(component.Id);
@@ -1042,7 +1171,7 @@ public static class BillOfQuantities
     {
         var fittings = ServiceFittings.Of(document);
         var ground = Escape.Ground(document) - 150;
-        foreach (var pipe in document.All<Pipe>())
+        foreach (var pipe in Work<Pipe>(document))
         {
             var type = document.FindType<PipeType>(pipe.TypeId);
             var material = type?.Name ?? "Pipe";
@@ -1072,25 +1201,28 @@ public static class BillOfQuantities
             var ends = fitting.Legs.Count switch { 2 => "two ends", 3 => "three ends", _ => $"other: {fitting.Legs.Count} ends" };
             var endsLevel = fitting.Legs.Count switch { 2 => 2, 3 => 3, _ => 4 };
             if (Drainage.IsDrainage(pipe.Kind) && Drainage.BelowGround(document, pipe))
-                take.Add("34.3.1", $"Pipe fittings; {fitting.Name.ToLowerInvariant()}, {fitting.SizeName}", "nr", 1, fitting.Owner.Id);
+                take.Add("34.3.1", $"Pipe fittings; {fitting.Name.ToLowerInvariant()}, {fitting.SizeName}", "nr", 1, FromOf(fitting));
             else if (Drainage.IsDrainage(pipe.Kind))
             {
                 // Above the ground, extra over the pipe they occur in - a reducing one over the largest (WS33 item 3).
                 var big = largest.Width > 65;
-                take.Add($"33.3.{(big ? 2 : 1)}.{endsLevel}", $"Items extra over the pipe in which they occur; fittings, nominal pipe size {(big ? "> 65mm" : "≤ 65mm")}; {ends} ({fitting.Name.ToLowerInvariant()} {fitting.SizeName})", "nr", 1, fitting.Owner.Id);
+                take.Add($"33.3.{(big ? 2 : 1)}.{endsLevel}", $"Items extra over the pipe in which they occur; fittings, nominal pipe size {(big ? "> 65mm" : "≤ 65mm")}; {ends} ({fitting.Name.ToLowerInvariant()} {fitting.SizeName})", "nr", 1, FromOf(fitting));
             }
             else
-                take.Add("38.4.1", $"Alternative - pipe fittings; {fitting.Name.ToLowerInvariant()}, {document.FindType<PipeType>(pipe.TypeId)?.Name ?? "pipe"}, {fitting.SizeName}", "nr", 1, fitting.Owner.Id);
+                take.Add("38.4.1", $"Alternative - pipe fittings; {fitting.Name.ToLowerInvariant()}, {document.FindType<PipeType>(pipe.TypeId)?.Name ?? "pipe"}, {fitting.SizeName}", "nr", 1, FromOf(fitting));
         }
 
-        foreach (var valve in document.All<PipeValve>())
+        foreach (var valve in Work<PipeValve>(document))
             if (document.Find<Pipe>(valve.PipeId) is { } pipe)
                 take.Add("38.5.1", $"Pipe ancillaries; {valve.Kind.Title().ToLowerInvariant()}, {Nominal(pipe.SizeName(document.FindType<PipeType>(pipe.TypeId)))}", "nr", 1, valve.Id);
     }
 
+    /// <summary>The run a fitting is measured from: one the work builds, where it joins new to what was there - else its own.</summary>
+    private static Guid FromOf(ServiceFitting fitting) => fitting.Legs.Select(leg => leg.Run).FirstOrDefault(Phasing.Built)?.Id ?? fitting.Owner.Id;
+
     private static void Ductwork(BimDocument document, Takeoff take)
     {
-        foreach (var duct in document.All<Duct>())
+        foreach (var duct in Work<Duct>(document))
         {
             var type = document.FindType<DuctType>(duct.TypeId);
             var size = duct.Size(document);
@@ -1107,7 +1239,7 @@ public static class BillOfQuantities
         foreach (var fitting in ServiceFittings.Of(document).Where(fitting => fitting.Ducted))
         {
             var type = document.FindType<DuctType>(fitting.Owner.TypeId);
-            take.Add("38.7.1", $"Alternative - duct fittings; {fitting.Name.ToLowerInvariant()}, {type?.Name ?? "duct"}, {fitting.SizeName}", "nr", 1, fitting.Owner.Id);
+            take.Add("38.7.1", $"Alternative - duct fittings; {fitting.Name.ToLowerInvariant()}, {type?.Name ?? "duct"}, {fitting.SizeName}", "nr", 1, FromOf(fitting));
         }
     }
 
@@ -1115,19 +1247,19 @@ public static class BillOfQuantities
 
     private static void Electrical(BimDocument document, Takeoff take)
     {
-        foreach (var tray in document.All<CableTray>())
+        foreach (var tray in Work<CableTray>(document))
         {
             var type = document.FindType<CableTrayType>(tray.TypeId);
             take.Add("39.3.1", $"Cable containment; {type?.Name ?? "cable tray"}, {tray.Size(document).Name}; inclusive of all fittings", "m", tray.Length, tray.Id);
         }
 
-        foreach (var conduit in document.All<Conduit>())
+        foreach (var conduit in Work<Conduit>(document))
         {
             var type = document.FindType<ConduitType>(conduit.TypeId);
             take.Add("39.3.1", $"Cable containment; {type?.Name ?? "conduit"}, {conduit.Size(document).Name}{(type?.Inches == true ? string.Empty : "mm")}; inclusive of all fittings", "m", conduit.Length, conduit.Id);
         }
 
-        foreach (var busway in document.All<Busway>())
+        foreach (var busway in Work<Busway>(document))
             take.Add("39.9.1", $"Busbar trunking; {document.FindType<BuswayType>(busway.TypeId)?.Name ?? "busway"}, {busway.Size(document).Name}", "m", busway.Length, busway.Id);
         foreach (var fitting in CarrierFittings.Of(document))
             if (fitting.Kind == CarrierFittingKind.Box)
@@ -1135,7 +1267,7 @@ public static class BillOfQuantities
             else if (fitting.Owner is Busway)
                 take.Add("39.10.1", $"Extra over busbar trunking; {fitting.Name.ToLowerInvariant()}, {fitting.SizeName}", "nr", 1, fitting.Owner.Id);
 
-        foreach (var circuit in document.All<MepSystem>().Where(system => system.Kind == SystemKind.Power))
+        foreach (var circuit in Work<MepSystem>(document).Where(system => system.Kind == SystemKind.Power))
         {
             if (Circuits.Design(document, circuit) is not { } design) continue;
             var points = circuit.Members.Count;
@@ -1145,10 +1277,210 @@ public static class BillOfQuantities
 
     private static void RainwaterGoods(BimDocument document, Takeoff take)
     {
-        foreach (var gutter in document.All<Gutter>())
+        foreach (var gutter in Work<Gutter>(document))
             take.Add("33.5.1", $"Gutters; {document.FindType<ElementType>(gutter.TypeId)?.Name ?? "gutter"}; measured over all fittings", "m", gutter.Length(document), gutter.Id);
-        foreach (var downpipe in document.All<Downpipe>())
+        foreach (var downpipe in Work<Downpipe>(document))
             if (Downpipes.Path(document, downpipe) is { } path)
                 take.Add("33.1.1", $"Pipework; rainwater, {document.FindType<ElementType>(downpipe.TypeId)?.Name ?? "downpipe"}; measured over all fittings", "m", path.Length, downpipe.Id);
+    }
+
+    // ---- demolitions and alterations (round 259) ---------------------------------------------------------
+
+    /// <summary>
+    /// What the work takes down of what was there before it, and what it cuts into what it keeps (round 259). Where none of the building's
+    /// structure is kept, all of it demolished (3.1.1); where some is, the parts of it demolished (3.1.3) - an item, the structure described
+    /// part by part with how much of each, and the lowest level it comes down to: the underside of the lowest of it, a slab's where one is
+    /// taken out (WS3, note 2). And from what is kept, as works of alteration (WS4): fittings and fixtures, plumbing and electrical items and
+    /// installations removed, ceilings stripped as finishes (4.2); openings cut in walls and roofs kept for new doors and windows, or
+    /// enlarged where one is taken out for a bigger (4.3); and those a door or window is taken out of filled in, or made smaller (4.6).
+    /// </summary>
+    private static void Alterations(BimDocument document, Takeoff take)
+    {
+        var gone = document.Elements.Where(element => !Phasing.IsAnnotation(element.Category) && Phasing.TakenDown(element)).ToList();
+        var structure = gone.Where(Structural).ToList();
+        var all = structure.Count > 0 && !document.Elements.Any(element => Structural(element) && Phasing.Kept(element));
+        if (structure.Count > 0)
+        {
+            var parts = structure.Select(element => PartOf(document, element)).GroupBy(part => (part.Order, part.Kind)).OrderBy(group => group.Key.Order)
+                .Select(group => $"{group.Key.Kind} - " + string.Join(", ", group.GroupBy(part => (part.Type, part.Unit)).OrderBy(each => each.Key.Type, StringComparer.Ordinal)
+                    .Select(each => $"{(each.Key.Type.Length > 0 ? each.Key.Type + " " : string.Empty)}{Rounded(each.Sum(part => part.Amount), each.Key.Unit):0} {each.Key.Unit}")));
+            var lowest = Lowest(document, structure) is var (z, at) ? $"; lowest level {Metres(z)}, the underside of the {Singular(PartOf(document, at).Kind)}" : string.Empty;
+            take.Item(all ? "3.1.1" : "3.1.3", $"Demolitions; {(all ? "all structures" : "parts of structures")}: {string.Join("; ", parts)}{lowest}", structure.Select(element => element.Id).ToList());
+            if (!all)
+                take.NotMeasured.Add("Demolitions: temporary support of the parts of the building kept (3.2.1) is not measured - state what is held up while parts are taken down, and how");
+        }
+
+        // Openings: those taken out of walls kept, and those made new in them - where one is in the place of another, it is the other made bigger or smaller.
+        var removed = gone.OfType<Opening>().Where(Door).Where(opening => document.Find<Wall>(opening.HostWallId) is { } wall && Phasing.Kept(wall)).ToList();
+        var made = Work<Opening>(document).Where(Door).Where(opening => document.Find<Wall>(opening.HostWallId) is { } wall && Phasing.Kept(wall)).ToList();
+        foreach (var opening in made)
+        {
+            var wall = document.Find<Wall>(opening.HostWallId)!;
+            if (Extent(document, opening) is not { } extent) continue;
+            var what = opening.Category == BuiltInCategory.Doors ? "door" : "window";
+            var was = removed.Where(old => old.HostWallId == opening.HostWallId && Extent(document, old) is { } before && Overlapping(before, extent)).ToList();
+            if (was.Count == 0)
+            {
+                take.Add("4.3", $"Cutting or forming openings; {Size(extent.Width)} x {Size(extent.Height)}mm; {InExisting(document, wall)}; for a new {what}", "nr", 1, opening.Id);
+                continue;
+            }
+
+            var before = was.Select(old => Extent(document, old)!.Value).Aggregate((a, b) =>
+            {
+                var (from, to, sill, head) = (Math.Min(a.From, b.From), Math.Max(a.To, b.To), Math.Min(a.Sill, b.Sill), Math.Max(a.Head, b.Head));
+                return (from, to, sill, head, to - from, head - sill);
+            });
+            var bigger = extent.From < before.From - 1 || extent.To > before.To + 1 || extent.Sill < before.Sill - 1 || extent.Head > before.Head + 1;
+            var smaller = extent.From > before.From + 1 || extent.To < before.To - 1 || extent.Sill > before.Sill + 1 || extent.Head < before.Head - 1;
+            var old = $"{Size(before.Width)} x {Size(before.Height)}mm";
+            if (bigger)
+                take.Add("4.3", $"Cutting or forming openings; enlarging an opening of {old} to {Size(extent.Width)} x {Size(extent.Height)}mm; {InExisting(document, wall)}; for a new {what}", "nr", 1, opening.Id);
+            if (smaller)
+                take.Add("4.6", $"Filling in openings; reducing an opening of {old} to {Size(extent.Width)} x {Size(extent.Height)}mm; {InExisting(document, wall)}; new work to match the existing", "nr", 1, opening.Id);
+        }
+
+        foreach (var opening in removed)
+        {
+            if (Extent(document, opening) is not { } extent) continue;
+            var what = opening.Category == BuiltInCategory.Doors ? "door" : "window";
+            var size = $"{Size(extent.Width)} x {Size(extent.Height)}mm";
+            if (made.Any(other => other.HostWallId == opening.HostWallId && Extent(document, other) is { } after && Overlapping(extent, after)))
+                take.Add("4.2.1", $"Removing; fittings and fixtures; {what} and frame, {size}, for a new {what} in its opening", "nr", 1, opening.Id);
+            else
+                take.Add("4.6", $"Filling in openings; {size}, where a {what} is taken out; {InExisting(document, document.Find<Wall>(opening.HostWallId)!)}; new work to match the existing", "nr", 1, opening.Id);
+        }
+
+        // Roof windows: put in a roof kept, or taken out of one.
+        foreach (var window in Work<RoofWindow>(document))
+            if (document.Find<Roof>(window.RoofId) is { } roof && Phasing.Kept(roof))
+                take.Add("4.3", $"Cutting or forming openings; {RoofWindowSize(document, window)}; in existing roof, {TypeName(document, roof)}; for a new roof window", "nr", 1, window.Id);
+
+        if (all) return;
+        var ducts = false;
+        foreach (var element in gone)
+            switch (element)
+            {
+                case RoofWindow window when document.Find<Roof>(window.RoofId) is { } roof && Phasing.Kept(roof):
+                    take.Add("4.6", $"Filling in openings; {RoofWindowSize(document, window)}, where a roof window is taken out; in existing roof, {TypeName(document, roof)}; new work to match the existing", "nr", 1, window.Id);
+                    break;
+                case Ceiling ceiling:
+                    take.Add("4.2.4", $"Removing; finishes; ceilings, {TypeName(document, ceiling)}", "m2", Polygon2D.Area(ceiling.Boundary), ceiling.Id);
+                    break;
+                case Component component when document.FindType<ComponentType>(component.TypeId) is { } type && ComponentMaterials.IsProduct(type.Form):
+                    switch (type.Kind)
+                    {
+                        case BuiltInCategory.Entourage or BuiltInCategory.Planting or BuiltInCategory.Parking:
+                            break;
+                        case BuiltInCategory.PlumbingFixtures or BuiltInCategory.Drainage or BuiltInCategory.MechanicalEquipment or BuiltInCategory.Sprinklers:
+                            take.Add("4.2.2", $"Removing; plumbing items or installations; {type.Name}", "nr", 1, component.Id);
+                            break;
+                        case BuiltInCategory.ElectricalEquipment or BuiltInCategory.LightingFixtures or BuiltInCategory.LightingDevices or BuiltInCategory.ElectricalFixtures or BuiltInCategory.FireAlarmDevices:
+                            take.Add("4.2.3", $"Removing; electrical items or installations; {type.Name}", "nr", 1, component.Id);
+                            break;
+                        default:
+                            take.Add("4.2.1", $"Removing; fittings and fixtures; {type.Name}", "nr", 1, component.Id);
+                            break;
+                    }
+                    break;
+                case Pipe pipe:
+                    var pipeType = document.FindType<PipeType>(pipe.TypeId);
+                    take.Add("4.2.2", $"Removing; plumbing items or installations; {pipe.Kind.Title().ToLowerInvariant()} pipework, {pipeType?.Name ?? "pipe"}, {Nominal(pipe.SizeName(pipeType))}", "m", pipe.Length, pipe.Id);
+                    break;
+                case Gutter gutter:
+                    take.Add("4.2.2", $"Removing; plumbing items or installations; gutters, {TypeName(document, gutter)}", "m", gutter.Length(document), gutter.Id);
+                    break;
+                case Downpipe downpipe when Downpipes.Path(document, downpipe) is { } path:
+                    take.Add("4.2.2", $"Removing; plumbing items or installations; rainwater pipes, {TypeName(document, downpipe)}", "m", path.Length, downpipe.Id);
+                    break;
+                case CableTray tray:
+                    take.Add("4.2.3", $"Removing; electrical items or installations; cable containment, {TypeName(document, tray)}, {tray.Size(document).Name}", "m", tray.Length, tray.Id);
+                    break;
+                case Conduit conduit:
+                    take.Add("4.2.3", $"Removing; electrical items or installations; cable containment, {TypeName(document, conduit)}, {conduit.Size(document).Name}", "m", conduit.Length, conduit.Id);
+                    break;
+                case Busway busway:
+                    take.Add("4.2.3", $"Removing; electrical items or installations; busbar trunking, {TypeName(document, busway)}, {busway.Size(document).Name}", "m", busway.Length, busway.Id);
+                    break;
+                case Duct:
+                    ducts = true;
+                    break;
+            }
+
+        if (ducts) take.NotMeasured.Add("Removing ductwork: NRM2 4.2 has no item for ventilation installations - measure it as described");
+    }
+
+    /// <summary>The building's structure, as a demolition takes it: its walls, floors and roofs, its frame, stairs and balustrades, chimneys and foundations.</summary>
+    private static bool Structural(Element element) =>
+        element is Wall or Floor or Roof or Column or Beam or Truss or Stair or Railing or Chimney || Footings.IsFoundation(element);
+
+    private static bool Door(Opening opening) => opening.Category is BuiltInCategory.Doors or BuiltInCategory.Windows;
+
+    /// <summary>A part of the structure as a demolition describes it: what it is, its type, and how much of it - by area, length or number, in the unit.</summary>
+    private static (int Order, string Kind, string Type, string Unit, double Amount) PartOf(BimDocument document, Element element)
+    {
+        var type = document.FindType<ElementType>(element.TypeId)?.Name ?? string.Empty;
+        return element switch
+        {
+            Wall wall => (0, "walls", type, "m2", wall.GetArea(document) / 1e6),
+            Floor floor => (1, "floors", type, "m2", Polygon2D.Area(floor.Boundary) / 1e6),
+            Roof roof => (2, "roofs", type, "m2", (BaseQuantities.Roof(document, roof)["GrossArea"] ?? 0) / 1e6),
+            Column => (3, "columns", type, "nr", 1),
+            Beam beam => (4, "beams", type, "m", beam.Length / 1000),
+            Truss => (5, "trusses", type, "nr", 1),
+            Stair => (6, "stairs", type, "nr", 1),
+            Railing railing => (7, "balustrades", type, "m", Railings.Length(railing) / 1000),
+            Chimney => (8, "chimneys", type, "nr", 1),
+            WallFooting strip => (9, "strip foundations", type, "m", (document.Find<Wall>(strip.WallId)?.Length ?? 0) / 1000),
+            PadFooting => (10, "pad foundations", type, "nr", 1),
+            GroundBeam beam => (11, "ground beams", type, "m", (document.Find<Wall>(beam.WallId)?.Length ?? 0) / 1000),
+            RaftFoundation raft => (12, "raft foundations", type, "m2", Polygon2D.Area(raft.Outline) / 1e6),
+            Pile => (13, "piles", type, "nr", 1),
+            _ => (14, "other parts", type, "nr", 1)
+        };
+    }
+
+    /// <summary>One of a kind of part: "the floor", "the truss".</summary>
+    private static string Singular(string kind) => kind.EndsWith("sses", StringComparison.Ordinal) ? kind[..^2] : kind.TrimEnd('s');
+
+    /// <summary>The lowest point of what is demolished, mm, and what it is the underside of; none where none of it is drawn.</summary>
+    private static (double Z, Element Of)? Lowest(BimDocument document, IReadOnlyList<Element> parts)
+    {
+        var ids = parts.ToDictionary(part => part.Id);
+        (double Z, Element Of)? lowest = null;
+        foreach (var mesh in ModelMeshBuilder.Build(document, element => ids.ContainsKey(element.Id)))
+        {
+            if (mesh.IsEmpty || !ids.TryGetValue(mesh.ElementId, out var part)) continue;
+            var z = mesh.Positions.Min(point => point.Z);
+            if (lowest is null || z < lowest.Value.Z - 0.5) lowest = (z, part);
+        }
+
+        return lowest;
+    }
+
+    /// <summary>A level, as a demolition's lowest is stated: "-0.25m", to the nearest 10 mm.</summary>
+    private static string Metres(double millimetres) => (Nearest10(millimetres) / 1000).ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture) + "m";
+
+    private static string TypeName(BimDocument document, Element element) => document.FindType<ElementType>(element.TypeId)?.Name ?? element.Category.ToString();
+
+    /// <summary>The wall an opening is cut in or filled in, as WS4 asks for it: its type and thickness - "in existing Brick 215, 215mm thick".</summary>
+    private static string InExisting(BimDocument document, Wall wall) =>
+        document.GetWallType(wall) is { } type ? $"in existing {type.Name}, {Size(type.Width)}mm thick" : $"in existing {TypeName(document, wall)}";
+
+    /// <summary>A door's or window's opening in its wall: along it, and from its sill to its head, mm.</summary>
+    private static (double From, double To, double Sill, double Head, double Width, double Height)? Extent(BimDocument document, Opening opening)
+    {
+        if (document.FindType<OpeningType>(opening.TypeId) is not { } type) return null;
+        var (from, to) = opening.GetSpan(type);
+        var height = opening.HeightOf(type);
+        return (Math.Min(from, to), Math.Max(from, to), opening.SillHeight, opening.SillHeight + height, Math.Abs(to - from), height);
+    }
+
+    private static bool Overlapping((double From, double To, double Sill, double Head, double Width, double Height) a, (double From, double To, double Sill, double Head, double Width, double Height) b) =>
+        a.From < b.To - 1 && b.From < a.To - 1 && a.Sill < b.Head - 1 && b.Sill < a.Head - 1;
+
+    private static string RoofWindowSize(BimDocument document, RoofWindow window)
+    {
+        var type = document.FindType<RoofWindowType>(window.TypeId);
+        return $"{Size(window.Width ?? type?.Width ?? 0)} x {Size(window.Height ?? type?.Height ?? 0)}mm";
     }
 }

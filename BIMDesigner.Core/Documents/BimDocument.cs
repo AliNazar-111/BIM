@@ -102,6 +102,9 @@ public sealed class ProjectInformation
     /// <summary>How far below the ground as it was the groundwater was found, mm, from the site investigation: what is dug below it is wet. None found at 0 (round 252).</summary>
     public double GroundwaterDepth { get; set; }
 
+    /// <summary>How far below the ground as it was rock was found, mm, from the site investigation: what is dug below it is broken up. None found at 0 (round 260).</summary>
+    public double RockDepth { get; set; }
+
     /// <summary>The ground snow load for a US house, psf - its jurisdiction's, from Table R301.2: what its roof and footings are sized for.</summary>
     public double GroundSnowLoad { get; set; } = 20;
 

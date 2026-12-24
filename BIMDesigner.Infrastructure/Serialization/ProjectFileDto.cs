@@ -1661,6 +1661,7 @@ internal sealed class ProjectInformationDto
     public double FrostDepth { get; set; }
     public double TopsoilDepth { get; set; }
     public double GroundwaterDepth { get; set; }
+    public double RockDepth { get; set; }
     public double GroundSnowLoad { get; set; } = 20;
 
     /// <summary>A UK site's snow zone, 1 to 5; 1 in older files.</summary>

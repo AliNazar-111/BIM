@@ -4246,10 +4246,17 @@ public partial class MainWindow : Window
     private BuiltInCategory? _propertyCategory;
 
     /// <summary>One entry in the panel's category list: "Walls (2)".</summary>
-    private sealed record PropertyCategoryChoice(BuiltInCategory Category, int Count)
+    /// <summary>A choice in the palette's list of what a selection holds: a category and how many of it - or, with none, all of them, by what they have in common.</summary>
+    private sealed record PropertyCategoryChoice(BuiltInCategory? Category, int Count)
     {
-        public override string ToString() => $"{CategoryTitle(Category)} ({Count})";
+        public override string ToString() => Category is { } category ? $"{CategoryTitle(category)} ({Count})" : $"Common ({Count})";
     }
+
+    /// <summary>
+    /// Whether the palette shows a selection of several categories by what they all have - Revit's Common - so one edit changes them all: a
+    /// building surveyed made Existing at once (round 259). Kept while the selection holds more than one category.
+    /// </summary>
+    private bool _propertyCommon;
 
     /// <summary>
     /// Rebuilds the panel for whatever is selected, in the shape of Revit's Properties palette:
@@ -4270,6 +4277,7 @@ public partial class MainWindow : Window
         if (selected.Count == 0)
         {
             _propertyDormer = null;
+            _propertyCommon = false;
             ShowViewProperties();
             return;
         }
@@ -4292,29 +4300,34 @@ public partial class MainWindow : Window
         var category = categories.Any(c => c.Category == _propertyCategory) ? _propertyCategory!.Value : selected[^1].Category;
         _propertyCategory = category;
 
-        var elements = selected.Where(element => element.Category == category).ToList();
+        // Several categories: Common first, all of them by what they share; shown where it was chosen, and forgotten with one category picked.
+        if (categories.Count <= 1) _propertyCommon = false;
+        var common = categories.Count > 1 && _propertyCommon;
+        if (categories.Count > 1) categories.Insert(0, new PropertyCategoryChoice(null, selected.Count));
+        var elements = common ? selected.ToList() : selected.Where(element => element.Category == category).ToList();
         var element = elements[^1];
 
         _loadingOptions = true;
         PropertyCategoryPicker.ItemsSource = categories;
-        PropertyCategoryPicker.SelectedItem = categories.First(c => c.Category == category);
+        PropertyCategoryPicker.SelectedItem = common ? categories[0] : categories.First(c => c.Category == category);
         PropertyCategoryPicker.IsEnabled = true;
         _loadingOptions = false;
 
         var typeIds = elements.Select(e => e.TypeId).Distinct().ToList();
-        var type = typeIds.Count == 1 ? _document.ElementTypes.FirstOrDefault(t => t.Id == typeIds[0]) : null;
+        var type = typeIds.Count == 1 && !common ? _document.ElementTypes.FirstOrDefault(t => t.Id == typeIds[0]) : null;
 
         SelectedTypeImage.Source = TryFindResource(IconFor(element, type)) as System.Windows.Media.ImageSource;
-        SelectedFamilyName.Text = elements.Count == 1 && element is Roof { Dormer: not null } ? "Dormer" : FamilyName(category, type);
-        SelectedTypeName.Text = element is Group shownGroup && elements.Count == 1 ? shownGroup.Name : typeIds.Count > 1 ? "Multiple Types" : type?.Name ?? CategoryTitle(category);
+        SelectedFamilyName.Text = common ? "Multiple Categories" : elements.Count == 1 && element is Roof { Dormer: not null } ? "Dormer" : FamilyName(category, type);
+        SelectedTypeName.Text = common ? $"{categories.Count - 1} categories, {elements.Count} elements"
+            : element is Group shownGroup && elements.Count == 1 ? shownGroup.Name : typeIds.Count > 1 ? "Multiple Types" : type?.Name ?? CategoryTitle(category);
 
         // "Doors" -> "door", so the hint reads naturally for whatever is selected.
         var noun = Singular(CategoryTitle(category)).ToLowerInvariant();
         TypeHint.Text = $"Shared by every {noun} of this type: editing one changes them all.";
 
-        // Only types of the same category can be swapped in: a door cannot become a wall.
+        // Only types of the same category can be swapped in: a door cannot become a wall - nor anything, shown in common.
         var types = _document.ElementTypes
-            .Where(candidate => candidate.Category == category)
+            .Where(candidate => !common && candidate.Category == category)
             .OrderBy(candidate => candidate.Name)
             .ToList();
         _loadingOptions = true;
@@ -4368,7 +4381,8 @@ public partial class MainWindow : Window
     {
         if (_loadingOptions || PropertyCategoryPicker.SelectedItem is not PropertyCategoryChoice choice) return;
 
-        _propertyCategory = choice.Category;
+        _propertyCommon = choice.Category is null;
+        if (choice.Category is { } category) _propertyCategory = category;
         RefreshProperties();
     }
 
@@ -4497,6 +4511,7 @@ public partial class MainWindow : Window
     private static readonly ParameterDefinition FrostDepthParameter = new("Frost Line (US, 0 = none)", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition TopsoilDepthParameter = new("Topsoil Depth (0 = none stripped)", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition GroundwaterDepthParameter = new("Groundwater below Ground (0 = none found)", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Graphics);
+    private static readonly ParameterDefinition RockDepthParameter = new("Rock below Ground (0 = none found)", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition GroundSnowParameter = new("Ground Snow Load (US, psf)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition SeismicSsParameter = new("Seismic Ss (US, g, 0 = none)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Graphics);
     private static readonly ParameterDefinition SeismicS1Parameter = new("Seismic S1 (US, g)", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Graphics);
@@ -4811,6 +4826,13 @@ public partial class MainWindow : Window
             {
                 if (!double.IsFinite(depth) || depth < 0 || depth > 100000) return false;
                 _document.ProjectInformation.GroundwaterDepth = depth;
+                return true;
+            }),
+            // Rock found in the site investigation (round 260): what is dug below it is broken up, extra over.
+            ParameterValue.BindValidated(RockDepthParameter, () => _document.ProjectInformation.RockDepth, (double depth) =>
+            {
+                if (!double.IsFinite(depth) || depth < 0 || depth > 100000) return false;
+                _document.ProjectInformation.RockDepth = depth;
                 return true;
             }),
             ParameterValue.Bind(GroundSnowParameter, () => _document.ProjectInformation.GroundSnowLoad, snow =>

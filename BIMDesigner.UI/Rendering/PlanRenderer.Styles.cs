@@ -28,7 +28,9 @@ public sealed partial class PlanRenderer
         if (!done) return;
         CadLayers.SetElement(drawn, element);
 
+        // Picked, it keeps the selection's colour, full strength: only its dashes say it is taken down (round 260).
         var style = Style(element);
+        if (IsSelected(element)) style = style with { Colour = null, Halftone = false };
         if (style.IsPlain)
         {
             dc.DrawDrawing(drawn);

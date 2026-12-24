@@ -123,6 +123,7 @@ public static partial class ProjectFile
                 FrostDepth = document.ProjectInformation.FrostDepth,
                 TopsoilDepth = document.ProjectInformation.TopsoilDepth,
                 GroundwaterDepth = document.ProjectInformation.GroundwaterDepth,
+                RockDepth = document.ProjectInformation.RockDepth,
                 GroundSnowLoad = document.ProjectInformation.GroundSnowLoad,
                 SnowZone = document.ProjectInformation.SnowZone,
                 RetainedSurcharge = document.ProjectInformation.RetainedSurcharge,
@@ -2070,6 +2071,7 @@ public static partial class ProjectFile
         document.ProjectInformation.FrostDepth = double.IsFinite(dto.Project.FrostDepth) && dto.Project.FrostDepth > 0 ? dto.Project.FrostDepth : 0;
         document.ProjectInformation.TopsoilDepth = double.IsFinite(dto.Project.TopsoilDepth) && dto.Project.TopsoilDepth > 0 ? Math.Min(dto.Project.TopsoilDepth, 2000) : 0;
         document.ProjectInformation.GroundwaterDepth = double.IsFinite(dto.Project.GroundwaterDepth) && dto.Project.GroundwaterDepth > 0 ? dto.Project.GroundwaterDepth : 0;
+        document.ProjectInformation.RockDepth = double.IsFinite(dto.Project.RockDepth) && dto.Project.RockDepth > 0 ? dto.Project.RockDepth : 0;
         document.ProjectInformation.GroundSnowLoad = double.IsFinite(dto.Project.GroundSnowLoad) && dto.Project.GroundSnowLoad >= 0 ? dto.Project.GroundSnowLoad : 20;
         document.ProjectInformation.SnowZone = double.IsFinite(dto.Project.SnowZone) && dto.Project.SnowZone is >= 1 and <= 5 ? dto.Project.SnowZone : 1;
         document.ProjectInformation.RetainedSurcharge = double.IsFinite(dto.Project.RetainedSurcharge) && dto.Project.RetainedSurcharge is >= 0 and <= 100 ? dto.Project.RetainedSurcharge : 5;

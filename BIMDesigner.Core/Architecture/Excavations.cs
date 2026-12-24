@@ -2,6 +2,8 @@ using BIMDesigner.Core.Documents;
 using BIMDesigner.Core.Elements;
 using BIMDesigner.Core.Geometry;
 using BIMDesigner.Core.Materials;
+using BIMDesigner.Core.Mep;
+using BIMDesigner.Core.Views;
 
 namespace BIMDesigner.Core.Architecture;
 
@@ -18,6 +20,20 @@ public sealed record FoundationDig(Element Foundation, string Kind, double Volum
 {
     /// <summary>How deep its backfill is, on average, mm.</summary>
     public double BackfillDepth => BackfillArea > 0 ? Backfill / BackfillArea : 0;
+
+    /// <summary>What was there before and stays in the ground it is dug in - "existing pad foundation" - as NRM2 5.6 states them (round 259).</summary>
+    public IReadOnlyList<string> Obstructions { get; init; } = Array.Empty<string>();
+
+    /// <summary>A floor there before and kept that it is dug under - from the floor's underside, its opening cut in it (round 259) - and how much of it, mm².</summary>
+    public Floor? Through { get; init; }
+
+    public double ThroughArea { get; init; }
+
+    /// <summary>How much of what is dug is rock, below where it was found, mm³ (round 260).</summary>
+    public double InRock { get; init; }
+
+    /// <summary>The services there before and kept in the ground it comes near (round 260).</summary>
+    public IReadOnlyList<ServiceRisk> Services { get; init; } = Array.Empty<ServiceRisk>();
 }
 
 /// <summary>
@@ -32,10 +48,29 @@ public sealed record BedDig(Floor Floor, bool Basement, double Area, double Volu
 {
     /// <summary>How deep the backfill against its walls is, on average, mm.</summary>
     public double BackfillDepth => BackfillArea > 0 ? Backfill / BackfillArea : 0;
+
+    /// <summary>What was there before and stays in the ground it is dug in (round 259).</summary>
+    public IReadOnlyList<string> Obstructions { get; init; } = Array.Empty<string>();
+
+    /// <summary>How much of what is dug is rock, mm³ (round 260).</summary>
+    public double InRock { get; init; }
+
+    /// <summary>The services kept in the ground it comes near (round 260): all of them run alongside, the whole floor's ground dug over them.</summary>
+    public IReadOnlyList<ServiceRisk> Services { get; init; } = Array.Empty<ServiceRisk>();
 }
 
 /// <summary>What the ground about the building is cut down and made up by, where it is graded to its pads and levels (round 252), mm³, mm² and mm.</summary>
-public sealed record OpenDig(Toposurface Surface, double Cut, double Deepest, double BelowWater, double Fill, double FillArea, double FillThickest, double Stripped, double Spread);
+public sealed record OpenDig(Toposurface Surface, double Cut, double Deepest, double BelowWater, double Fill, double FillArea, double FillThickest, double Stripped, double Spread)
+{
+    /// <summary>How much of what is cut is rock, mm³ (round 260).</summary>
+    public double InRock { get; init; }
+}
+
+/// <summary>
+/// A service there before the work and kept in the ground, that a dig comes near (round 260): what it is - "foul water drain" - its size, how deep its top
+/// is below the ground at most where the dig comes near it, mm; how much of it the dig runs alongside, mm, and how many times the dig crosses it.
+/// </summary>
+public sealed record ServiceRisk(string Type, string Size, double Depth, double Alongside, int Across);
 
 /// <summary>
 /// The earthworks for the building (round 252): its topsoil stripped, its floors' formation dug or made
@@ -61,6 +96,12 @@ public sealed record Earthworks(double TopsoilDepth, double GroundwaterDepth, bo
     public double Excavated => Beds.Sum(bed => bed.Volume) + Open.Sum(dig => dig.Cut) + Foundations.Sum(dig => dig.Volume);
 
     public double BelowWater => Beds.Sum(bed => bed.BelowWater) + Open.Sum(dig => dig.BelowWater) + Foundations.Sum(dig => dig.BelowWater);
+
+    /// <summary>How far below the ground as it was rock was found, mm - none at 0 (round 260).</summary>
+    public double RockDepth { get; init; }
+
+    /// <summary>All that is dug in rock, below where it was found, mm³.</summary>
+    public double InRock => Beds.Sum(bed => bed.InRock) + Open.Sum(dig => dig.InRock) + Foundations.Sum(dig => dig.InRock);
 
     /// <summary>What is filled back round the foundations and against a basement's walls, mm³.</summary>
     public double Backfill => Foundations.Sum(dig => dig.Backfill) + Beds.Sum(bed => bed.Backfill);
@@ -91,6 +132,15 @@ public sealed record Earthworks(double TopsoilDepth, double GroundwaterDepth, bo
 /// about it graded - and goes down to its underside; where foundations meet, what they share is dug once,
 /// to the deeper. The ground is the ground as it was surveyed - a toposurface's existing ground, or its spot
 /// levels - and with none modelled, each storey's level.
+///
+/// Only what the work builds is dug for (round 259): a foundation or floor there before it, kept, is not dug again - where a new dig
+/// meets one, or an existing manhole or inspection chamber, it is an obstruction in the ground, stated; one taken down goes with the
+/// demolition, to its lowest level. A new foundation under a floor kept is dug from the floor's underside, no topsoil stripped there.
+///
+/// Rock found below the ground (round 260): what is dug below it is broken up. And the services there before and kept in the ground -
+/// pipes and conduits under it, not in a basement - that a dig comes within half a metre of, their tops above its bottom: a foundation's
+/// trench or pit crossing one where it meets it over a short way, running alongside it where it meets it over a long one; a floor's ground
+/// dug out over one, alongside it all the way.
 /// </summary>
 public static class Excavations
 {
@@ -99,6 +149,9 @@ public static class Excavations
 
     /// <summary>How far the ground is moved before it counts as regraded - and its topsoil stripped - mm.</summary>
     public const double Regraded = 25;
+
+    /// <summary>How near a dig a service kept in the ground comes before it is at risk, mm (round 260).</summary>
+    public const double ServiceReach = 500;
 
     private const double Cell = 250;
     private const int Sub = 10;
@@ -116,19 +169,28 @@ public static class Excavations
 
     private sealed record Shape(IReadOnlyList<Point2D> Outline, BoundingBox2D Box);
 
+    /// <summary>A floor there before the work and kept: its outline anticlockwise, and its underside, mm.</summary>
+    private sealed record KeptFloor(Floor Floor, IReadOnlyList<Point2D> Outline, BoundingBox2D Box, double Formation);
+
+    /// <summary>Something there before the work and kept, in the ground: what it is, its outline in plan, its underside and its top, mm.</summary>
+    private sealed record Obstacle(string Said, IReadOnlyList<Point2D> Outline, BoundingBox2D Box, double Bottom, double Top);
+
+    /// <summary>A pipe or conduit there before the work and kept: what it is, its size, its centre line's ends, half its outside, and the ground storey's level - the ground where none is modelled.</summary>
+    private sealed record Service(string Type, string Size, Point3D A, Point3D B, double Radius, double Level, BoundingBox2D Box);
+
     /// <summary>The earthworks for the whole building.</summary>
     public static Earthworks Of(BimDocument document)
     {
         var site = new Site(document);
-        var foundations = document.Elements.Where(Footings.IsFoundation).Where(element => element is not Pile)
+        var foundations = document.Elements.Where(Footings.IsFoundation).Where(element => element is not Pile && Phasing.Built(element))
             .Select(foundation => Dig(site, foundation)).Where(dig => dig is not null).Select(dig => dig!).ToList();
         return new Earthworks(site.Topsoil, site.Water, site.Surfaces.Count > 0, site.Beds.Select(bed => Under(site, bed)).ToList(),
-            site.Surfaces.Select(surface => About(site, surface)).Where(dig => dig is not null).Select(dig => dig!).ToList(), foundations);
+            site.Surfaces.Select(surface => About(site, surface)).Where(dig => dig is not null).Select(dig => dig!).ToList(), foundations) { RockDepth = site.Rock };
     }
 
-    /// <summary>What is dug for one foundation; none for one that is not dug for, or a pile, bored.</summary>
+    /// <summary>What is dug for one foundation; none for one that is not dug for - a pile, bored, or one there before the work.</summary>
     public static FoundationDig? For(BimDocument document, Element foundation) =>
-        foundation is Pile || !Footings.IsFoundation(foundation) ? null : Dig(new Site(document), foundation);
+        foundation is Pile || !Footings.IsFoundation(foundation) || !Phasing.Built(foundation) ? null : Dig(new Site(document), foundation);
 
     // ---- the ground, and what stands in it -----------------------------------------------------------
 
@@ -139,12 +201,13 @@ public static class Excavations
             Document = document;
             Topsoil = Math.Max(0, document.ProjectInformation.TopsoilDepth);
             Water = Math.Max(0, document.ProjectInformation.GroundwaterDepth);
+            Rock = Math.Max(0, document.ProjectInformation.RockDepth);
             Surfaces = document.All<Toposurface>().Where(surface => surface.Points.Count >= 3).ToList();
             Beds = BedsOf(document, Surfaces);
             var pieces = new List<Piece>();
             var stems = new List<Shape>();
             var order = 0;
-            foreach (var foundation in document.Elements.Where(Footings.IsFoundation).Where(element => element is not Pile))
+            foreach (var foundation in document.Elements.Where(Footings.IsFoundation).Where(element => element is not Pile && Phasing.Built(element)))
             {
                 foreach (var (outline, bottom, top, level) in PiecesOf(document, foundation))
                 {
@@ -157,15 +220,102 @@ public static class Excavations
 
             Pieces = pieces;
             Stems = stems;
+            Obstacles = ObstaclesOf(document);
+            Services = ServicesOf(document);
+            Floors = document.All<Floor>().Where(floor => floor.Boundary.Count >= 3 && Phasing.Kept(floor)).Select(floor =>
+            {
+                IReadOnlyList<Point2D> outline = Polygon2D.SignedArea(floor.Boundary) < 0 ? floor.Boundary.Reverse().ToList() : floor.Boundary.ToList();
+                return new KeptFloor(floor, outline, BoundingBox2D.Around(outline), floor.GetBottomElevation(document));
+            }).ToList();
+        }
+
+        /// <summary>The floors there before the work and kept.</summary>
+        public IReadOnlyList<KeptFloor> Floors { get; }
+
+        /// <summary>The floor kept over a point - the lowest, where they lie one over another - or none.</summary>
+        public KeptFloor? KeptAt(Point2D at)
+        {
+            KeptFloor? found = null;
+            foreach (var floor in Floors)
+                if (Within(floor.Box, at) && Polygon2D.Contains(floor.Outline, at) && (found is null || floor.Formation < found.Formation)) found = floor;
+            return found;
         }
 
         public BimDocument Document { get; }
         public double Topsoil { get; }
         public double Water { get; }
+        public double Rock { get; }
         public IReadOnlyList<Toposurface> Surfaces { get; }
         public IReadOnlyList<Bed> Beds { get; }
         public IReadOnlyList<Piece> Pieces { get; }
         public IReadOnlyList<Shape> Stems { get; }
+        public IReadOnlyList<Obstacle> Obstacles { get; }
+        public IReadOnlyList<Service> Services { get; }
+
+        /// <summary>
+        /// The services kept in the ground a dig comes near: point by point along each, a tenth of a metre apart, where it is in the ground - not in a
+        /// basement - within <see cref="ServiceReach"/> of the dig in plan and its top above the dig's bottom. Each stretch it comes near over is a crossing
+        /// where it is no longer than <paramref name="crossing"/>, run alongside where longer.
+        /// </summary>
+        public IReadOnlyList<ServiceRisk> Risks(IReadOnlyList<(IReadOnlyList<Point2D> Outline, BoundingBox2D Box, double Bottom)> digs, double crossing)
+        {
+            if (Services.Count == 0 || digs.Count == 0) return Array.Empty<ServiceRisk>();
+            var reach = digs.Select(dig => dig.Box).Aggregate((a, b) => a.Include(b)).Expand(ServiceReach);
+            var found = new List<ServiceRisk>();
+            foreach (var service in Services.Where(service => Overlap(service.Box, reach)))
+            {
+                var (a, b) = (new Point2D(service.A.X, service.A.Y), new Point2D(service.B.X, service.B.Y));
+                var count = Math.Max(1, (int)Math.Ceiling(a.DistanceTo(b) / Step));
+                var each = Math.Sqrt(Math.Pow(a.DistanceTo(b), 2) + Math.Pow(service.B.Z - service.A.Z, 2)) / count;
+                double stretch = 0, alongside = 0, deepest = 0;
+                var across = 0;
+                void Close()
+                {
+                    if (stretch <= 0) return;
+                    if (stretch > crossing) alongside += stretch;
+                    else across++;
+                    stretch = 0;
+                }
+
+                for (var k = 0; k < count; k++)
+                {
+                    var t = (k + 0.5) / count;
+                    var at = a + (b - a) * t;
+                    var top = service.A.Z + (service.B.Z - service.A.Z) * t + service.Radius;
+                    var ground = Original(at, service.Level);
+                    var near = top < ground - 1 && !Drainage.InBasement(Document, Point3D.On(at, top - service.Radius))
+                        && digs.Any(dig => top > dig.Bottom + 1 && Within(dig.Box.Expand(ServiceReach), at) && Reaches(dig.Outline, at));
+                    if (!near)
+                    {
+                        Close();
+                        continue;
+                    }
+
+                    stretch += each;
+                    deepest = Math.Max(deepest, ground - top);
+                }
+
+                Close();
+                if (alongside > 0 || across > 0) found.Add(new ServiceRisk(service.Type, service.Size, deepest, alongside, across));
+            }
+
+            return found;
+        }
+
+        /// <summary>Whether a point is in an outline or within <see cref="ServiceReach"/> of it.</summary>
+        private static bool Reaches(IReadOnlyList<Point2D> outline, Point2D at)
+        {
+            if (Polygon2D.Contains(outline, at)) return true;
+            for (var i = 0; i < outline.Count; i++)
+                if (Line2D.DistanceFromSegment(at, outline[i], outline[(i + 1) % outline.Count]) <= ServiceReach) return true;
+            return false;
+        }
+
+        /// <summary>What is kept in the ground a dig meets: in its outline, below where it starts and above its bottom - in order, each once.</summary>
+        public IReadOnlyList<string> In(IEnumerable<(IReadOnlyList<Point2D> Outline, BoundingBox2D Box, double Bottom, double Start)> digs) =>
+            digs.SelectMany(dig => Obstacles.Where(obstacle => obstacle.Top > dig.Bottom + 1 && obstacle.Bottom < dig.Start - 1 && Overlap(obstacle.Box, dig.Box)
+                    && Meet(dig.Outline, obstacle.Outline)).Select(obstacle => obstacle.Said))
+                .Distinct().OrderBy(said => said, StringComparer.Ordinal).ToList();
 
         /// <summary>The ground as it was over a point: the existing ground surveyed, or the level given where there is none.</summary>
         public double Original(Point2D at, double level)
@@ -195,6 +345,7 @@ public static class Excavations
         {
             var ground = Original(at, level) - Topsoil;
             if (bed is not null) return Math.Min(ground, bed.Formation);
+            if (KeptAt(at) is { } kept) return Math.Min(Original(at, level), kept.Formation);
             foreach (var surface in Surfaces)
                 if (Terrains.HeightAt(Document, surface, at) is { } graded) return Math.Min(ground, graded);
             return ground;
@@ -214,13 +365,102 @@ public static class Excavations
     }
 
     /// <summary>
+    /// What was there before the work and stays in the ground: foundations - each piece of them - and piles, and the manholes and inspection
+    /// chambers of drains, from their invert up to their cover.
+    /// </summary>
+    private static IReadOnlyList<Obstacle> ObstaclesOf(BimDocument document)
+    {
+        var found = new List<Obstacle>();
+        void Add(string said, IReadOnlyList<Point2D> outline, double bottom, double top)
+        {
+            if (outline.Count >= 3 && top > bottom) found.Add(new Obstacle(said, outline, BoundingBox2D.Around(outline), bottom, top));
+        }
+
+        foreach (var foundation in document.Elements.Where(Footings.IsFoundation).Where(Phasing.Kept))
+        {
+            if (foundation is Pile pile)
+            {
+                var head = Piles.Head(document, pile);
+                Add("existing pile", Piles.Circle(Piles.Position(document, pile), pile.Diameter / 2), head - pile.Length, head);
+                continue;
+            }
+
+            foreach (var (outline, bottom, top, _) in PiecesOf(document, foundation)) Add($"existing {ThingOf(foundation)}", outline, bottom, top);
+        }
+
+        foreach (var access in document.All<Component>().Where(Phasing.Kept))
+        {
+            if (document.FindType<ComponentType>(access.TypeId) is not { Form: ComponentForm.DrainAccess, Access: DrainAccessKind.Manhole or DrainAccessKind.InspectionChamber } type) continue;
+            var (cos, sin) = (Math.Cos(access.Rotation * Math.PI / 180), Math.Sin(access.Rotation * Math.PI / 180));
+            var outline = new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) }.Select(corner =>
+            {
+                var (x, y) = (corner.Item1 * type.Width / 2, corner.Item2 * type.Depth / 2);
+                return new Point2D(access.Location.X + x * cos - y * sin, access.Location.Y + x * sin + y * cos);
+            }).ToList();
+            var (cover, invert) = Drainage.Levels(document, access) is { } levels
+                ? levels
+                : ((document.FindLevel(access.LevelId)?.Elevation ?? 0) + access.Elevation, (document.FindLevel(access.LevelId)?.Elevation ?? 0) + access.Elevation - Math.Max(type.Height, 600));
+            Add(type.Access == DrainAccessKind.Manhole ? "existing manhole" : "existing inspection chamber", outline, invert, cover);
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// The pipes and conduits there before the work and kept, that run along - not up - as services in the ground may: which are in it is seen point
+    /// by point, against the ground surveyed or, where none is modelled, the ground storey's level - not their own storey's, which a pipe hung in a
+    /// ceiling void is under.
+    /// </summary>
+    private static IReadOnlyList<Service> ServicesOf(BimDocument document)
+    {
+        var found = new List<Service>();
+        var ground = Escape.Ground(document);
+        void Add(string type, string size, (Point3D Start, Point3D End) ends, double outside)
+        {
+            var (a, b) = (new Point2D(ends.Start.X, ends.Start.Y), new Point2D(ends.End.X, ends.End.Y));
+            if (a.DistanceTo(b) < 1) return;
+            found.Add(new Service(type, size, ends.Start, ends.End, outside / 2, ground, BoundingBox2D.Around(new[] { a, b })));
+        }
+
+        foreach (var pipe in document.All<Pipe>().Where(Phasing.Kept))
+        {
+            var kind = pipe.Kind.Title().ToLowerInvariant();
+            Add(Drainage.IsDrainage(pipe.Kind) ? $"{kind} drain" : $"{kind} pipe", SizeSaid(pipe.SizeName(document.FindType<PipeType>(pipe.TypeId))), pipe.Ends(document), pipe.Diameter + 2 * Math.Max(0, pipe.Insulation));
+        }
+
+        foreach (var conduit in document.All<Conduit>().Where(Phasing.Kept))
+        {
+            var size = conduit.Size(document);
+            Add("cable duct", SizeSaid(size.Name), conduit.Ends(document), size.Outside);
+        }
+
+        return found;
+    }
+
+    /// <summary>A size's name as a description states it: "110mm" for "110 x 3.2", a trade size as it is.</summary>
+    private static string SizeSaid(string name)
+    {
+        var size = name.IndexOf(" x ", StringComparison.Ordinal) is var at and > 0 ? name[..at] : name;
+        return double.TryParse(size, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _) ? $"{size}mm" : size;
+    }
+
+    /// <summary>Whether two outlines in plan share more than a sliver - 0.01 m².</summary>
+    private static bool Meet(IReadOnlyList<Point2D> a, IReadOnlyList<Point2D> b)
+    {
+        const double sliver = 1e4;
+        if (Convex(b)) return Area(PlacedLoads.ClipToConvex(a, b)) > sliver;
+        if (Convex(a)) return Area(PlacedLoads.ClipToConvex(b, a)) > sliver;
+        return a.Any(point => Polygon2D.Contains(b, point)) || b.Any(point => Polygon2D.Contains(a, point));
+    }
+
+    /// <summary>
     /// The floors the building stands on: with ground modelled, those on its storey and below it - a
     /// basement's; with none, those on the lowest storey that has any.
     /// </summary>
     private static IReadOnlyList<Bed> BedsOf(BimDocument document, IReadOnlyList<Toposurface> surfaces)
     {
         double Elevation(Guid levelId) => document.FindLevel(levelId)?.Elevation ?? 0;
-        var floors = document.All<Floor>().Where(floor => floor.Boundary.Count >= 3).ToList();
+        var floors = document.All<Floor>().Where(floor => floor.Boundary.Count >= 3 && Phasing.Built(floor)).ToList();
         var beds = new List<Bed>();
         if (surfaces.Count > 0)
         {
@@ -351,6 +591,17 @@ public static class Excavations
         _ => "foundations"
     };
 
+    /// <summary>One foundation, as an obstruction names it: "pad foundation".</summary>
+    private static string ThingOf(Element foundation) => foundation switch
+    {
+        WallFooting => "strip foundation",
+        PadFooting => "pad foundation",
+        GroundBeam => "ground beam",
+        RaftFoundation => "raft foundation",
+        Pile => "pile",
+        _ => "foundation"
+    };
+
     /// <summary>How far apart a foundation's trench or pit faces stand: across a strip or a beam, the lesser side of a pad, across a raft's thickened edge - its narrower way where it has none.</summary>
     private static double Opposing(BimDocument document, Element foundation) => foundation switch
     {
@@ -378,12 +629,19 @@ public static class Excavations
         var near = site.Pieces.Where(piece => Overlap(piece.Box, reach)).ToList();
         var stems = site.Stems.Where(stem => Overlap(stem.Box, reach)).ToList();
 
-        double volume = 0, deepest = 0, wet = 0, backfill = 0, backfillArea = 0, stripped = 0, spread = 0, reduced = 0, dug = 0;
+        double volume = 0, deepest = 0, wet = 0, backfill = 0, backfillArea = 0, stripped = 0, spread = 0, reduced = 0, dug = 0, through = 0, rock = 0;
+        Floor? kept = null;
 
         void Take(Piece piece, Point2D at, double area, double stemArea, double start)
         {
             var bed = site.BedAt(at);
-            if (bed is null && site.Topsoil > 0)
+            var floor = bed is null ? site.KeptAt(at) : null;
+            if (floor is not null)
+            {
+                kept ??= floor.Floor;
+                through += area;
+            }
+            else if (bed is null && site.Topsoil > 0)
             {
                 stripped += area;
                 spread += Math.Max(0, area - stemArea);
@@ -395,6 +653,7 @@ public static class Excavations
             dug += area;
             deepest = Math.Max(deepest, depth);
             if (site.Water > 0) wet += area * Math.Max(0, Math.Min(start, site.Original(at, piece.Level) - site.Water) - piece.Bottom);
+            if (site.Rock > 0) rock += area * Math.Max(0, Math.Min(start, site.Original(at, piece.Level) - site.Rock) - piece.Bottom);
             var over = start - Math.Max(piece.Top, piece.Bottom);
             if (over > 0 && area - stemArea > 0)
             {
@@ -437,7 +696,7 @@ public static class Excavations
                 var at = new Point2D(square.MinX + (a + 0.5) * small, square.MinY + (b + 0.5) * small);
                 if (site.Owner(at, here) is not { } owner || !ReferenceEquals(owner.Foundation, foundation)) continue;
                 var under = site.BedAt(at);
-                var key = (owner.Level, under?.Floor.Id ?? Guid.Empty);
+                var key = (owner.Level, under?.Floor.Id ?? (under is null ? site.KeptAt(at)?.Floor.Id : null) ?? Guid.Empty);
                 if (!starts.TryGetValue(key, out var start)) starts[key] = start = site.Start(square.Centre, owner.Level, under);
                 Take(owner, at, small * small, site.InStem(at, stemsHere) ? small * small : 0, start);
             }
@@ -465,8 +724,13 @@ public static class Excavations
                     }
                 }
 
-        return new FoundationDig(foundation, KindOf(foundation), volume, deepest, wet, backfill, backfillArea, faces, Opposing(site.Document, foundation), stripped, spread,
-            dug > 0 && reduced > dug / 2);
+        var obstructions = volume > 0
+            ? site.In(own.Select(piece => (piece.Outline, piece.Box, piece.Bottom, site.Start(Polygon2D.Centroid(piece.Outline, piece.Box.Centre), piece.Level))))
+            : Array.Empty<string>();
+        var opposing = Opposing(site.Document, foundation);
+        var services = volume > 0 ? site.Risks(own.Select(piece => (piece.Outline, piece.Box, piece.Bottom)).ToList(), 2 * (opposing + 2 * ServiceReach)) : Array.Empty<ServiceRisk>();
+        return new FoundationDig(foundation, KindOf(foundation), volume, deepest, wet, backfill, backfillArea, faces, opposing, stripped, spread,
+            dug > 0 && reduced > dug / 2) { Obstructions = obstructions, Through = kept, ThroughArea = through, InRock = rock, Services = services };
     }
 
     // ---- under the building's floors -------------------------------------------------------------------
@@ -479,7 +743,7 @@ public static class Excavations
     private static BedDig Under(Site site, Bed bed)
     {
         const double square = 500;
-        double area = 0, volume = 0, deepest = 0, wet = 0, fill = 0, fillArea = 0, thickest = 0, backfill = 0, backfillArea = 0;
+        double area = 0, volume = 0, deepest = 0, wet = 0, fill = 0, fillArea = 0, thickest = 0, backfill = 0, backfillArea = 0, rock = 0;
         var (i0, i1) = ((int)Math.Floor(bed.Box.MinX / square), (int)Math.Floor(bed.Box.MaxX / square));
         var (j0, j1) = ((int)Math.Floor(bed.Box.MinY / square), (int)Math.Floor(bed.Box.MaxY / square));
         for (var i = i0; i <= i1; i++)
@@ -499,6 +763,7 @@ public static class Excavations
                 volume += piece * depth;
                 deepest = Math.Max(deepest, depth);
                 if (site.Water > 0) wet += piece * Math.Max(0, Math.Min(ground, original - site.Water) - bed.Formation);
+                if (site.Rock > 0) rock += piece * Math.Max(0, Math.Min(ground, original - site.Rock) - bed.Formation);
                 if (bed.Built is { } built && piece - Area(PlacedLoads.ClipToConvex(built, corners)) is var ring and > 1)
                 {
                     backfill += ring * depth;
@@ -531,8 +796,13 @@ public static class Excavations
                 }
             }
 
+        var middle = Polygon2D.Centroid(bed.Outline, bed.Box.Centre);
+        var obstructions = volume > 0
+            ? site.In(new[] { (bed.Outline, bed.Box, bed.Formation, site.Original(middle, bed.Level) - site.Topsoil) })
+            : Array.Empty<string>();
+        var services = volume > 0 ? site.Risks(new[] { (bed.Outline, bed.Box, bed.Formation) }, 0) : Array.Empty<ServiceRisk>();
         return new BedDig(bed.Floor, bed.Basement, site.Topsoil > 0 ? area : 0, volume, deepest, wet, faces, Math.Min(bed.Box.Width, bed.Box.Height), fill, fillArea, thickest,
-            backfill, backfillArea);
+            backfill, backfillArea) { Obstructions = obstructions, InRock = rock, Services = services };
     }
 
     // ---- the ground about the building -------------------------------------------------------------------
@@ -548,13 +818,13 @@ public static class Excavations
         if (Terrains.Grid(site.Document, surface) is not { } grid) return null;
         var pads = SitePads.On(site.Document, surface.LevelId).Where(pad => pad.Boundary.Count >= 3).ToList();
         var area = grid.Cell * grid.Cell;
-        double cut = 0, deepest = 0, wet = 0, fill = 0, fillArea = 0, thickest = 0, stripped = 0, spread = 0;
+        double cut = 0, deepest = 0, wet = 0, fill = 0, fillArea = 0, thickest = 0, stripped = 0, spread = 0, rock = 0;
         for (var i = 0; i < grid.Across; i++)
         for (var j = 0; j < grid.Up; j++)
         {
             if (!grid.Worked[i, j] || grid.Under[i, j] != Terrains.GroundUnder.Open || grid.Before[i, j] is not { } before || grid.After[i, j] is not { } after) continue;
             var at = grid.Centre(i, j);
-            if (site.BedAt(at) is not null) continue;
+            if (site.BedAt(at) is not null || site.KeptAt(at) is not null) continue;
             var pad = pads.FirstOrDefault(each => Polygon2D.Contains(each.Boundary, at));
             if (pad is null && Math.Abs(after - before) <= Regraded) continue;
 
@@ -574,6 +844,7 @@ public static class Excavations
                 cut -= change * area;
                 deepest = Math.Max(deepest, -change);
                 if (site.Water > 0) wet += area * Math.Max(0, Math.Min(from, before - site.Water) - after);
+                if (site.Rock > 0) rock += area * Math.Max(0, Math.Min(from, before - site.Rock) - after);
             }
             else if (change > 0)
             {
@@ -583,7 +854,7 @@ public static class Excavations
             }
         }
 
-        return new OpenDig(surface, cut, deepest, wet, fill, fillArea, thickest, stripped, spread);
+        return new OpenDig(surface, cut, deepest, wet, fill, fillArea, thickest, stripped, spread) { InRock = rock };
     }
 
     // ---- small things --------------------------------------------------------------------------------

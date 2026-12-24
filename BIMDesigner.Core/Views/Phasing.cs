@@ -114,6 +114,15 @@ public static class Phasing
         return created == view ? PhaseStatus.New : PhaseStatus.Existing;
     }
 
+    /// <summary>Whether the work builds an element: new in it, or put up in it for a while - what the bill measures as new work (round 259).</summary>
+    public static bool Built(Element element) => StatusIn(element, DesignPhase.New) is PhaseStatus.New or PhaseStatus.Temporary;
+
+    /// <summary>Whether the work takes down an element that was there before it - what is demolished or altered.</summary>
+    public static bool TakenDown(Element element) => StatusIn(element, DesignPhase.New) == PhaseStatus.Demolished;
+
+    /// <summary>Whether an element was there before the work and stays through it.</summary>
+    public static bool Kept(Element element) => StatusIn(element, DesignPhase.New) == PhaseStatus.Existing;
+
     /// <summary>How a phase filter shows an element of a status.</summary>
     public static PhaseDisplay Display(PhaseFilter filter, PhaseStatus status) => (filter, status) switch
     {
