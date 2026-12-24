@@ -456,7 +456,13 @@ public enum ComponentForm
     VavBox,
 
     /// <summary>A return air grille in the ceiling: the room's air drawn back through it to the air handling unit (round 244).</summary>
-    ReturnTerminal
+    ReturnTerminal,
+
+    /// <summary>
+    /// A heat interface unit: where a home takes its heat from a heat network - the network's water through its plate heat exchanger, heating the home's hot
+    /// water as it is drawn - its standing loss what SAP counts against it (SAP 10.3 4.3; Approved Document L 2026, 5.30; round 258).
+    /// </summary>
+    HeatInterfaceUnit
 }
 
 /// <summary>
@@ -1203,6 +1209,13 @@ public sealed class ComponentType : ElementType
         if (Form == ComponentForm.ChilledBeam)
             yield return ParameterValue.BindScaled(ComponentTypeParameters.PrimaryAir, ComponentTypeParameters.PrimaryAirCfm, ComponentTypeParameters.CfmPerLitreSecond, 0,
                 () => Airflow, v => NotNegative(v, x => Airflow = x));
+        // A heat interface unit: the most heat it passes on to the hot water, and its standing loss as tested (round 258).
+        if (Form == ComponentForm.HeatInterfaceUnit)
+        {
+            yield return ParameterValue.BindScaled(ComponentTypeParameters.HeatOutput, ComponentTypeParameters.HeatOutputBtu, Units.BtuPerHourPerWatt, 0,
+                () => HeatOutput, v => NotNegative(v, x => HeatOutput = x));
+            yield return ParameterValue.BindValidated(ComponentTypeParameters.StandingLoss, () => StandingLoss, v => NotNegative(v, x => StandingLoss = x));
+        }
         if (Form == ComponentForm.HotWaterCylinder)
         {
             yield return ParameterValue.BindScaled(ComponentTypeParameters.CoilOutput, ComponentTypeParameters.CoilOutputBtu, Units.BtuPerHourPerWatt, 0,

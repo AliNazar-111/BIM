@@ -523,7 +523,7 @@ public static class SapSurvey
         var chimneys = document.All<Chimney>().Count(chimney => name.Length == 0 || Mine(Beside(building, chimney)));
         if (chimneys > 0) notes.Add($"{chimneys} chimney{(chimneys == 1 ? " is" : "s are")} taken as open, 80 m³/h each - Approved Document L 2026 asks for no chimney or flue without an appliance.");
 
-        var (heating, source) = HeatingOf(building, name, heated, fittings, notes);
+        var (heating, source, network) = HeatingOf(building, name, heated, fittings, notes);
         var showers = new List<SapShower>();
         var baths = 0;
         double lumens = 0, watts = 0;
@@ -541,9 +541,9 @@ public static class SapSurvey
         }
 
         if (lumens <= 0) notes.Add("No fixed lights are drawn: SAP's allowance for a home without them is taken (L5b), at 21.3 lm/W.");
-        var hotWater = HotWaterOf(building, fittings, heating, notes);
+        (var hotWater, network) = HotWaterOf(building, fittings, heating, network, notes);
 
-        var cooling = source is { } cooler && document.FindType<ComponentType>(cooler.TypeId) is { CoolingOutput: > 0 };
+        var cooling = heating.Source != SapHeatSource.HeatNetwork && source is { } cooler && document.FindType<ComponentType>(cooler.TypeId) is { CoolingOutput: > 0 };
         if (cooling) notes.Add("The heat pump cools as well: the whole home is taken as cooled, at SAP's SEER for an unknown class, 4.3 (Table 10c).");
 
         // A flat: another part of the building over it or under it. A home named in its rooms is told by that; one on its own by what is set.
@@ -558,14 +558,14 @@ public static class SapSurvey
             Elements = elements, Junctions = junctions, YValue = settings.YValue, ThermalMass = thermalMass,
             ShelteredSides = Math.Max(settings.ShelteredSides, between), Overshading = settings.Overshading, AirPermeability = project.AirPermeability,
             Ventilation = ventilation, SpecificFanPower = fanPower, HeatRecovery = recovery, CentralExtract = central, OpenChimneys = chimneys, IntermittentFans = fans,
-            Heating = heating, HotWater = hotWater, Showers = showers, Baths = baths, WaterTarget = true,
+            Heating = heating, HotWater = hotWater, Network = network, Showers = showers, Baths = baths, WaterTarget = true,
             WasteWaterRecovery = settings.WasteWaterRecovery, WasteWaterUtilisation = settings.WasteWaterUtilisation,
             LightingLumens = lumens, LightingWatts = watts,
             CooledFraction = cooling ? 1 : 0, Seer = cooling ? 4.3 : 0
         };
 
         // A heat pump with no cylinder drawn: one sized to the hot water used, its loss as for one not specified.
-        if (heating.Source == SapHeatSource.HeatPump && hotWater.CylinderVolume <= 0)
+        if (heating.Source == SapHeatSource.HeatPump && hotWater is { Heater: SapWaterHeater.MainSystem, CylinderVolume: <= 0 })
         {
             var sized = Math.Round(SapCalculation.HotWaterDemand(rated).OrderBy(litres => litres).ElementAt(8));
             rated = rated with { HotWater = hotWater with { CylinderVolume = sized, HeatPumpInUse = 0.60 } };
@@ -791,13 +791,17 @@ public static class SapSurvey
         return (SapVentilation.Extract, power, 0, intermittent, central is not null);
     }
 
-    /// <summary>What heats the home - its heat pump or boiler, or electric heaters where none is drawn - with its efficiencies, emitters and controls.</summary>
-    private static (SapHeating Heating, Component? Source) HeatingOf(
+    /// <summary>
+    /// What heats the home - its heat pump or boiler, or electric heaters where none is drawn - with its efficiencies, emitters and controls; or, where what
+    /// feeds its heating zone heats other homes too, the heat network it is on (round 258), its controls Table 4e's group 3 by how the heat is charged.
+    /// </summary>
+    private static (SapHeating Heating, Component? Source, SapHeatNetwork? Network) HeatingOf(
         SapBuilding building, string name, List<RoomHeatLoss> heated, IReadOnlyList<(Component Piece, ComponentType Type, Room? Room)> fittings, List<string> notes)
     {
-        // The zones its radiators are on and what feeds them - an outside unit stands in no room of its own - or a heat pump or a boiler in it.
+        // The zones its radiators are on and what feeds them - an outside unit stands in no room of its own - or a heat pump or a boiler in it. A heat
+        // interface unit on a zone heats the home only through emitters of its own on it: alone, it gives the hot water.
         var document = building.Document;
-        var pieces = fittings.Select(entry => entry.Piece).ToHashSet();
+        var pieces = fittings.Where(entry => entry.Type.Form != ComponentForm.HeatInterfaceUnit).Select(entry => entry.Piece).ToHashSet();
         var zoned = document.All<MepSystem>().Where(system => system.Kind == SystemKind.Heating).ToList();
         var on = zoned.Where(system => name.Length == 0 || MepSystems.MembersOf(document, system).Any(pieces.Contains)).ToList();
         var sources = on.Select(zone => MepSystems.SourceOf(document, zone)).OfType<Component>()
@@ -812,11 +816,10 @@ public static class SapSurvey
                 && (entry.Room is null || building.HomeOf(entry.Room) < 0) && zoned.All(system => system.SourceId != entry.Piece.Id)).Type?.Name;
             if (loose is not null) notes.Add($"{loose} stands outside the homes and feeds no heating zone, so which home it heats is not known: put {name}'s radiators on a zone it feeds if it is this one.");
             notes.Add($"No heat pump or boiler is drawn{(name.Length == 0 ? string.Empty : $" for {name}")}: direct-acting electric heaters with their own thermostats are taken, as SAP does for a new home with no heating given (9.1).");
-            return (new SapHeating(SapHeatSource.DirectElectric, "Direct-acting electric heaters") { ControlType = 3, Controls = "Appliance thermostats" }, null);
+            return (new SapHeating(SapHeatSource.DirectElectric, "Direct-acting electric heaters") { ControlType = 3, Controls = "Appliance thermostats" }, null, null);
         }
 
-        if (Serves(building, source!, SystemKind.Heating) is > 1 and var homes)
-            notes.Add($"{type.Name} heats {homes} homes: a communal heat network, whose pipes' losses SAP works on a worksheet of its own (9b to 12b), against a notional home on a network too. That is not done here - it is taken as this home's own.");
+        var homes = Serves(building, source!, SystemKind.Heating);
 
         // Its emitters and controls: thermostats in its rooms, its zones, radiators with TRVs or floors heated.
         var warm = heated.Select(room => room.Room).ToHashSet();
@@ -833,6 +836,28 @@ public static class SapSurvey
         if (thermostats == 0) notes.Add("No room thermostat is drawn in the heated rooms: the heating is taken as timed only, its rooms warmer for it (Table 4e).");
         var responsiveness = floorHeated > heated.Sum(room => room.Area) / 2 ? 0.75 : 1.0;
 
+        // A heat network: Table 4e's group 3, its controls with how the heat is charged, and Table 4c(3)'s factor on the heat for them.
+        if (homes > 1)
+        {
+            var byUse = document.ProjectInformation.Energy.NetworkChargedByUse;
+            var (kind, adjustment, factor, said) = thermostats >= 2 && (zones >= 2 || !radiators) ? (byUse ? 3 : 2, 0.0, byUse ? 1.0 : 1.05, "programmer and at least two room thermostats")
+                : thermostats >= 1 && radiators ? (byUse ? 3 : 2, 0.0, byUse ? 1.0 : 1.05, "room thermostat and TRVs")
+                : thermostats == 1 ? (byUse ? 2 : 1, 0.0, 1.05, "programmer and room thermostat")
+                : (1, 0.3, 1.10, "programmer, no room thermostat");
+            if (thermostats == 0 && byUse)
+            {
+                notes.Add("Heat charged by use wants a room thermostat to go with it: with none, Table 4e's flat rate charging with a programmer and no room thermostat is taken.");
+                byUse = false;
+            }
+
+            var network = NetworkFrom(building, type, homes, notes) with { SpaceFactor = factor };
+            return (new SapHeating(SapHeatSource.HeatNetwork, $"Heat network from {type.Name}")
+            {
+                ControlType = kind, TemperatureAdjustment = adjustment, Controls = $"{(byUse ? "Charging linked to use" : "Flat rate charging")}, {said}",
+                Responsiveness = responsiveness, RoomThermostat = thermostats > 0
+            }, source, network);
+        }
+
         var heating = new SapHeating(heatPump ? SapHeatSource.HeatPump : SapHeatSource.GasBoiler, type.Name)
         {
             Output = type.HeatOutput, Combi = !heatPump && type.HotWater == BoilerHotWater.Combi, ControlType = control, Controls = controls,
@@ -845,48 +870,131 @@ public static class SapSurvey
                 ? $"{type.Name}'s seasonal efficiencies are not given: SAP's default for an air source heat pump, 170%, is taken (Table 4a) - its PCDB figures are wanted."
                 : $"{type.Name}'s seasonal efficiencies are not given: SAP's defaults for a condensing gas boiler, 84% heating and {heating.WaterEfficiency:0}% hot water, are taken (Table 4b).");
         if (!heatPump) notes.Add($"{type.Name} is taken to burn mains gas.");
-        return (heating, source);
+        return (heating, source, null);
     }
 
-    /// <summary>A shower's flow where its own is not given (Table J4): 11 l/min from a combi or an unvented cylinder, 9 otherwise.</summary>
-    private static double DefaultShowerFlow(IReadOnlyList<(Component Piece, ComponentType Type, Room? Room)> fittings, Component? source) =>
-        source is not null || fittings.Any(entry => entry.Type.Form == ComponentForm.HotWaterCylinder) ? 11 : 9;
-
-    /// <summary>What heats the hot water, and its cylinder: its volume and its maker's declared loss.</summary>
-    private static SapHotWater HotWaterOf(SapBuilding building, IReadOnlyList<(Component Piece, ComponentType Type, Room? Room)> fittings, SapHeating heating, List<string> notes)
+    /// <summary>
+    /// The heat network a plant feeds, as SAP takes one not in the PCDB (Appendix C): the plant's own efficiency or Table 4a's for it on a network - boilers
+    /// 80%, a heat pump 300% - and the distribution loss factor as the project's settings take it (C3.1, Table 12c). Boilers are taken to burn mains gas.
+    /// </summary>
+    private static SapHeatNetwork NetworkFrom(SapBuilding building, ComponentType? plant, int homes, List<string> notes)
     {
-        // Its own cylinder, or the one elsewhere its taps are on.
+        var settings = building.Document.ProjectInformation.Energy;
+        var kind = plant?.Form == ComponentForm.HeatPump ? SapNetworkPlant.HeatPump : SapNetworkPlant.GasBoilers;
+        var given = plant is null ? 0 : plant.Form == ComponentForm.HotWaterCylinder ? plant.WaterEfficiency : plant.SpaceEfficiency;
+        var efficiency = given > 0 ? given : SapNetworkSource.Default(kind);
+        var source = new SapNetworkSource(kind, 1, efficiency);
+        if (plant is null)
+            notes.Add($"What heats the heat network is not drawn, or not on a heating zone to it: {source.Said} at Table 4a's {efficiency:0}% are taken - draw its plant, its pipes to the homes on a zone it feeds.");
+        else if (given <= 0)
+            notes.Add($"{plant.Name}'s efficiency is not given: Table 4a's {efficiency:0}% for {source.Said} on a heat network is taken - its own is wanted.");
+        if (plant is { Form: ComponentForm.Boiler } && plant.Fuel != ApplianceFuel.Gas)
+            notes.Add($"{plant.Name} burns {plant.Fuel.ToString().ToLowerInvariant()}: Table 12's heat network rows for other fuels are not taken here - mains gas is.");
+
+        var (factor, why) = settings.NetworkLosses switch
+        {
+            NetworkLosses.CodeOfPractice => (1.5, "designed and commissioned to CIBSE and the ADE's Heat Networks Code of Practice, as is to be shown by its designer and its commissioning engineer (C3.1, Table 12c)"),
+            NetworkLosses.TwoHomes when homes <= 2 => (1.0, "one system shared by two homes, its pipes not outside their heated space (Table 12c)"),
+            NetworkLosses.Design => (Math.Max(1, settings.NetworkLossFactor), "the design's own, its developer's notice of it to be given to the assessor; a shortfall as built may fail the regulations (C3.1)"),
+            _ => (2.0, "SAP's for one not designed and commissioned to CIBSE and the ADE's Heat Networks Code of Practice, or not shown to be (C3.1, Table 12c)")
+        };
+        if (settings.NetworkLosses == NetworkLosses.TwoHomes && homes > 2)
+            notes.Add($"The heat network is set as one system shared by two homes, but it serves {homes}: 2.0 is taken as its distribution loss factor.");
+
+        var district = settings.NetworkKind != HeatNetworkKind.Communal;
+        notes.Add($"{plant?.Name ?? "The heat network"} {(homes > 1 ? $"serves {homes} homes" : "serves the home")}: a {(district ? "district" : "communal")} heat network, worked on SAP's worksheet for one (9b to 13b) - " +
+                  $"{source.Said} at {efficiency:0}%; its distribution loss factor {factor:0.00}, {why}; its heat at Table 12's 4.44 p/kWh, " +
+                  $"{(settings.NetworkChargedByUse ? "each home charged for what it uses, on its own heat meter" : "charged at a flat rate")}.");
+        return new SapHeatNetwork(plant?.Name ?? "Heat network")
+        {
+            Sources = new[] { source }, LossFactor = factor, ChargedByUse = settings.NetworkChargedByUse, Homes = homes,
+            District = district, Sleeved = settings.NetworkKind == HeatNetworkKind.DistrictSleeved,
+            WaterFactor = settings.NetworkChargedByUse ? 1.0 : 1.05
+        };
+    }
+
+    /// <summary>A shower's flow where its own is not given (Table J4): 11 l/min from a combi, an unvented cylinder or a heat interface unit, 9 otherwise.</summary>
+    private static double DefaultShowerFlow(IReadOnlyList<(Component Piece, ComponentType Type, Room? Room)> fittings, Component? source) =>
+        source is not null || fittings.Any(entry => entry.Type.Form is ComponentForm.HotWaterCylinder or ComponentForm.HeatInterfaceUnit) ? 11 : 9;
+
+    /// <summary>
+    /// What heats the hot water, and its cylinder: its volume and its maker's declared loss. From a heat network (round 258): through a heat interface unit in
+    /// the home - its tested standing loss, or the PCDB's default for one - or a cylinder in it, or straight from a store of the building's; and a network giving
+    /// only the hot water where the home's heating is its own (C6).
+    /// </summary>
+    private static (SapHotWater HotWater, SapHeatNetwork? Network) HotWaterOf(SapBuilding building, IReadOnlyList<(Component Piece, ComponentType Type, Room? Room)> fittings,
+        SapHeating heating, SapHeatNetwork? network, List<string> notes)
+    {
+        // Its own cylinder or heat interface unit, or the one elsewhere its taps are on.
         var document = building.Document;
         var pieces = fittings.Select(entry => entry.Piece).ToHashSet();
         var cylinder = fittings.FirstOrDefault(entry => entry.Type.Form == ComponentForm.HotWaterCylinder).Type;
-        if (cylinder is null && document.All<MepSystem>().Where(system => system.Kind == SystemKind.HotWater && MepSystems.MembersOf(document, system).Any(pieces.Contains))
-                .Select(system => MepSystems.SourceOf(document, system)).OfType<Component>().FirstOrDefault(each => document.FindType<ComponentType>(each.TypeId)?.Form == ComponentForm.HotWaterCylinder) is { } shared)
+        var feeding = document.All<MepSystem>().Where(system => system.Kind == SystemKind.HotWater && MepSystems.MembersOf(document, system).Any(pieces.Contains))
+            .Select(system => MepSystems.SourceOf(document, system)).OfType<Component>().ToList();
+        Component? Fed(ComponentForm form) => feeding.FirstOrDefault(each => document.FindType<ComponentType>(each.TypeId)?.Form == form);
+        var unit = fittings.FirstOrDefault(entry => entry.Type.Form == ComponentForm.HeatInterfaceUnit).Piece ?? Fed(ComponentForm.HeatInterfaceUnit);
+        Component? store = null;
+        var communal = 0;
+        if (cylinder is null && unit is null && Fed(ComponentForm.HotWaterCylinder) is { } shared)
         {
             cylinder = document.FindType<ComponentType>(shared.TypeId);
-            if (Serves(building, shared, SystemKind.HotWater) is > 1 and var homes)
-                notes.Add($"{cylinder?.Name} serves {homes} homes: community hot water, which SAP works as a heat network's. That is not done here - it is taken as this home's own.");
+            if (Serves(building, shared, SystemKind.HotWater) is > 1 and var homes) (store, communal) = (shared, homes);
         }
 
-        var volume = cylinder is null ? 0 : cylinder.Capacity > 0 ? cylinder.Capacity
-            : Regex.Match(cylinder.Name, @"(\d+(?:\.\d+)?)\s*(l|litre|litres)\b", RegexOptions.IgnoreCase) is { Success: true } said ? double.Parse(said.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)
-            : Regex.Match(cylinder.Name, @"(\d+(?:\.\d+)?)\s*gal", RegexOptions.IgnoreCase) is { Success: true } gallons ? double.Parse(gallons.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) * Units.LitresPerGallon
-            : 0;
-        if (cylinder is not null && volume <= 0)
+        // Its volume - given, or in its name - and its maker's declared loss.
+        (double Volume, double? Declared) Stored(ComponentType tank)
         {
-            volume = 150;
-            notes.Add($"{cylinder.Name}'s volume is not given: 150 litres is taken.");
+            var litres = tank.Capacity > 0 ? tank.Capacity
+                : Regex.Match(tank.Name, @"(\d+(?:\.\d+)?)\s*(l|litre|litres)\b", RegexOptions.IgnoreCase) is { Success: true } said ? double.Parse(said.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)
+                : Regex.Match(tank.Name, @"(\d+(?:\.\d+)?)\s*gal", RegexOptions.IgnoreCase) is { Success: true } gallons ? double.Parse(gallons.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) * Units.LitresPerGallon
+                : 0;
+            if (litres <= 0)
+            {
+                litres = 150;
+                notes.Add($"{tank.Name}'s volume is not given: 150 litres is taken.");
+            }
+
+            if (tank.StandingLoss <= 0) notes.Add($"{tank.Name}'s declared heat loss is not given: its loss is worked out for 50 mm of factory insulation (Table 2).");
+            return (litres, tank.StandingLoss > 0 ? tank.StandingLoss : null);
         }
 
-        if (cylinder is not null && cylinder.StandingLoss <= 0)
-            notes.Add($"{cylinder.Name}'s declared heat loss is not given: its loss is worked out for 50 mm of factory insulation (Table 2).");
-        double? declared = cylinder is { StandingLoss: > 0 } ? cylinder.StandingLoss : null;
+        // From a heat network: through a heat interface unit, from a store of the building's, or - with the heating the network's - to a cylinder in the home or straight to its taps.
+        if (unit is not null || store is not null || network is not null)
+        {
+            // What heats it: the plant on the heating zone the unit or the store's coil is on.
+            var plant = network is null && MepSystems.MemberOf(document, unit ?? store!, SystemKind.Heating) is { } zone ? MepSystems.SourceOf(document, zone) : null;
+            var plantType = plant is null ? null : document.FindType<ComponentType>(plant.TypeId);
+            if (plantType?.Form is not (ComponentForm.Boiler or ComponentForm.HeatPump)) (plant, plantType) = (null, null);
+            var on = network ?? NetworkFrom(building, plantType, Math.Max(Math.Max(plant is null ? 0 : Serves(building, plant, SystemKind.Heating), communal), 1), notes);
+            if (unit is not null && document.FindType<ComponentType>(unit.TypeId) is { } interfaceUnit)
+            {
+                on = on with { InterfaceLoss = interfaceUnit.StandingLoss > 0 ? interfaceUnit.StandingLoss : SapHeatNetwork.DefaultInterfaceLoss };
+                if (interfaceUnit.StandingLoss <= 0)
+                    notes.Add($"{interfaceUnit.Name}'s standing loss is not given: the PCDB's default for a heat interface unit, {SapHeatNetwork.DefaultInterfaceLoss:0.00} kWh/day, is taken (4.3) - its own as tested is wanted.");
+            }
+
+            if (cylinder is not null && store is null)
+            {
+                var (litres, given) = Stored(cylinder);
+                notes.Add($"{cylinder.Name} is taken as heated by the heat network{(unit is null ? string.Empty : ", its loss counted with the heat interface unit's")}.");
+                return (new SapHotWater(SapWaterHeater.HeatNetwork, litres) { DeclaredLoss = given }, on);
+            }
+
+            if (unit is null)
+                notes.Add((store is not null ? $"{cylinder!.Name} serves {communal} homes: their hot water is a heat network's, stored for the building, none in the home. "
+                                             : "No cylinder or heat interface unit is drawn in the home: its hot water is taken as the heat network's. ")
+                          + $"With neither known, SAP's loss for a 110-litre cylinder is taken, {SapHeatNetwork.UnknownStoreLoss:0.000} kWh/day (4.3c).");
+            return (new SapHotWater(SapWaterHeater.HeatNetwork, 0), on);
+        }
+
+        var (volume, declared) = cylinder is null ? (0, null) : Stored(cylinder);
 
         switch (heating.Source)
         {
             case SapHeatSource.HeatPump:
-                return new SapHotWater(SapWaterHeater.MainSystem, volume) { DeclaredLoss = declared };
+                return (new SapHotWater(SapWaterHeater.MainSystem, volume) { DeclaredLoss = declared }, network);
             case SapHeatSource.GasBoiler when heating.Combi && cylinder is null:
-                return new SapHotWater(SapWaterHeater.MainSystem, 0);
+                return (new SapHotWater(SapWaterHeater.MainSystem, 0), network);
             case SapHeatSource.GasBoiler:
                 if (cylinder is null)
                 {
@@ -894,10 +1002,10 @@ public static class SapSurvey
                     volume = 150;
                 }
 
-                return new SapHotWater(SapWaterHeater.MainSystem, volume) { DeclaredLoss = declared };
+                return (new SapHotWater(SapWaterHeater.MainSystem, volume) { DeclaredLoss = declared }, network);
             default:
                 if (cylinder is null) notes.Add("No cylinder or water heater is drawn: the hot water is taken as heated by electricity where it is drawn.");
-                return cylinder is null ? new SapHotWater(SapWaterHeater.PointOfUse, 0) : new SapHotWater(SapWaterHeater.Immersion, volume) { DeclaredLoss = declared };
+                return (cylinder is null ? new SapHotWater(SapWaterHeater.PointOfUse, 0) : new SapHotWater(SapWaterHeater.Immersion, volume) { DeclaredLoss = declared }, network);
         }
     }
 

@@ -335,6 +335,16 @@ public static class Connectors
                     Pipe("Return", SystemKind.Heating, ConnectorFlow.Out, 16, Math.Min(40, halfW * 0.3), -halfD, 0, Back)
                 };
 
+            case ComponentForm.HeatInterfaceUnit:
+                // The network's flow in and return out of its foot, the cold in and the hot out beside them (round 258).
+                return new[]
+                {
+                    Pipe("Network Flow", SystemKind.Heating, ConnectorFlow.In, 22, -w * 0.3, -halfD + Math.Min(60, d * 0.3), 0, Down),
+                    Pipe("Network Return", SystemKind.Heating, ConnectorFlow.Out, 22, -w * 0.1, -halfD + Math.Min(60, d * 0.3), 0, Down),
+                    Pipe("Cold Feed", SystemKind.ColdWater, ConnectorFlow.In, 15, w * 0.1, -halfD + Math.Min(60, d * 0.3), 0, Down),
+                    Pipe("Hot Draw-off", SystemKind.HotWater, ConnectorFlow.Out, 15, w * 0.3, -halfD + Math.Min(60, d * 0.3), 0, Down) with { Feeds = true }
+                };
+
             case ComponentForm.HotWaterCylinder when type.GasInput > 0:
                 // A gas water heater: cold in and hot out of its top, and the gas to its burner's control low on its front.
                 return new[]

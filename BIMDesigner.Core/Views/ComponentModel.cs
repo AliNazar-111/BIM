@@ -1260,6 +1260,17 @@ public static class ComponentModel
                 break;
             }
 
+            case ComponentForm.HeatInterfaceUnit:
+            {
+                // Its white case, its heat meter's display on its front, and its four pipes down out of its foot - within its height (round 258).
+                var foot = Math.Min(120, h * 0.18);
+                Add(-halfW, halfW, -halfD, halfD - 3, foot, h);
+                Add(-halfW * 0.4, halfW * 0.4, halfD - 3, halfD, foot + (h - foot) * 0.62, foot + (h - foot) * 0.8, PartFinish.Dark);
+                foreach (var x in new[] { -0.3, -0.1, 0.1, 0.3 })
+                    Add(w * x - 11, w * x + 11, -halfD + Math.Min(60, d * 0.3) - 11, -halfD + Math.Min(60, d * 0.3) + 11, 0, foot, PartFinish.Metal, PartShape.Upright);
+                break;
+            }
+
             case ComponentForm.Sprinkler:
             {
                 // Its escutcheon against the ceiling, its body down through it, and its deflector at the foot.
@@ -2158,6 +2169,13 @@ public static class ComponentModel
                 shapes.Add(frame.Ellipse(-50, 50, -halfD + 40, -halfD + 140, 16));
                 break;
 
+            case ComponentForm.HeatInterfaceUnit:
+                // Its heat meter's display on its front, and its four pipes down behind.
+                Inside(-halfW * 0.4, halfW * 0.4, halfD - Math.Min(40, d * 0.3), halfD - Math.Min(10, d * 0.1));
+                foreach (var x in new[] { -0.3, -0.1, 0.1, 0.3 })
+                    shapes.Add(frame.Ellipse(w * x - 11, w * x + 11, -halfD + Math.Min(60, d * 0.3) - 11, -halfD + Math.Min(60, d * 0.3) + 11, 8));
+                break;
+
             case ComponentForm.HotWaterCylinder:
                 // The pipe out of its top.
                 shapes.Add(frame.Ellipse(-14, 14, -14, 14, 12));
@@ -2685,6 +2703,7 @@ public static class ComponentModel
         ComponentForm.ConsumerUnit => "CU",
         ComponentForm.Thermostat => "T",
         ComponentForm.Boiler => "B",
+        ComponentForm.HeatInterfaceUnit => "HIU",
         ComponentForm.GasFire => "GF",
         ComponentForm.SprinklerValve => "SVS",
         ComponentForm.FireMainInlet => "FMI",
@@ -2754,7 +2773,7 @@ public static class ComponentModel
     public static bool DrawnOverhead(ComponentType type) =>
         type.Form is not (ComponentForm.CeilingLight or ComponentForm.WallLight or ComponentForm.Socket or ComponentForm.Switch
             or ComponentForm.ExtractFan or ComponentForm.SmokeAlarm or ComponentForm.HeatAlarm or ComponentForm.CarbonMonoxideAlarm
-            or ComponentForm.ShaverSocket or ComponentForm.ConsumerUnit or ComponentForm.Thermostat or ComponentForm.Boiler
+            or ComponentForm.ShaverSocket or ComponentForm.ConsumerUnit or ComponentForm.Thermostat or ComponentForm.Boiler or ComponentForm.HeatInterfaceUnit
             or ComponentForm.StopValve or ComponentForm.GasMeter or ComponentForm.Sprinkler or ComponentForm.SprinklerValve
             or ComponentForm.FireMainInlet or ComponentForm.FireMainOutlet or ComponentForm.EmergencyLight or ComponentForm.ExitSign
             or ComponentForm.FireAlarmCallPoint or ComponentForm.FireAlarmSounder or ComponentForm.VisualAlarm or ComponentForm.SmokeDetector

@@ -2005,6 +2005,9 @@ public static partial class ProjectFile
         YValue = settings.YValue, Psi = settings.Psi.Count > 0 ? new Dictionary<string, double>(settings.Psi) : null,
         WasteWaterRecovery = settings.WasteWaterRecovery, WasteWaterUtilisation = settings.WasteWaterUtilisation, Battery = settings.Battery, Flat = settings.Flat,
         SolarSupply = settings.SolarSupply == SolarSupply.Landlord ? null : settings.SolarSupply.ToString(),
+        NetworkKind = settings.NetworkKind == HeatNetworkKind.Communal ? null : settings.NetworkKind.ToString(),
+        NetworkLosses = settings.NetworkLosses == NetworkLosses.NotToCodeOfPractice ? null : settings.NetworkLosses.ToString(),
+        NetworkLossFactor = settings.NetworkLossFactor, NetworkFlatRate = !settings.NetworkChargedByUse,
         OverheatingLocation = settings.OverheatingLocation == OverheatingLocation.ByPostcode ? null : settings.OverheatingLocation.ToString(),
         Postcode = string.IsNullOrWhiteSpace(settings.Postcode) ? null : settings.Postcode, Shutters = settings.Shutters, NoisyAtNight = settings.NoisyAtNight,
         WeatherFile = settings.WeatherFile.Length == 0 ? null : settings.WeatherFile, WeatherFileRelative = settings.WeatherFileRelative.Length == 0 ? null : settings.WeatherFileRelative,
@@ -2025,6 +2028,10 @@ public static partial class ProjectFile
         settings.Battery = double.IsFinite(saved.Battery) && saved.Battery is >= 0 and <= 100 ? saved.Battery : 0;
         settings.Flat = saved.Flat;
         settings.SolarSupply = ParseEnum(saved.SolarSupply, SolarSupply.Landlord);
+        settings.NetworkKind = ParseEnum(saved.NetworkKind, HeatNetworkKind.Communal);
+        settings.NetworkLosses = ParseEnum(saved.NetworkLosses, NetworkLosses.NotToCodeOfPractice);
+        settings.NetworkLossFactor = double.IsFinite(saved.NetworkLossFactor) && saved.NetworkLossFactor is >= 1 and <= 5 ? saved.NetworkLossFactor : 1.5;
+        settings.NetworkChargedByUse = !saved.NetworkFlatRate;
         settings.OverheatingLocation = ParseEnum(saved.OverheatingLocation, OverheatingLocation.ByPostcode);
         settings.Postcode = (saved.Postcode ?? string.Empty).Trim();
         settings.Shutters = saved.Shutters;
@@ -4273,7 +4280,7 @@ public static partial class ProjectFile
     /// <summary>Whether a form has a heat output kept: what heats a room or a building, or a cylinder's coil.</summary>
     private static bool HeatsOrHeated(ComponentForm form) =>
         form is ComponentForm.Radiator or ComponentForm.TowelRail or ComponentForm.Boiler or ComponentForm.HeatPump or ComponentForm.HotWaterCylinder or ComponentForm.FanCoilUnit
-            or ComponentForm.AirHandlingUnit or ComponentForm.VavBox;
+            or ComponentForm.AirHandlingUnit or ComponentForm.VavBox or ComponentForm.HeatInterfaceUnit;
 
     /// <summary>A spline wall's shape, or null when there is none or it could not describe a curve.</summary>
     private static WallSpline? ReadSpline(WallDto wall)

@@ -19,6 +19,10 @@ public sealed record SapFuel(string Name, double StandingCharge, double Price, d
     public static readonly SapFuel Electricity = new("Electricity, standard tariff", 81, 16.49, 0.086, 1.969);
     public static readonly SapFuel Exported = new("Electricity sold to the grid, PV", 0, 5.59, 0.086, 0.969);
 
+    /// <summary>A heat network's heat (Table 12, note k): its price a kWh generated, and the emissions and primary energy a kWh of what its plant burns or uses - and its standing charge, half where it gives only hot water (note l).</summary>
+    public static readonly SapFuel NetworkGasBoilers = new("Heat network, heat from boilers - mains gas", 92, 4.44, 0.214, 1.12);
+    public static readonly SapFuel NetworkHeatPump = new("Heat network, heat from electric heat pump", 92, 4.44, 0.086, 1.969);
+
     /// <summary>The energy cost deflator (Table 12).</summary>
     public const double Deflator = 0.36;
 }
@@ -81,6 +85,12 @@ public sealed record SapResult(SapPurpose Purpose, IReadOnlyList<SapLine> Lines)
 /// temperature and the space heating (7, 8, Tables 9 to 9c), the cooling (8c, Tables 10a and 10b),
 /// the fuel each takes (9a), and their costs, emissions and primary energy (10a, 12a, 13a), with the
 /// solar electricity used in the home and sold (Appendix M) - in the UK average climate.
+///
+/// A home on a heat network takes the network's part of the worksheet (9b to 13b, Appendix C, round 258): the heat it needs by Table 4c(3)'s factor for
+/// the controls and charging and by the network's distribution loss factor; that heat priced as Table 12 has it, a kWh generated, and its emissions and
+/// primary energy by what each of its sources burns or uses, at its efficiency; 1% more again as electricity for pumping it round (C3.2). Its hot water
+/// loses as well what its heat interface unit loses, or - neither it nor a cylinder known - a 110-litre cylinder's 1.72 kWh/day (4.3c), and its primary
+/// pipes' loss, insulated, three hours a day all year (Table 3); no circulation pump or flue fan of its own is counted, nor their gains (Tables 4f, 5a).
 ///
 /// What is taken in place of the Product Characteristics Database: a boiler's or a heat pump's
 /// efficiencies as given, a heat pump's with the in-use factors of N3.6 and Table N8; fan powers and a
@@ -253,6 +263,10 @@ public static class SapCalculation
         var water = home.HotWater;
         var pointOfUse = water.Heater == SapWaterHeater.PointOfUse;
         var cylinder = !fabric && !pointOfUse && water.CylinderVolume > 0;
+        var heats = home.Heating.Source;
+        var spaceNetwork = heats == SapHeatSource.HeatNetwork;
+        var waterNetwork = water.Heater == SapWaterHeater.HeatNetwork;
+        var network = home.Network ?? new SapHeatNetwork("Heat network");
         double storeLoss = 0;
         if (cylinder)
         {
@@ -262,7 +276,9 @@ public static class SapCalculation
                 : (0.005 + 0.55 / (water.Insulation + 4)) * water.CylinderVolume * Math.Pow(120 / water.CylinderVolume, 1.0 / 3) * factor;
         }
 
-        var heats = home.Heating.Source;
+        // A network's hot water: its heat interface unit's loss as well as any cylinder's - neither known, a 110-litre cylinder's (4.3c) - and its primary pipes', insulated, 3 hours a day (Table 3).
+        var networkWater = !fabric && waterNetwork;
+        if (networkWater) storeLoss += network.InterfaceLoss ?? (cylinder ? 0 : SapHeatNetwork.UnknownStoreLoss);
         var primaryCircuit = cylinder && water.Heater == SapWaterHeater.MainSystem && (heats == SapHeatSource.HeatPump || heats == SapHeatSource.GasBoiler && !home.Heating.Combi);
         var combi = !fabric && water.Heater == SapWaterHeater.MainSystem && heats == SapHeatSource.GasBoiler && home.Heating.Combi && water.CylinderVolume <= 0;
         var output = new double[12];
@@ -275,7 +291,8 @@ public static class SapCalculation
             var stored = storeLoss * days;
             var hours = m is >= 5 and <= 8 ? 3 : !water.Cylinderstat ? 11 : water.SeparateTiming ? 3 : 5;
             var insulated = water.InsulatedPrimary ? 1.0 : 0.0;
-            var circuit = primaryCircuit ? days * 14 * ((0.0091 * insulated + 0.0245 * (1 - insulated)) * hours + 0.0263) : 0;
+            var circuit = primaryCircuit ? days * 14 * ((0.0091 * insulated + 0.0245 * (1 - insulated)) * hours + 0.0263)
+                : networkWater ? days * 14 * (0.0091 * 3 + 0.0263) : 0;
             var combiLoss = combi ? 600 * Math.Min(1, daily[m] / 100) * days / 365 : 0;
             var recovered = !fabric && home.WasteWaterRecovery > 0
                 ? warm[m] * days * (35 - ColdWater[m]) * 4.18 / 3600 * home.WasteWaterRecovery * home.WasteWaterUtilisation
@@ -292,7 +309,7 @@ public static class SapCalculation
         Line("43", "Hot water used a day, the year's mean", daily.Select((litres, m) => litres * SapClimate.Days[m]).Sum() / 365, "litres");
         Line("45", "Heat in the hot water used", waterEnergy.Sum(), "kWh");
         Line("46", "Distribution loss", distributionTotal, "kWh");
-        Line("57", "Storage loss", storageTotal, "kWh");
+        Line("57", networkWater ? "Storage or heat interface unit loss" : "Storage loss", storageTotal, "kWh");
         Line("59", "Primary circuit loss", primaryTotal, "kWh");
         Line("61", "Combi loss", combiTotal, "kWh");
         Line("63a", "Recovered from the showers' waste water", -recoveredTotal, "kWh");
@@ -481,11 +498,18 @@ public static class SapCalculation
             SapHeatSource.HeatPump => heating.SpaceEfficiency * 0.95,
             _ => 100
         };
+        // 9b. Or the heat from a network: what the home needs, by Table 4c(3)'s factor for its controls and charging and by the network's distribution loss factor.
         var spaceFuel = new double[12];
         var waterFuel = new double[12];
         for (var m = 0; m < 12; m++)
         {
-            spaceFuel[m] = spaceHeating[m] * 100 / spaceEfficiency;
+            spaceFuel[m] = spaceNetwork ? spaceHeating[m] * network.SpaceFactor * network.LossFactor : spaceHeating[m] * 100 / spaceEfficiency;
+            if (waterNetwork)
+            {
+                waterFuel[m] = output[m] * network.WaterFactor * network.LossFactor;
+                continue;
+            }
+
             double efficiency = 100;
             if (water.Heater == SapWaterHeater.MainSystem && heats == SapHeatSource.GasBoiler)
             {
@@ -510,10 +534,34 @@ public static class SapCalculation
         var flueFan = heats == SapHeatSource.GasBoiler ? 45 : 0;
         var auxiliary = fans + pump + flueFan;
         var lightingTotal = lightingMonthly.Sum();
-        Line("206", "Efficiency of the main heating", spaceEfficiency, "%");
-        Line("211", "Space heating fuel", spaceFuel.Sum(), "kWh");
-        Line("217", "Efficiency of the water heater, the year's", output.Sum() > 0 ? output.Sum() / waterFuel.Sum() * 100 : 100, "%");
-        Line("219", "Water heating fuel", waterFuel.Sum(), "kWh");
+        var networkHeat = (spaceNetwork ? spaceFuel.Sum() : 0) + (waterNetwork ? waterFuel.Sum() : 0);
+        var pumping = network.Pumping * networkHeat;
+        if (!spaceNetwork)
+        {
+            Line("206", "Efficiency of the main heating", spaceEfficiency, "%");
+            Line("211", "Space heating fuel", spaceFuel.Sum(), "kWh");
+        }
+
+        if (!waterNetwork)
+        {
+            Line("217", "Efficiency of the water heater, the year's", output.Sum() > 0 ? output.Sum() / waterFuel.Sum() * 100 : 100, "%");
+            Line("219", "Water heating fuel", waterFuel.Sum(), "kWh");
+        }
+
+        if (spaceNetwork || waterNetwork)
+        {
+            // Its sources are the worksheet's 2 to 5 - 303a is a CHP's.
+            static string Box(string box, int source) => box + (char)('b' + source);
+            // SAP's (303a) and its CHP lines are not taken: its other sources are heat sources 2 to 5, (303b) on.
+            for (var i = 0; i < network.Sources.Count; i++) Line(Box("303", i), $"Fraction of the heat from heat source {i + 2}", network.Sources[i].Fraction, string.Empty);
+            if (spaceNetwork) Line("305", "Factor for the controls and charging, space heating (Table 4c(3))", network.SpaceFactor, string.Empty);
+            if (waterNetwork) Line("305a", "Factor for the charging, hot water (Table 4c(3))", network.WaterFactor, string.Empty);
+            Line("306", "Distribution loss factor", network.LossFactor, string.Empty);
+            if (spaceNetwork) Line("307", "Heat required from the network for space heating", spaceFuel.Sum(), "kWh");
+            if (waterNetwork) Line("310", "Heat required from the network for the hot water", waterFuel.Sum(), "kWh");
+            Line("313", "Electricity for the network's pumping", pumping, "kWh");
+            for (var i = 0; i < network.Sources.Count; i++) Line(Box("367", i), $"Efficiency of heat source {i + 2}", network.Sources[i].Efficiency, "%");
+        }
         Line("221", "Space cooling electricity", coolingFuel, "kWh");
         Line("230a", "Ventilation fans", fans, "kWh");
         Line("230c", "Heating circulation pump", pump, "kWh");
@@ -521,8 +569,9 @@ public static class SapCalculation
         Line("232", "Lighting", lightingTotal, "kWh");
 
         // Appendix M: the solar electricity, month by month, and the share used in the home - more with a battery.
-        var electricSpace = heats != SapHeatSource.GasBoiler;
-        var electricWater = water.Heater != SapWaterHeater.MainSystem || heats != SapHeatSource.GasBoiler;
+        var electricSpace = heats is SapHeatSource.DirectElectric or SapHeatSource.HeatPump;
+        var electricWater = water.Heater is SapWaterHeater.Immersion or SapWaterHeater.PointOfUse
+                            || (water.Heater == SapWaterHeater.MainSystem && heats is SapHeatSource.DirectElectric or SapHeatSource.HeatPump);
         double used = 0, sold = 0;
         var battery = Math.Min(Math.Max(home.Battery, 0), 15);
         var (c1, c2, c3) = (1.610 - 0.0973 * battery, 0.415 - 0.00776 * battery, 0.511 + 0.0866 * battery);
@@ -550,22 +599,37 @@ public static class SapCalculation
         var electricity = SapFuel.Electricity;
         var electricUses = showerElectric.Sum() + coolingFuel + auxiliary + lightingTotal;
         double Sum(Func<SapFuel, double> of, bool solar = true) =>
-            spaceFuel.Sum() * of(spaceFuelKind) + waterFuel.Sum() * of(waterFuelKind) + electricUses * of(electricity) - (solar ? used * of(electricity) + sold * of(SapFuel.Exported) : 0);
-        var standing = spaceFuelKind == SapFuel.MainsGas || waterFuelKind == SapFuel.MainsGas ? SapFuel.MainsGas.StandingCharge : 0;
-        var cost = Sum(fuel => fuel.Price, home.PhotovoltaicsCutCosts) * 0.01 + standing;
+            (spaceNetwork ? 0 : spaceFuel.Sum() * of(spaceFuelKind)) + (waterNetwork ? 0 : waterFuel.Sum() * of(waterFuelKind)) + electricUses * of(electricity)
+            - (solar ? used * of(electricity) + sold * of(SapFuel.Exported) : 0);
+
+        // 10b-13b. A network's heat priced as it is generated (Table 12, note k); its emissions and primary energy by what each source burns or uses, at its
+        // efficiency, and its pumping's as electricity's - not priced, its price allowing for it. Its standing charge, half where it gives only the hot water (note l).
+        double Network(Func<SapFuel, double> of, bool priced) =>
+            network.Sources.Sum(source => networkHeat * source.Fraction * of(source.Fuel) * (priced ? 1 : 100 / Math.Max(1, source.Efficiency))) + (priced ? 0 : pumping * of(electricity));
+        var gas = !spaceNetwork && spaceFuelKind == SapFuel.MainsGas || !waterNetwork && waterFuelKind == SapFuel.MainsGas;
+        var standing = (gas ? SapFuel.MainsGas.StandingCharge : 0)
+                       + (spaceNetwork ? SapFuel.NetworkGasBoilers.StandingCharge : waterNetwork ? SapFuel.NetworkGasBoilers.StandingCharge / 2 : 0);
+        var cost = (Sum(fuel => fuel.Price, home.PhotovoltaicsCutCosts) + Network(fuel => fuel.Price, true)) * 0.01 + standing;
         var costFactor = cost * SapFuel.Deflator / (area + 45);
         var rating = Math.Max(1, (int)Math.Round(Rating(costFactor), MidpointRounding.AwayFromZero));
-        var emissions = Sum(fuel => fuel.Emissions);
+        var networkEmissions = Network(fuel => fuel.Emissions, false);
+        var emissions = Sum(fuel => fuel.Emissions) + networkEmissions;
         var impact = Math.Max(1, (int)Math.Round(Impact(emissions / (area + 45)), MidpointRounding.AwayFromZero));
-        var primary = Sum(fuel => fuel.PrimaryEnergy);
-        Line("255", "Total energy cost", cost, "£");
-        Line("257", "Energy cost factor", costFactor, string.Empty);
-        Line("258", "SAP rating", rating, string.Empty);
-        Line("272", "Total emissions", emissions, "kgCO2e");
-        Line("273", "Emission rate", emissions / area, "kgCO2e/m²");
-        Line("274", "Environmental impact rating", impact, string.Empty);
-        Line("286", "Total primary energy", primary, "kWh");
-        Line("287", "Primary energy rate", primary / area, "kWh/m²");
+        var networkPrimary = Network(fuel => fuel.PrimaryEnergy, false);
+        var primary = Sum(fuel => fuel.PrimaryEnergy) + networkPrimary;
+        var onNetwork = spaceNetwork || waterNetwork;
+        Line(onNetwork ? "355" : "255", "Total energy cost", cost, "£");
+        Line(onNetwork ? "357" : "257", "Energy cost factor", costFactor, string.Empty);
+        Line(onNetwork ? "358" : "258", "SAP rating", rating, string.Empty);
+        if (onNetwork) Line("373", "Emissions of the heat network's heat and pumping", networkEmissions, "kgCO2e");
+        Line(onNetwork ? "383" : "272", "Total emissions", emissions, "kgCO2e");
+        Line(onNetwork ? "384" : "273", "Emission rate", emissions / area, "kgCO2e/m²");
+        Line(onNetwork ? "385" : "274", "Environmental impact rating", impact, string.Empty);
+        if (onNetwork) Line("386", "The heat network's emissions a kWh of heat", networkHeat > 0 ? networkEmissions / networkHeat : 0, "kgCO2e/kWh");
+        if (onNetwork) Line("473", "Primary energy of the heat network's heat and pumping", networkPrimary, "kWh");
+        Line(onNetwork ? "483" : "286", "Total primary energy", primary, "kWh");
+        Line(onNetwork ? "484" : "287", "Primary energy rate", primary / area, "kWh/m²");
+        if (onNetwork) Line("486", "The heat network's primary energy a kWh of heat", networkHeat > 0 ? networkPrimary / networkHeat : 0, "kWh/kWh");
 
         return new SapResult(purpose, lines)
         {

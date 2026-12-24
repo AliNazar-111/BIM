@@ -216,7 +216,7 @@ public static class PipeNetworks
     public static (double Load, double Highest) Draw(BimDocument document, Component component, SystemKind kind)
     {
         if (!IsWater(kind) || document.FindType<ComponentType>(component.TypeId) is not { } type) return (0, 0);
-        if (type.Form is ComponentForm.Boiler or ComponentForm.HotWaterCylinder && kind == SystemKind.ColdWater)
+        if (type.Form is ComponentForm.Boiler or ComponentForm.HotWaterCylinder or ComponentForm.HeatInterfaceUnit && kind == SystemKind.ColdWater)
         {
             var served = MepSystems.FedBy(document, component, SystemKind.HotWater)
                 .SelectMany(hot => MepSystems.MembersOf(document, hot))
@@ -309,7 +309,7 @@ public static class PipeNetworks
                 var form = document.FindType<ComponentType>(member.TypeId)?.Form ?? ComponentForm.Box;
                 var (load, highest) = Draw(document, member, system.Kind);
                 var units = IsWater(system.Kind) ? PipeSizes.FixtureUnits(form) : Drainage.IsDrainage(system.Kind) ? Drainage.FixtureUnits(form) : 0;
-                if (us && form is ComponentForm.Boiler or ComponentForm.HotWaterCylinder && system.Kind == SystemKind.ColdWater)
+                if (us && form is ComponentForm.Boiler or ComponentForm.HotWaterCylinder or ComponentForm.HeatInterfaceUnit && system.Kind == SystemKind.ColdWater)
                     foreach (var served in MepSystems.FedBy(document, member, SystemKind.HotWater).SelectMany(hot => MepSystems.MembersOf(document, hot)))
                         Supplies(node, served, Supply.Hot);
                 else if (us)
@@ -462,7 +462,7 @@ public static class PipeNetworks
     private static double HeatOf(BimDocument document, Component member)
     {
         if (document.FindType<ComponentType>(member.TypeId) is not { } type) return 0;
-        if (type.Form is ComponentForm.HotWaterCylinder or ComponentForm.FanCoilUnit or ComponentForm.AirHandlingUnit or ComponentForm.VavBox) return type.HeatOutput;
+        if (type.Form is ComponentForm.HotWaterCylinder or ComponentForm.FanCoilUnit or ComponentForm.AirHandlingUnit or ComponentForm.VavBox or ComponentForm.HeatInterfaceUnit) return type.HeatOutput;
         return Heating.IsEmitter(type) ? Heating.OutputOf(document, member)?.Watts ?? 0 : 0;
     }
 

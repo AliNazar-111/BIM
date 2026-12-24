@@ -64,7 +64,10 @@ public enum SapHeatSource
     /// <summary>Direct-acting electric heaters: what SAP takes for a new home with no heating given (9.1).</summary>
     DirectElectric,
     GasBoiler,
-    HeatPump
+    HeatPump,
+
+    /// <summary>A heat network: its heat made outside the home and brought to it (Appendix C), worked on the worksheet's section 9b to 13b.</summary>
+    HeatNetwork
 }
 
 /// <summary>What heats its hot water.</summary>
@@ -77,7 +80,75 @@ public enum SapWaterHeater
     Immersion,
 
     /// <summary>Electric heaters at each tap, no store and no pipes between: none lost on the way.</summary>
-    PointOfUse
+    PointOfUse,
+
+    /// <summary>A heat network, through a heat interface unit or a cylinder in the home, or straight from a store of the building's (4.3, C6).</summary>
+    HeatNetwork
+}
+
+/// <summary>What makes a heat network's heat, as Table 12 prices it and Table 4a gives its efficiency where its own is not known.</summary>
+public enum SapNetworkPlant
+{
+    /// <summary>Boilers on mains gas: Table 4a's 80%.</summary>
+    GasBoilers,
+
+    /// <summary>An electric heat pump: Table 4a's 300%.</summary>
+    HeatPump
+}
+
+/// <summary>One of a heat network's sources of heat (worksheet 303b to 303e): what it is, the share of the heat it makes, and its efficiency, %.</summary>
+public sealed record SapNetworkSource(SapNetworkPlant Plant, double Fraction, double Efficiency)
+{
+    /// <summary>Its row of Table 12: the price of its heat, p/kWh generated, and the emissions and primary energy of what it burns or uses.</summary>
+    public SapFuel Fuel => Plant == SapNetworkPlant.HeatPump ? SapFuel.NetworkHeatPump : SapFuel.NetworkGasBoilers;
+
+    /// <summary>What it is, said: "gas boilers", "a heat pump".</summary>
+    public string Said => Plant == SapNetworkPlant.HeatPump ? "a heat pump" : "gas boilers";
+
+    /// <summary>Table 4a's efficiency for it, %, where its own is not known.</summary>
+    public static double Default(SapNetworkPlant plant) => plant == SapNetworkPlant.HeatPump ? 300 : 80;
+}
+
+/// <summary>
+/// A heat network a home is on, as SAP 10.3's Appendix C takes one not listed in the PCDB: its sources and their shares; its distribution loss factor (C3.1,
+/// Table 12c); Table 4c(3)'s factors for its controls and how the heat is charged, space and water; whether it is a district network, and one sleeved
+/// (Approved Document L 2026, 1.6 to 1.9); how many homes it serves; and the standing loss of the heat interface unit in the home, kWh/day, where there is one.
+/// </summary>
+public sealed record SapHeatNetwork(string Name)
+{
+    public IReadOnlyList<SapNetworkSource> Sources { get; init; } = new[] { new SapNetworkSource(SapNetworkPlant.GasBoilers, 1, 80) };
+
+    /// <summary>Its distribution loss factor (box 306): heat generated over heat delivered.</summary>
+    public double LossFactor { get; init; } = 2.0;
+
+    /// <summary>Table 4c(3)'s factors for its controls and charging: space heating (box 305) and hot water (305a).</summary>
+    public double SpaceFactor { get; init; } = 1.0;
+    public double WaterFactor { get; init; } = 1.0;
+
+    /// <summary>Whether each home pays for the heat it uses, by its own meter, rather than at a flat rate.</summary>
+    public bool ChargedByUse { get; init; } = true;
+
+    /// <summary>A district network rather than one of the building's own (a communal one); and a district one declared sleeved.</summary>
+    public bool District { get; init; }
+    public bool Sleeved { get; init; }
+
+    /// <summary>How many homes it serves - a network to six or more is held to Approved Document L's 5.26 to 5.31 - 0 where not known.</summary>
+    public int Homes { get; init; }
+
+    /// <summary>The standing loss of the heat interface unit in the home, kWh/day; none where there is none, or none known.</summary>
+    public double? InterfaceLoss { get; init; }
+
+    /// <summary>The electricity pumping its water takes, as a share of the heat it supplies (box 313a): C3.2's 1%.</summary>
+    public double Pumping { get; init; } = 0.01;
+
+    /// <summary>The PCDB's default heat interface unit's standing loss, kWh/day: the 90th percentile of those tested (BRE, SAP 10 Technical Paper S10TP-03).</summary>
+    public const double DefaultInterfaceLoss = 1.44;
+
+    /// <summary>The loss where the hot water comes from a network with neither a heat interface unit nor a cylinder known: a 110-litre cylinder's 1.72 kWh/day, by Table 2b's 0.60 (4.3c).</summary>
+    public const double UnknownStoreLoss = 1.72 * 0.60;
+
+    /// <summary>Its sources said: "gas boilers at 80%", "a heat pump at 300%".</summary>
+    public string SourcesSaid => string.Join(" and ", Sources.Select(source => $"{source.Said} at {source.Efficiency:0}%" + (Sources.Count > 1 ? $" for {source.Fraction:P0} of it" : string.Empty)));
 }
 
 /// <summary>
@@ -245,6 +316,12 @@ public sealed record SapDwelling
 
     public SapHeating Heating { get; init; } = new(SapHeatSource.DirectElectric, "Direct-acting electric heaters");
     public SapHotWater HotWater { get; init; } = new(SapWaterHeater.Immersion, 0);
+
+    /// <summary>The heat network its heating or its hot water comes from, where either does (Appendix C).</summary>
+    public SapHeatNetwork? Network { get; init; }
+
+    /// <summary>Whether its heating, its hot water or both come from a heat network.</summary>
+    public bool OnNetwork => Heating.Source == SapHeatSource.HeatNetwork || HotWater.Heater == SapWaterHeater.HeatNetwork;
 
     public IReadOnlyList<SapShower> Showers { get; init; } = Array.Empty<SapShower>();
     public int Baths { get; init; }

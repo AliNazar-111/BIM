@@ -41,6 +41,11 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
     private readonly StackPanel _picker = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 12, 16, 0), Visibility = Visibility.Collapsed };
     private readonly ComboBox _supply = new() { Width = 220 };
     private FrameworkElement _supplyOption = null!;
+    private readonly WrapPanel _network = new() { Margin = new Thickness(16, 0, 16, 6), Visibility = Visibility.Collapsed };
+    private readonly ComboBox _networkKind = new() { Width = 150, ItemsSource = new[] { "Communal", "District", "District, sleeved" } };
+    private readonly ComboBox _networkLosses = new() { Width = 280, ItemsSource = NetworkLossChoices };
+    private readonly TextBox _networkFactor = new() { Width = 56 };
+    private readonly CheckBox _chargedByUse = new() { Content = "Charged by use, a heat meter in each home", VerticalAlignment = VerticalAlignment.Center };
     private FhsBuilding? _building;
     private IReadOnlyList<OverheatingAssessment> _overheating = Array.Empty<OverheatingAssessment>();
 
@@ -50,6 +55,8 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
 
     private const string Whole = "The building";
     private static readonly string[] Supplies = { "The landlord's supply", "Each flat's own supply", "Straight to every flat, none sold" };
+    private static readonly string[] NetworkLossChoices =
+        { "Not to the Code of Practice - 2.0", "To the Code of Practice - 1.5", "Two homes, pipes inside them - 1.0", "The design's own" };
 
     private static readonly Brush Unmet = DialogLook.Colour(0xE0, 0x5A, 0x4A);
     private static readonly Brush Met = DialogLook.Colour(0x3E, 0xA8, 0x5C);
@@ -113,6 +120,10 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         };
         _shutters.Click += (_, _) => Change(settings => settings.Shutters = _shutters.IsChecked == true);
         _noisy.Click += (_, _) => Change(settings => settings.NoisyAtNight = _noisy.IsChecked == true);
+        _networkKind.SelectionChanged += (_, _) => Change(settings => settings.NetworkKind = (HeatNetworkKind)Math.Max(0, _networkKind.SelectedIndex));
+        _networkLosses.SelectionChanged += (_, _) => Change(settings => settings.NetworkLosses = (NetworkLosses)Math.Max(0, _networkLosses.SelectedIndex));
+        _networkFactor.LostFocus += (_, _) => Number(_networkFactor, 1, 5, value => Change(settings => settings.NetworkLossFactor = value));
+        _chargedByUse.Click += (_, _) => Change(settings => settings.NetworkChargedByUse = _chargedByUse.IsChecked == true);
 
         var options = new WrapPanel { Margin = new Thickness(16, 2, 16, 6) };
         FrameworkElement Option(string label, FrameworkElement control, string tip)
@@ -162,6 +173,24 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         dynamic.Click += (_, _) => _main.OpenDynamicOverheating();
         overheating.Children.Add(dynamic);
 
+        // A heat network's, where a home is on one: what SAP cannot see in the model (Appendix C, Table 12c; AD L 1.6 to 1.9, 5.31).
+        _network.Children.Add(new TextBlock { Text = "Heat network:", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 12, 4), Opacity = 0.85 });
+        void Network(string label, FrameworkElement control, string tip)
+        {
+            var pair = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 18, 4), ToolTip = tip };
+            pair.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), Opacity = 0.85 });
+            pair.Children.Add(control);
+            _network.Children.Add(pair);
+        }
+
+        Network("Kind", _networkKind, "Communal: the building's own plant, its notional home on a communal network too, its heat from a heat pump at 300%. District: heat brought from outside the site, which 4.4(b) allows " +
+                                      "whatever it burns, its notional home as if not on it - unless sleeved, declared as AD L 1.8 and 1.9 ask, when the notional home is on the same network");
+        Network("Distribution loss factor", _networkLosses, "SAP's for the network's pipes (Table 12c): 2.0 for one not designed and commissioned to CIBSE and the ADE's Heat Networks Code of Practice; 1.5 for one that is; " +
+                                                          "1.0 for one system shared by two homes, its pipes inside them; or the design's own, at least 1, its developer's notice to be given to the assessor (C3.1)");
+        Network("Design factor", _networkFactor, "The design's distribution loss factor, where that is chosen: at least 1.0");
+        _chargedByUse.ToolTip = "Each home charged for the heat it uses, on a heat meter of its own - asked of a network to six homes or more (AD L 5.31) - or, not ticked, at a flat rate (Table 4c(3))";
+        _network.Children.Add(_chargedByUse);
+
         var close = new Button { Content = "Close" };
         close.Click += (_, _) => Close();
         var report = new Button { Content = "Report...", ToolTip = "Write the rating, the Future Homes Standard and Part O checks, the home as SAP takes it, what was assumed and the worksheets as a PDF report to hand on" };
@@ -183,10 +212,12 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         DockPanel.SetDock(_ratings, Dock.Top);
         DockPanel.SetDock(options, Dock.Top);
         DockPanel.SetDock(overheating, Dock.Top);
+        DockPanel.SetDock(_network, Dock.Top);
         root.Children.Add(DialogLook.Footer(_problem, report, close));
         root.Children.Add(_picker);
         root.Children.Add(_ratings);
         root.Children.Add(options);
+        root.Children.Add(_network);
         root.Children.Add(overheating);
         root.Children.Add(lists);
         Content = root;
@@ -271,13 +302,18 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         _postcode.Text = settings.Postcode;
         _shutters.IsChecked = settings.Shutters;
         _noisy.IsChecked = settings.NoisyAtNight;
+        _networkKind.SelectedIndex = (int)settings.NetworkKind;
+        _networkLosses.SelectedIndex = (int)settings.NetworkLosses;
+        _networkFactor.Text = settings.NetworkLossFactor.ToString("0.00", CultureInfo.CurrentCulture);
+        _networkFactor.IsEnabled = settings.NetworkLosses == NetworkLosses.Design;
+        _chargedByUse.IsChecked = settings.NetworkChargedByUse;
         _filling = false;
 
         _tree.Items.Clear();
         _ratings.Children.Clear();
         _problem.Text = string.Empty;
         _building = null;
-        _picker.Visibility = _supplyOption.Visibility = Visibility.Collapsed;
+        _picker.Visibility = _supplyOption.Visibility = _network.Visibility = Visibility.Collapsed;
         if (document.ProjectInformation.ClearanceStandard.IsUs())
         {
             var us = Wrapped("SAP and the Future Homes Standard rate new homes in England; this is a US project. Its heating and cooling loads are in Heat Loss.");
@@ -310,6 +346,7 @@ internal sealed class EnergyRatingWindow : System.Windows.Window
         _building = building;
         _overheating = Overheating.All(document);
         _supplyOption.Visibility = building.Homes.Any(home => home.Model.Block) ? Visibility.Visible : Visibility.Collapsed;
+        _network.Visibility = building.Homes.Any(home => home.Model.Home.OnNetwork) ? Visibility.Visible : Visibility.Collapsed;
         if (building.Named)
         {
             _filling = true;

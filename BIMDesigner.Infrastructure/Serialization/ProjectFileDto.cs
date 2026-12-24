@@ -1601,6 +1601,12 @@ internal sealed class EnergyDto
     /// <summary>Where a block of flats' solar arrays go (round 249); none - to the landlord's supply.</summary>
     public string? SolarSupply { get; set; }
 
+    /// <summary>A heat network's kind (none - communal), how its losses are taken (none - not to the Code of Practice), the design's factor, and whether at a flat rate (round 258).</summary>
+    public string? NetworkKind { get; set; }
+    public string? NetworkLosses { get; set; }
+    public double NetworkLossFactor { get; set; } = 1.5;
+    public bool NetworkFlatRate { get; set; }
+
     /// <summary>Approved Document O: the location as set (none - by postcode), the postcode, shutters, noise at night.</summary>
     public string? OverheatingLocation { get; set; }
     public string? Postcode { get; set; }

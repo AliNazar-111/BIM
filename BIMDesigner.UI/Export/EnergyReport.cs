@@ -297,8 +297,15 @@ public static class EnergyReport
             ("Volume", $"{F(home.Volume, "0")} m³"),
             ("Air permeability", $"{F(home.AirPermeability, "0.0#")} m³/h·m² at 50 Pa"),
             ("Ventilation", $"{Said(home.Ventilation)}{(home.SpecificFanPower > 0 ? $", specific fan power {F(home.SpecificFanPower, "0.00")} W/(l/s)" : string.Empty)}{(home.HeatRecovery > 0 ? $", heat recovery {F(home.HeatRecovery * 100, "0")}%" : string.Empty)}"),
-            ("Heating", $"{home.Heating.Name}: {F(home.Heating.SpaceEfficiency, "0")}% seasonal efficiency heating, {F(home.Heating.WaterEfficiency, "0")}% hot water; {home.Heating.ControlsSaid}"),
-            ("Hot water", home.HotWater.CylinderVolume > 0 ? $"{Said(home.HotWater.Heater)}, a cylinder of {F(home.HotWater.CylinderVolume, "0")} litres" : Said(home.HotWater.Heater)),
+            ("Heating", home.Heating.Source == SapHeatSource.HeatNetwork && home.Network is { } network
+                ? $"{home.Heating.Name}, a {(network.District ? network.Sleeved ? "district heat network, sleeved" : "district heat network" : "communal heat network")}: its heat from {network.SourcesSaid}; " +
+                  $"distribution loss factor {F(network.LossFactor, "0.00")}, charging factor {F(network.SpaceFactor, "0.00")}; {home.Heating.ControlsSaid}"
+                : $"{home.Heating.Name}: {F(home.Heating.SpaceEfficiency, "0")}% seasonal efficiency heating, {F(home.Heating.WaterEfficiency, "0")}% hot water; {home.Heating.ControlsSaid}"),
+            ("Hot water", home.HotWater.Heater == SapWaterHeater.HeatNetwork
+                ? "From the heat network" + (home.Network?.InterfaceLoss is { } unit ? $", through a heat interface unit losing {F(unit, "0.00")} kWh a day" : string.Empty)
+                  + (home.HotWater.CylinderVolume > 0 ? $", to a cylinder of {F(home.HotWater.CylinderVolume, "0")} litres" : home.Network?.InterfaceLoss is null ? ", neither unit nor cylinder known" : string.Empty)
+                  + (home.Heating.Source != SapHeatSource.HeatNetwork && home.Network is { } water ? $"; its heat from {water.SourcesSaid}, distribution loss factor {F(water.LossFactor, "0.00")}" : string.Empty)
+                : home.HotWater.CylinderVolume > 0 ? $"{Said(home.HotWater.Heater)}, a cylinder of {F(home.HotWater.CylinderVolume, "0")} litres" : Said(home.HotWater.Heater)),
             ("Showers and baths", $"{home.Showers.Count} shower{(home.Showers.Count == 1 ? string.Empty : "s")}, {home.Baths} bath{(home.Baths == 1 ? string.Empty : "s")}{(home.WasteWaterRecovery > 0 ? $"; waste water heat recovery {F(home.WasteWaterRecovery * 100, "0")}%" : string.Empty)}"),
             ("Lighting", home.LightingWatts > 0 ? $"{F(home.LightingLumens, "#,0")} lm from {F(home.LightingWatts, "#,0")} W, {F(home.LightingLumens / home.LightingWatts, "0")} lm/W" : "Not given - SAP's default taken"),
             ("Thermal mass", $"{F(home.ThermalMass, "0")} kJ/m²K"),

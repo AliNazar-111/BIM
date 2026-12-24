@@ -221,6 +221,7 @@ public static partial class IfcExport
         Exporter.ComponentClass.HeatPump or Exporter.ComponentClass.ExtractUnit => "IfcUnitaryEquipment",
         Exporter.ComponentClass.HeatRecovery => "IfcAirToAirHeatRecovery",
         Exporter.ComponentClass.Chiller => "IfcChiller",
+        Exporter.ComponentClass.HeatExchanger => "IfcHeatExchanger",
         Exporter.ComponentClass.FanCoil or Exporter.ComponentClass.AirHandler => "IfcUnitaryEquipment",
         Exporter.ComponentClass.AirTerminalBox => "IfcAirTerminalBox",
         Exporter.ComponentClass.CooledBeam => "IfcCooledBeam",
@@ -3583,7 +3584,7 @@ public static partial class IfcExport
         }
 
         /// <summary>What a component goes out of IFC as.</summary>
-        internal enum ComponentClass { Furniture, Sanitary, Appliance, Light, Heater, Outlet, Switch, Planting, Fan, Sensor, Alarm, Board, Control, Boiler, Tank, Valve, Meter, Chamber, AirValve, HeatPump, HeatRecovery, AirTerminal, ExtractUnit, Sprinkler, Gully, Pump, Transport, AudioVisual, Communications, Chiller, FanCoil, CooledBeam, AirHandler, AirTerminalBox, Proxy }
+        internal enum ComponentClass { Furniture, Sanitary, Appliance, Light, Heater, Outlet, Switch, Planting, Fan, Sensor, Alarm, Board, Control, Boiler, Tank, Valve, Meter, Chamber, AirValve, HeatPump, HeatRecovery, AirTerminal, ExtractUnit, Sprinkler, Gully, Pump, Transport, AudioVisual, Communications, Chiller, FanCoil, CooledBeam, AirHandler, AirTerminalBox, HeatExchanger, Proxy }
 
         /// <summary>
         /// What a component is in IFC: a fridge, cooker, dishwasher or washing machine an
@@ -3619,6 +3620,7 @@ public static partial class IfcExport
             ComponentForm.ConsumerUnit => ComponentClass.Board,
             ComponentForm.Thermostat => ComponentClass.Control,
             ComponentForm.Boiler => ComponentClass.Boiler,
+            ComponentForm.HeatInterfaceUnit => ComponentClass.HeatExchanger,
             ComponentForm.HotWaterCylinder or ComponentForm.OilTank or ComponentForm.LpgTank or ComponentForm.LpgCylinders => ComponentClass.Tank,
             ComponentForm.StopValve or ComponentForm.SprinklerValve => ComponentClass.Valve,
             ComponentForm.Sprinkler or ComponentForm.FireMainInlet or ComponentForm.FireMainOutlet or ComponentForm.FireHydrant => ComponentClass.Sprinkler,
@@ -3783,6 +3785,12 @@ public static partial class IfcExport
                         : Xbim.Ifc4.Interfaces.IfcUnitaryControlElementTypeEnum.THERMOSTAT),
                 ComponentClass.Boiler => ComponentProduct<Xbim.Ifc4.HvacDomain.IfcBoiler>(component, type, meshes, boiler =>
                     boiler.PredefinedType = Xbim.Ifc4.Interfaces.IfcBoilerTypeEnum.WATER),
+                // A heat interface unit: its plate heat exchanger between the network and the home's hot water (round 258).
+                ComponentClass.HeatExchanger => ComponentProduct<Xbim.Ifc4.HvacDomain.IfcHeatExchanger>(component, type, meshes, exchanger =>
+                {
+                    exchanger.PredefinedType = Xbim.Ifc4.Interfaces.IfcHeatExchangerTypeEnum.PLATE;
+                    exchanger.ObjectType = "Heat interface unit";
+                }),
                 ComponentClass.Tank => ComponentProduct<Xbim.Ifc4.HvacDomain.IfcTank>(component, type, meshes, tank =>
                     tank.PredefinedType = type.Form is ComponentForm.LpgTank or ComponentForm.LpgCylinders ? Xbim.Ifc4.Interfaces.IfcTankTypeEnum.PRESSUREVESSEL : Xbim.Ifc4.Interfaces.IfcTankTypeEnum.STORAGE),
                 ComponentClass.Valve => ComponentProduct<Xbim.Ifc4.HvacDomain.IfcValve>(component, type, meshes, valve =>
@@ -3863,6 +3871,7 @@ public static partial class IfcExport
                 ComponentClass.AirTerminalBox => "Pset_AirTerminalBoxTypeCommon",
                 ComponentClass.HeatRecovery => "Pset_AirToAirHeatRecoveryTypeCommon",
                 ComponentClass.Chiller => "Pset_ChillerTypeCommon",
+                ComponentClass.HeatExchanger => "Pset_HeatExchangerTypeCommon",
                 ComponentClass.CooledBeam => "Pset_CooledBeamTypeCommon",
                 ComponentClass.AirTerminal => "Pset_AirTerminalTypeCommon",
                 ComponentClass.Sprinkler => "Pset_FireSuppressionTerminalTypeCommon",

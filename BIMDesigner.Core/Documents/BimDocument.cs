@@ -2682,6 +2682,15 @@ public sealed class BimDocument
                 Placement = ComponentPlacement.FaceBased, DefaultElevation = 1100
             },
 
+            // A heat interface unit, where a flat takes its heat from the building's heat network: its plate heat exchanger heating the hot water as it
+            // is drawn. Its standing loss as tested is to be given from its PCDB record - not given, SAP's default for one is taken (round 258).
+            new ComponentType("Heat Interface Unit - Instantaneous Hot Water", BuiltInCategory.MechanicalEquipment, ComponentForm.HeatInterfaceUnit, 450, 220, 650)
+            {
+                TypeMark = "M39", Colour = white, Cost = 1400m, HeatOutput = 40000,
+                Description = "40 kW to the hot water through a plate heat exchanger; its heat meter on its front",
+                Placement = ComponentPlacement.FaceBased, DefaultElevation = 1100
+            },
+
             // Gas fires on their hearths against the chimney breast: an inset radiant convector fire, and the US's
             // direct vent fireplace at the IRC's estimate for one (Table G2413.2).
             new ComponentType("Gas Fire - Inset 600", BuiltInCategory.MechanicalEquipment, ComponentForm.GasFire, 760, 300, 650)

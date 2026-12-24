@@ -218,11 +218,31 @@ public static class FutureHomesStandard
         checks.Add(new FhsCheck("Air permeability", home.AirPermeability <= AirPermeabilityLimit,
             $"{home.AirPermeability:0.0} m³/h·m² at 50 Pa, at most {AirPermeabilityLimit:0.0} - to be shown by a test of every home, as built"));
 
-        // 4.4: heating and hot water from low-carbon fuels only.
+        // 4.4: heating and hot water from low-carbon fuels only, or from a district heat network; a communal one's by the fuels its plant burns, the worst of them.
+        var network = home.OnNetwork ? home.Network ?? new SapHeatNetwork("Heat network") : null;
         var gas = home.Heating.Source == SapHeatSource.GasBoiler;
-        checks.Add(new FhsCheck("Heating and hot water fuel (4.4)", !gas, gas
-            ? $"Mains gas, {SapFuel.MainsGas.Emissions:0.000} kgCO2e/kWh and a primary energy factor of {SapFuel.MainsGas.PrimaryEnergy:0.00}: over {FuelEmissionsLimit} and {FuelPrimaryLimit} - a heat pump, direct electric heating or a heat network is wanted"
-            : $"{home.Heating.Name}: electricity, {SapFuel.Electricity.Emissions:0.000} kgCO2e/kWh and {SapFuel.Electricity.PrimaryEnergy:0.000}"));
+        var worst = network is { District: false } ? network.Sources.Select(source => source.Fuel).MaxBy(fuel => fuel.Emissions) : null;
+        if (network is { District: true })
+            checks.Add(new FhsCheck("Heating and hot water fuel (4.4)", true, $"{network.Name}: a district heat network, which 4.4(b) allows whatever it burns"));
+        else if (gas)
+            checks.Add(new FhsCheck("Heating and hot water fuel (4.4)", false,
+                $"Mains gas, {SapFuel.MainsGas.Emissions:0.000} kgCO2e/kWh and a primary energy factor of {SapFuel.MainsGas.PrimaryEnergy:0.00}: over {FuelEmissionsLimit} and {FuelPrimaryLimit} - a heat pump, direct electric heating or a district heat network is wanted"));
+        else if (worst is not null)
+        {
+            var low = worst.Emissions <= FuelEmissionsLimit && worst.PrimaryEnergy <= FuelPrimaryLimit;
+            checks.Add(new FhsCheck("Heating and hot water fuel (4.4)", low,
+                $"{network!.Name}: a communal heat network, its heat from {network.SourcesSaid}, {worst.Emissions:0.000} kgCO2e/kWh and a primary energy factor of {worst.PrimaryEnergy:0.000}" +
+                (low ? $" - within {FuelEmissionsLimit} and {FuelPrimaryLimit}" : $": over {FuelEmissionsLimit} and {FuelPrimaryLimit} - heat pumps on it, or a district heat network, are wanted")));
+        }
+        else
+            checks.Add(new FhsCheck("Heating and hot water fuel (4.4)", true,
+                $"{home.Heating.Name}: electricity, {SapFuel.Electricity.Emissions:0.000} kgCO2e/kWh and {SapFuel.Electricity.PrimaryEnergy:0.000}"));
+
+        // 5.25 and 5.31: a network to six homes or more, a heat meter for each of them.
+        if (network is not null && (network.Homes >= 6 || network.District))
+            checks.Add(new FhsCheck("Heat meters (5.31)", network.ChargedByUse, network.ChargedByUse
+                ? $"Each home on {network.Name} charged for the heat it uses, on a heat meter of its own - asked of a network to six homes or more (5.25)"
+                : $"{network.Name} serves {(network.District ? "a district" : $"{network.Homes} homes")}, its heat charged at a flat rate: a network to six homes or more is to have a heat meter for each (5.25, 5.31) - set its heat as charged by use, on a meter in each home"));
 
         // Table 5.6 and 5.55: the fans' power and the heat recovered.
         switch (home.Ventilation)
@@ -318,7 +338,7 @@ public static class FutureHomesStandard
         if (walled > 0) elements.Add(new SapElement("Wall where the glazing is over a quarter of the floor area", SapSurface.Wall, walled, 0.18));
         if (roofed > 0) elements.Add(new SapElement("Roof where the glazing is over a quarter of the floor area", SapSurface.Roof, roofed, 0.11));
 
-        // A heat pump at 250%, its controls as Table R1 has them; its hot water in a cylinder as the home's, or sized to its demand.
+        // A heat pump at 250%, its controls as Table R1 has them; its hot water in a cylinder as the home's, or sized to its demand. Not on a heat network.
         var heatPump = home.Heating.Source == SapHeatSource.HeatPump;
         var open = home.Storeys == 1 && home.LivingArea > 0.7 * home.FloorArea;
         var notional = home with
@@ -348,16 +368,37 @@ public static class FutureHomesStandard
             LightingWatts = SapCalculation.ReferenceLighting(home.FloorArea, home.Occupancy) / 120,
             CooledFraction = 0,
             Seer = 0,
-            Battery = 0
+            Battery = 0,
+            Network = null
         };
 
-        var volume = home.HotWater.CylinderVolume > 0 && home.HotWater.Heater != SapWaterHeater.PointOfUse
-            ? home.HotWater.CylinderVolume
-            : SapCalculation.HotWaterDemand(notional).OrderBy(litres => litres).ElementAt(8);
-        notional = notional with
+        // On a heat network (R1, R5; AD L 1.6 to 1.9): a communal one's notional home is on one too - its heat from a heat pump at 300%, a distribution loss
+        // factor of 1.15, a heat interface unit as the PCDB's and no cylinder - and a sleeved district one's on the home's own; one not sleeved, as if not on it.
+        if (home.OnNetwork && home.Network is { } actual && (!actual.District || actual.Sleeved))
         {
-            HotWater = new SapHotWater(SapWaterHeater.MainSystem, volume) { DeclaredLoss = 0.85 * (0.2 + 0.051 * Math.Pow(volume, 2.0 / 3)) }
-        };
+            notional = notional with
+            {
+                Heating = new SapHeating(SapHeatSource.HeatNetwork, actual.District ? $"{actual.Name}, sleeved" : "Communal heat network, heat pump at 300%")
+                {
+                    Responsiveness = home.Heating.Source == SapHeatSource.HeatNetwork ? home.Heating.Responsiveness : 1, ControlType = open ? 2 : 3,
+                    Controls = open ? "Charging linked to use, programmer and room thermostat" : "Charging linked to use, programmer and TRVs"
+                },
+                Network = (actual.District ? actual : new SapHeatNetwork("Notional communal heat network") { Sources = new[] { new SapNetworkSource(SapNetworkPlant.HeatPump, 1, 300) }, LossFactor = 1.15 })
+                    with { SpaceFactor = open ? 1.05 : 1.0, WaterFactor = 1.0, ChargedByUse = true, InterfaceLoss = SapHeatNetwork.DefaultInterfaceLoss, Homes = actual.Homes },
+                HotWater = actual.District && home.HotWater.Heater == SapWaterHeater.HeatNetwork ? home.HotWater : new SapHotWater(SapWaterHeater.HeatNetwork, 0),
+                WasteWaterRecovery = 0
+            };
+        }
+        else
+        {
+            var volume = home.HotWater.CylinderVolume > 0 && home.HotWater.Heater != SapWaterHeater.PointOfUse
+                ? home.HotWater.CylinderVolume
+                : SapCalculation.HotWaterDemand(notional).OrderBy(litres => litres).ElementAt(8);
+            notional = notional with
+            {
+                HotWater = new SapHotWater(SapWaterHeater.MainSystem, volume) { DeclaredLoss = 0.85 * (0.2 + 0.051 * Math.Pow(volume, 2.0 / 3)) }
+            };
+        }
 
         // Its solar array as the home's, up to 40% of the ground floor over 4.5 - for a flat, its floor over the storeys of its block (Table R1).
         var cap = PanelShare * (home.Flat ? home.FloorArea / Math.Max(1, Math.Max(home.BlockStoreys, home.Storeys)) : home.GroundFloorArea) / 4.5;

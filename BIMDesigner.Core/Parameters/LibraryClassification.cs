@@ -231,6 +231,7 @@ public static class LibraryClassification
         ["Ss_50_70_05_95"] = "Below-ground drainage outfall systems",
         // Heating and hot water
         ["Pr_60_60_08"] = "Boilers",
+        ["Pr_60_60_38_36"] = "Heat interface units",
         ["Pr_60_60_08_15"] = "Combination gas-fired condensing boilers",
         ["Pr_60_60_08_56"] = "Oil-fired condensing boilers",
         ["Pr_70_60_37"] = "Heat pumps",
@@ -596,6 +597,7 @@ public static class LibraryClassification
         ComponentForm.ReturnTerminal => "Pr_70_65_04_03",
         ComponentForm.ChilledBeam => type.Airflow > 0 ? "Pr_70_60_14_47" : "Pr_70_60_14_60",
         ComponentForm.HotWaterCylinder => "Pr_60_50_20",
+        ComponentForm.HeatInterfaceUnit => "Pr_60_60_38_36",
         ComponentForm.LpgCylinders => "Pr_60_50_33_46",
         ComponentForm.LpgTank => "Pr_60_50_67_48",
         ComponentForm.OilTank => "Pr_60_50_47_63",

@@ -25,6 +25,30 @@ public enum SolarSupply
 }
 
 /// <summary>
+/// What a heat network the homes are on is (Approved Document L 2026, 1.6 to 1.9): the building's own - a communal network, the notional home on a heat pump
+/// network as Appendix R has it; a district network, the notional home as though it were on none; or a district one declared sleeved, the notional home on it too.
+/// </summary>
+public enum HeatNetworkKind
+{
+    Communal,
+    District,
+    DistrictSleeved
+}
+
+/// <summary>
+/// How a heat network's distribution losses are taken where it is not in the PCDB (SAP 10.3 C3.1, Table 12c): not designed and commissioned to CIBSE and
+/// the ADE's Heat Networks Code of Practice, 2.0; designed and commissioned to it, 1.5; one system shared by two homes, its pipes not outside the heated
+/// space, 1.0; or the design's own figure, its developer's notice of it to be given to the assessor.
+/// </summary>
+public enum NetworkLosses
+{
+    NotToCodeOfPractice,
+    CodeOfPractice,
+    TwoHomes,
+    Design
+}
+
+/// <summary>
 /// What the energy rating asks of a project that its model does not say: how sheltered it is and how
 /// shaded its windows are, how its thermal bridges are taken, any waste water heat recovery on its
 /// showers, a battery for its solar electricity, and whether it is a flat.
@@ -57,6 +81,12 @@ public sealed class EnergySettings
     /// <summary>Whether the home is a flat - its solar array sized to its share of the block's ground floor. Homes named in their rooms are found to be flats by what is over and under them.</summary>
     public bool Flat { get; set; }
 
+    /// <summary>What a heat network the homes are on is; how its distribution losses are taken, and the design's own factor; and whether each home is charged for the heat it uses, by its own meter.</summary>
+    public HeatNetworkKind NetworkKind { get; set; }
+    public NetworkLosses NetworkLosses { get; set; }
+    public double NetworkLossFactor { get; set; } = 1.5;
+    public bool NetworkChargedByUse { get; set; } = true;
+
     /// <summary>Where the home is for Approved Document O - by its postcode, here or in the project's address, or as set.</summary>
     public OverheatingLocation OverheatingLocation { get; set; }
 
@@ -86,6 +116,7 @@ public sealed class EnergySettings
         {
             Overshading = Overshading, ShelteredSides = ShelteredSides, Bridging = Bridging, YValue = YValue,
             WasteWaterRecovery = WasteWaterRecovery, WasteWaterUtilisation = WasteWaterUtilisation, Battery = Battery, SolarSupply = SolarSupply, Flat = Flat,
+            NetworkKind = NetworkKind, NetworkLosses = NetworkLosses, NetworkLossFactor = NetworkLossFactor, NetworkChargedByUse = NetworkChargedByUse,
             OverheatingLocation = OverheatingLocation, Postcode = Postcode, Shutters = Shutters, NoisyAtNight = NoisyAtNight,
             WeatherFile = WeatherFile, WeatherFileRelative = WeatherFileRelative, OverheatingRoute = OverheatingRoute, VulnerableOccupants = VulnerableOccupants
         };
@@ -97,7 +128,9 @@ public sealed class EnergySettings
     public bool SameAs(EnergySettings other) =>
         Overshading == other.Overshading && ShelteredSides == other.ShelteredSides && Bridging == other.Bridging && YValue.Equals(other.YValue)
         && WasteWaterRecovery.Equals(other.WasteWaterRecovery) && WasteWaterUtilisation.Equals(other.WasteWaterUtilisation) && Battery.Equals(other.Battery)
-        && SolarSupply == other.SolarSupply && Flat == other.Flat && Psi.Count == other.Psi.Count && Psi.All(entry => other.Psi.TryGetValue(entry.Key, out var psi) && psi.Equals(entry.Value))
+        && SolarSupply == other.SolarSupply && Flat == other.Flat
+        && NetworkKind == other.NetworkKind && NetworkLosses == other.NetworkLosses && NetworkLossFactor.Equals(other.NetworkLossFactor) && NetworkChargedByUse == other.NetworkChargedByUse
+        && Psi.Count == other.Psi.Count && Psi.All(entry => other.Psi.TryGetValue(entry.Key, out var psi) && psi.Equals(entry.Value))
         && OverheatingLocation == other.OverheatingLocation && Postcode == other.Postcode && Shutters == other.Shutters && NoisyAtNight == other.NoisyAtNight
         && WeatherFile == other.WeatherFile && OverheatingRoute == other.OverheatingRoute && VulnerableOccupants == other.VulnerableOccupants;
 
@@ -113,6 +146,7 @@ public sealed class EnergySettings
         Battery = other.Battery;
         SolarSupply = other.SolarSupply;
         Flat = other.Flat;
+        (NetworkKind, NetworkLosses, NetworkLossFactor, NetworkChargedByUse) = (other.NetworkKind, other.NetworkLosses, other.NetworkLossFactor, other.NetworkChargedByUse);
         OverheatingLocation = other.OverheatingLocation;
         Postcode = other.Postcode;
         Shutters = other.Shutters;

@@ -42,7 +42,7 @@ public class SapFlatsTests
     /// Two storeys of two flats, 4 m by 5 m each of one room, with a stair 2 m wide between them - nobody heats it - under a flat roof. The flats' walls to
     /// the stair are partitions of 125 mm.
     /// </summary>
-    private static (BimDocument Document, Roof Roof) Block()
+    internal static (BimDocument Document, Roof Roof) Block()
     {
         var document = BimDocument.CreateDefault();
         document.ProjectInformation.BuildingType = "Flats";
@@ -379,13 +379,15 @@ public class SapFlatsTests
         Assert.Equal((SapHeatSource.HeatPump, SapVentilation.Extract, 1), (one.Heating.Source, one.Ventilation, one.Showers.Count));
         Assert.Equal((SapHeatSource.DirectElectric, SapVentilation.Natural, 0), (two.Heating.Source, two.Ventilation, two.Showers.Count));
 
-        // Its zone taken away, which flat the pump heats is not known, and it is said; a radiator of Flat 2 put on it, and it heats two homes.
+        // Its zone taken away, which flat the pump heats is not known, and it is said; a radiator of Flat 2 put on it, and it heats two homes - a heat network (round 258).
         zone.SourceId = null;
         Assert.Contains(SapSurvey.Block(document).Homes[1].Notes, note => note.Contains("which home it heats is not known"));
         zone.SourceId = pump.Id;
         var second = VentilationTests.Put(document, "Radiator - 600 x 1000", 8250, 400);
         zone.Members.Add(second.Id);
-        Assert.Contains(SapSurvey.Block(document).Homes[0].Notes, note => note.Contains("heats 2 homes"));
+        var shared = SapSurvey.Block(document).Homes[0];
+        Assert.Contains(shared.Notes, note => note.Contains("serves 2 homes: a communal heat network"));
+        Assert.Equal((SapHeatSource.HeatNetwork, SapNetworkPlant.HeatPump), (shared.Home.Heating.Source, shared.Home.Network!.Sources[0].Plant));
     }
 
     [Fact]
