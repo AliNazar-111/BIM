@@ -13,7 +13,7 @@ namespace BIMDesigner.Core.Architecture;
 /// pad, and a pad within grade limits as Vectorworks has it. What is dug out and made up for it is
 /// counted in the ground's cut and fill, and what stands on it stands on it.
 /// </summary>
-public sealed class SitePad : Element
+public sealed class SitePad : Element, ILaidSurface
 {
     private readonly List<Point2D> _boundary = new();
 
@@ -47,6 +47,16 @@ public sealed class SitePad : Element
 
     /// <summary>A material of the project's for it; none for how its surface usually reads.</summary>
     public Guid MaterialId { get; set; }
+
+    /// <summary>Where it is hard, what it is laid as - as its surface usually is, none said (round 261).</summary>
+    public PavingLaid Laid { get; set; }
+
+    /// <summary>Where it is hard, how thick it is, its bedding and its sub-base, mm - none to take each as usual (round 261).</summary>
+    public double? PavingThickness { get; set; }
+
+    public double? BeddingThickness { get; set; }
+
+    public double? SubBaseThickness { get; set; }
 
     public override IEnumerable<ParameterValue> GetInstanceParameters(BimDocument document)
     {
@@ -87,6 +97,7 @@ public sealed class SitePad : Element
             () => document.FindMaterial(MaterialId)?.Name ?? "As its surface",
             v => MaterialId = document.Materials.FirstOrDefault(material => material.Name == v)?.Id ?? Guid.Empty,
             names.Prepend("As its surface").ToArray());
+        foreach (var parameter in Pavings.Parameters(this)) yield return parameter;
         yield return ParameterValue.ReadOnly(SitePadParameters.Area, () => Polygon2D.Area(Boundary));
         yield return ParameterValue.ReadOnly(SitePadParameters.Perimeter, () => Polygon2D.Perimeter(Boundary));
         yield return ParameterValue.ReadOnly(SitePadParameters.Height, () => Math.Round(SitePads.HeightAt(document, this, Polygon2D.Centroid(Boundary, default))));

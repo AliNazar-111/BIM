@@ -1294,6 +1294,11 @@ internal sealed class ComponentTypeDto
 
     public double? StemDiameter { get; set; }
 
+    /// <summary>A tree's or shrub's botanical name and the size it is planted at, as said; none where not said (round 261).</summary>
+    public string? BotanicalName { get; set; }
+
+    public string? NurserySize { get; set; }
+
     /// <summary>A boiler's hot water, where it heats a cylinder's rather than its own as a combi; none for a combi.</summary>
     public string? HotWater { get; set; }
 
@@ -2927,6 +2932,9 @@ internal sealed class RailingTypeDto
     public double? GlassJoint { get; set; }
     public double? ChannelHeight { get; set; }
     public double? PanelThickness { get; set; }
+
+    /// <summary>A fence's posts' depth in the ground; none for a railing guarding a drop, and in older files (round 261).</summary>
+    public double? PostDepth { get; set; }
     public int? IntermediateRails { get; set; }
     public string? Handrail { get; set; }
     public double? HandrailHeight { get; set; }
@@ -2954,6 +2962,12 @@ internal sealed class GroundRegionDto
     /// <summary>A path's middle, x, y, x, y, and its width; none for a region drawn by its outline.</summary>
     public List<double>? PathLine { get; set; }
     public double PathWidth { get; set; }
+
+    /// <summary>Where it is hard, what it is laid as and each thickness, as said; none to take it as usual - and in older files (round 261).</summary>
+    public string? Laid { get; set; }
+    public double? PavingThickness { get; set; }
+    public double? BeddingThickness { get; set; }
+    public double? SubBaseThickness { get; set; }
     public string Mark { get; set; } = string.Empty;
     public string Comments { get; set; } = string.Empty;
 }
@@ -3010,6 +3024,12 @@ internal sealed class SitePadDto
     public double Batter { get; set; }
     public string Surface { get; set; } = "Paving";
     public Guid MaterialId { get; set; }
+
+    /// <summary>Where it is hard, what it is laid as and each thickness, as said; none to take it as usual - and in older files (round 261).</summary>
+    public string? Laid { get; set; }
+    public double? PavingThickness { get; set; }
+    public double? BeddingThickness { get; set; }
+    public double? SubBaseThickness { get; set; }
     public string Mark { get; set; } = string.Empty;
     public string Comments { get; set; } = string.Empty;
 }

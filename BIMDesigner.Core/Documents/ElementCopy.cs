@@ -377,10 +377,15 @@ public static class ElementCopy
             ClosedUnderneath = ramp.ClosedUnderneath
         }, ramp),
         Toposurface ground => CarryCommon(Points(new Toposurface { MaterialId = ground.MaterialId, ContourInterval = ground.ContourInterval }, ground.Points, ground.ExistingPoints), ground),
-        GroundRegion region => CarryCommon(CopyPath(Outline(new GroundRegion { Surface = region.Surface, MaterialId = region.MaterialId, Approach = region.Approach, Amenity = region.Amenity, Offset = region.Offset }, region.Boundary), region), region),
+        GroundRegion region => CarryCommon(CopyPath(Outline(new GroundRegion
+        {
+            Surface = region.Surface, MaterialId = region.MaterialId, Approach = region.Approach, Amenity = region.Amenity, Offset = region.Offset,
+            Laid = region.Laid, PavingThickness = region.PavingThickness, BeddingThickness = region.BeddingThickness, SubBaseThickness = region.SubBaseThickness
+        }, region.Boundary), region), region),
         SitePad pad => CarryCommon(Outline(new SitePad
         {
-            HeightOffset = pad.HeightOffset, Fall = pad.Fall, FallDirection = pad.FallDirection, Batter = pad.Batter, Surface = pad.Surface, MaterialId = pad.MaterialId
+            HeightOffset = pad.HeightOffset, Fall = pad.Fall, FallDirection = pad.FallDirection, Batter = pad.Batter, Surface = pad.Surface, MaterialId = pad.MaterialId,
+            Laid = pad.Laid, PavingThickness = pad.PavingThickness, BeddingThickness = pad.BeddingThickness, SubBaseThickness = pad.SubBaseThickness
         }, pad.Boundary), pad),
         PropertyLine line => CarryCommon(Outline(new PropertyLine { Setback = line.Setback, Planning = line.Planning }, line.Boundary), line),
         Mass mass => CarryCommon(CloneMass(mass), mass),

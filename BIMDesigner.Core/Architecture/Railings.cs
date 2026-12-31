@@ -158,6 +158,12 @@ public sealed class RailingType : ElementType
     /// <summary>The load at a point on its top it is made to take, kN.</summary>
     public double PointLoad { get; set; } = 0.5;
 
+    /// <summary>For a fence, how deep its posts go into the ground, mm - as NRM 2 36.1 states its supports (round 261).</summary>
+    public double PostDepth { get; set; } = 600;
+
+    /// <summary>How deep a fence's posts usually go: 600 for one 1.5 m high or more, 450 for a lower one.</summary>
+    public static double UsualPostDepth(double height) => height >= 1500 ? 600 : 450;
+
     public RailingType Duplicate(string name) => WithCommonOf(new RailingType(name)
     {
         Height = Height, Infill = Infill, TopRailProfile = TopRailProfile, TopRailWidth = TopRailWidth, TopRailDepth = TopRailDepth,
@@ -166,7 +172,7 @@ public sealed class RailingType : ElementType
         Use = Use, HasTopRail = HasTopRail, GlassLaminated = GlassLaminated, GlassJoint = GlassJoint, ChannelHeight = ChannelHeight,
         PanelThickness = PanelThickness, IntermediateRails = IntermediateRails, Handrail = Handrail, HandrailHeight = HandrailHeight,
         HandrailDiameter = HandrailDiameter, HandrailClearance = HandrailClearance, HandrailExtension = HandrailExtension, HandrailEnds = HandrailEnds,
-        LineLoad = LineLoad, PointLoad = PointLoad
+        LineLoad = LineLoad, PointLoad = PointLoad, PostDepth = PostDepth
     });
 
     public override IEnumerable<ParameterValue> GetTypeParameters(BimDocument? document = null)
@@ -189,6 +195,7 @@ public sealed class RailingType : ElementType
         yield return Size(RailingTypeParameters.TopRailDepth, () => TopRailDepth, v => TopRailDepth = v, 15, 200);
         yield return Size(RailingTypeParameters.PostSize, () => PostSize, v => PostSize = v, 20, 200);
         yield return Size(RailingTypeParameters.PostSpacing, () => PostSpacing, v => PostSpacing = v, 300, 3000);
+        if (Use == RailingUse.Fence) yield return Size(RailingTypeParameters.PostDepth, () => PostDepth, v => PostDepth = v, 100, 3000);
         yield return Size(RailingTypeParameters.BalusterSize, () => BalusterSize, v => BalusterSize = v, 8, 100);
         yield return Size(RailingTypeParameters.BalusterSpacing, () => BalusterSpacing, v => BalusterSpacing = v, 40, 400);
         yield return Size(RailingTypeParameters.BottomGap, () => BottomGap, v => BottomGap = v, 0, 300);
@@ -308,7 +315,7 @@ public sealed class RailingType : ElementType
         },
         new RailingType("Fence 1200 - Timber Picket")
         {
-            Use = RailingUse.Fence, Height = 1200, PostSize = 90, PostSpacing = 1800, BalusterSize = 70, BalusterSpacing = 140, BottomGap = 50,
+            Use = RailingUse.Fence, Height = 1200, PostSize = 90, PostSpacing = 1800, PostDepth = 450, BalusterSize = 70, BalusterSpacing = 140, BottomGap = 50,
             TopRailWidth = 70, TopRailDepth = 20, Colour = new ColourRgb(0xEE, 0xEA, 0xE0), LineLoad = 0, PointLoad = 0, TypeMark = "F2", Cost = 55m
         },
         new RailingType("Fence 1800 - Steel Mesh")
@@ -335,6 +342,7 @@ public static class RailingTypeParameters
     public static readonly ParameterDefinition TopRailDepth = new("Top Rail Depth", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);
     public static readonly ParameterDefinition PostSize = new("Post Size", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);
     public static readonly ParameterDefinition PostSpacing = new("Post Spacing", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);
+    public static readonly ParameterDefinition PostDepth = new("Post Depth in Ground", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);
     public static readonly ParameterDefinition BalusterSize = new("Baluster Size", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);
     public static readonly ParameterDefinition BalusterSpacing = new("Baluster Spacing", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);
     public static readonly ParameterDefinition BottomGap = new("Gap Under", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);
@@ -517,20 +525,23 @@ public static class Railings
     /// in the straight facets it is built in, a post at each, as a curved balustrade of glass
     /// panes or straight rails is.
     /// </summary>
-    public static IReadOnlyList<(Point2D From, Point2D To)> Lengths(Railing railing)
+    public static IReadOnlyList<(Point2D From, Point2D To)> Lengths(Railing railing) => Pieces(railing).Select(piece => (piece.From, piece.To)).ToList();
+
+    /// <summary>Its lengths as <see cref="Lengths"/> has them, each saying whether it is a facet of an arc - set to a curve, straight between its posts (round 261).</summary>
+    public static IReadOnlyList<(Point2D From, Point2D To, bool Curved)> Pieces(Railing railing)
     {
-        var lengths = new List<(Point2D, Point2D)>();
+        var lengths = new List<(Point2D, Point2D, bool)>();
         foreach (var curve in Curves(railing))
         {
             if (!curve.IsArc)
             {
-                lengths.Add((curve.Start, curve.End));
+                lengths.Add((curve.Start, curve.End, false));
                 continue;
             }
 
             var pieces = (int)Math.Clamp(Math.Max(Math.Ceiling(Math.Abs(curve.Sweep) / FacetTurn - 1e-9), Math.Ceiling(curve.Length / FacetLength - 1e-9)), 2, 1000);
             var points = Enumerable.Range(0, pieces + 1).Select(k => curve.PointAt(curve.Length * k / pieces)).ToList();
-            lengths.AddRange(points.Zip(points.Skip(1)));
+            lengths.AddRange(points.Zip(points.Skip(1), (from, to) => (from, to, true)));
         }
 
         return lengths.Where(length => (length.Item2 - length.Item1).Length >= 1).ToList();

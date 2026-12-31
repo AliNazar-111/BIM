@@ -52,8 +52,10 @@ public static partial class ProjectFile
     /// named for nothing by their layers.
     ///
     /// Edition 2 (round 227): ceiling tiles laid 600 square on their grid, not as 300 floor tiles.
+    ///
+    /// Edition 3 (round 261): the library's trees given their botanical names.
     /// </summary>
-    public const int CurrentLibraryEdition = 2;
+    public const int CurrentLibraryEdition = 3;
 
     public const string Extension = ".bimx";
 
@@ -384,7 +386,7 @@ public static partial class ProjectFile
                 ChannelHeight = type.ChannelHeight, PanelThickness = type.PanelThickness, IntermediateRails = type.IntermediateRails,
                 Handrail = type.Handrail.ToString(), HandrailHeight = type.HandrailHeight, HandrailDiameter = type.HandrailDiameter,
                 HandrailClearance = type.HandrailClearance, HandrailExtension = type.HandrailExtension, HandrailEnds = type.HandrailEnds.ToString(),
-                LineLoad = type.LineLoad, PointLoad = type.PointLoad
+                LineLoad = type.LineLoad, PointLoad = type.PointLoad, PostDepth = type.Use == RailingUse.Fence ? type.PostDepth : null
             });
 
         foreach (var ground in document.All<Toposurface>())
@@ -401,7 +403,8 @@ public static partial class ProjectFile
                 Id = region.Id, LevelId = region.LevelId, Boundary = region.Boundary.SelectMany(point => new[] { point.X, point.Y }).ToList(),
                 Surface = region.Surface.ToString(), MaterialId = region.MaterialId, Approach = region.Approach, Amenity = region.Amenity, Offset = region.Offset, Mark = region.Mark, Comments = region.Comments,
                 PathLine = region.PathLine.Count >= 2 ? region.PathLine.SelectMany(point => new[] { point.X, point.Y }).ToList() : null,
-                PathWidth = region.PathWidth
+                PathWidth = region.PathWidth, Laid = region.Laid == PavingLaid.AsItsSurface ? null : region.Laid.ToString(),
+                PavingThickness = region.PavingThickness, BeddingThickness = region.BeddingThickness, SubBaseThickness = region.SubBaseThickness
             });
 
         foreach (var group in document.All<Group>())
@@ -427,7 +430,9 @@ public static partial class ProjectFile
             {
                 Id = pad.Id, LevelId = pad.LevelId, Boundary = pad.Boundary.SelectMany(point => new[] { point.X, point.Y }).ToList(),
                 HeightOffset = pad.HeightOffset, Fall = pad.Fall, FallDirection = pad.FallDirection, Batter = pad.Batter,
-                Surface = pad.Surface.ToString(), MaterialId = pad.MaterialId, Mark = pad.Mark, Comments = pad.Comments
+                Surface = pad.Surface.ToString(), MaterialId = pad.MaterialId, Mark = pad.Mark, Comments = pad.Comments,
+                Laid = pad.Laid == PavingLaid.AsItsSurface ? null : pad.Laid.ToString(),
+                PavingThickness = pad.PavingThickness, BeddingThickness = pad.BeddingThickness, SubBaseThickness = pad.SubBaseThickness
             });
 
         foreach (var line in document.All<PropertyLine>())
@@ -1752,6 +1757,9 @@ public static partial class ProjectFile
 
         // And one saved before ceiling tiles were set out on their grid has them as floor tiles, once.
         if (dto.LibraryEdition < 2) Core.Rendering.SurfacePatterns.Regrid(document);
+
+        // And one saved before the library's trees had botanical names gets them, once.
+        if (dto.LibraryEdition < 3) Plants.Fill(document);
         document.NewerFields.AddRange(unknown);
         document.OpenNotes.AddRange(Unread(dto, document));
         if (_meshesLost > 0) document.OpenNotes.Add($"{_meshesLost} famil{(_meshesLost == 1 ? "y's" : "ies'")} imported shape could not be read, and {(_meshesLost == 1 ? "is" : "are")} shown as a box");
@@ -2412,7 +2420,9 @@ public static partial class ProjectFile
                 HandrailExtension = Size(type.HandrailExtension ?? 300, 0, 1000, 300), HandrailEnds = ParseEnum(type.HandrailEnds, HandrailEnds.Post),
                 // Saved before types said their loads: as the library's type of the name says, or a balcony's.
                 LineLoad = Size(type.LineLoad ?? Usual(type.Name)?.LineLoad ?? 0.74, 0, 10, 0.74),
-                PointLoad = Size(type.PointLoad ?? Usual(type.Name)?.PointLoad ?? 0.5, 0, 10, 0.5)
+                PointLoad = Size(type.PointLoad ?? Usual(type.Name)?.PointLoad ?? 0.5, 0, 10, 0.5),
+                // Saved before fences said their posts' depth: as the library's fence of the name, or as deep as one so high usually goes.
+                PostDepth = Size(type.PostDepth ?? Usual(type.Name)?.PostDepth ?? RailingType.UsualPostDepth(Size(type.Height, 300, 2500, 1100)), 100, 3000, 600)
             });
         }
 
@@ -3216,7 +3226,9 @@ public static partial class ProjectFile
             var region = new GroundRegion
             {
                 Id = saved.Id, LevelId = saved.LevelId, Surface = ParseEnum(saved.Surface, GroundSurface.Lawn), MaterialId = saved.MaterialId,
-                Approach = saved.Approach, Amenity = saved.Amenity, Offset = Within(saved.Offset, -3000, 3000, 0), Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty
+                Approach = saved.Approach, Amenity = saved.Amenity, Offset = Within(saved.Offset, -3000, 3000, 0), Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty,
+                Laid = ParseEnum(saved.Laid, PavingLaid.AsItsSurface), PavingThickness = Pavings.Read(saved.PavingThickness, 10, 500),
+                BeddingThickness = Pavings.Read(saved.BeddingThickness, 0, 200), SubBaseThickness = Pavings.Read(saved.SubBaseThickness, 0, 1000)
             };
             if (saved.PathLine is { Count: >= 4 } path && double.IsFinite(saved.PathWidth) && saved.PathWidth >= 300)
                 region.SetPath(Enumerable.Range(0, path.Count / 2).Select(i => new Point2D(path[2 * i], path[2 * i + 1])), saved.PathWidth);
@@ -3256,7 +3268,9 @@ public static partial class ProjectFile
                 Id = saved.Id, LevelId = saved.LevelId, HeightOffset = Within(saved.HeightOffset, -20000, 20000, -150),
                 Fall = saved.Fall >= 1 && saved.Fall <= 1000 ? saved.Fall : 0, FallDirection = double.IsFinite(saved.FallDirection) ? saved.FallDirection : 270,
                 Batter = Within(saved.Batter, 0, 100, 2), Surface = ParseEnum(saved.Surface, GroundSurface.Paving), MaterialId = saved.MaterialId,
-                Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty
+                Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty,
+                Laid = ParseEnum(saved.Laid, PavingLaid.AsItsSurface), PavingThickness = Pavings.Read(saved.PavingThickness, 10, 500),
+                BeddingThickness = Pavings.Read(saved.BeddingThickness, 0, 200), SubBaseThickness = Pavings.Read(saved.SubBaseThickness, 0, 1000)
             };
             pad.SetBoundary(outline);
             document.Add(pad);

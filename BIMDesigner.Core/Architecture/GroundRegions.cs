@@ -24,7 +24,7 @@ public enum GroundSurface
 /// planting bed: Revit's subregion. It lies on the ground, following it; a path to a door is
 /// checked for how steep it is.
 /// </summary>
-public sealed class GroundRegion : Element
+public sealed class GroundRegion : Element, ILaidSurface
 {
     private readonly List<Point2D> _boundary = new();
 
@@ -45,6 +45,16 @@ public sealed class GroundRegion : Element
 
     /// <summary>How far it is raised over the ground round it - a planting bed - or, below 0, sunk into it - a sunken patio, mm.</summary>
     public double Offset { get; set; }
+
+    /// <summary>Where it is hard, what it is laid as - as its surface usually is, none said (round 261).</summary>
+    public PavingLaid Laid { get; set; }
+
+    /// <summary>Where it is hard, how thick it is, its bedding and its sub-base, mm - none to take each as usual (round 261).</summary>
+    public double? PavingThickness { get; set; }
+
+    public double? BeddingThickness { get; set; }
+
+    public double? SubBaseThickness { get; set; }
 
     /// <summary>A material of the project's for it; none for how its surface usually reads.</summary>
     public Guid MaterialId { get; set; }
@@ -98,6 +108,7 @@ public sealed class GroundRegion : Element
             () => document.FindMaterial(MaterialId)?.Name ?? "As its surface",
             v => MaterialId = document.Materials.FirstOrDefault(material => material.Name == v)?.Id ?? Guid.Empty,
             names.Prepend("As its surface").ToArray());
+        foreach (var parameter in Pavings.Parameters(this)) yield return parameter;
         yield return ParameterValue.BindValidated(GroundRegionParameters.Offset, () => Offset, (double v) =>
         {
             if (!double.IsFinite(v) || Math.Abs(v) > 3000) return false;

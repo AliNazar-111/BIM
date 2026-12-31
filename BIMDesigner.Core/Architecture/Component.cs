@@ -611,6 +611,15 @@ public sealed class ComponentType : ElementType
     /// <summary>For a tree, its stem's diameter 1.5 m up, mm - what its root protection area is measured from; none where not known.</summary>
     public double StemDiameter { get; set; }
 
+    /// <summary>For a tree or a shrub, its botanical name - "Quercus robur" - as its planting is described (NRM 2 37.5, round 261); none where not said.</summary>
+    public string BotanicalName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// For a tree or a shrub, the size it is planted at - drawn, it is at its grown size - as BS 3936-1 designates nursery stock: "Selected standard,
+    /// 10-12cm girth, rootballed", "Whip, 60-90cm, bare root", "3 litre container" (round 261); none where not said.
+    /// </summary>
+    public string NurserySize { get; set; } = string.Empty;
+
     /// <summary>For a boiler, whether it heats the hot water as it is drawn - a combi - or a cylinder's.</summary>
     public BoilerHotWater HotWater { get; set; }
 
@@ -874,6 +883,7 @@ public sealed class ComponentType : ElementType
     {
         Placement = Placement, DefaultElevation = DefaultElevation, MaterialId = MaterialId, MadeOf = MadeOf, Colour = Colour, AgainstWall = AgainstWall,
         Enclosure = Enclosure, Mesh = Mesh, ExtractRate = ExtractRate, Efficacy = Efficacy, WaterDemand = WaterDemand, StemDiameter = StemDiameter,
+        BotanicalName = BotanicalName, NurserySize = NurserySize,
         HotWater = HotWater, FlowRate = FlowRate, FlushVolume = FlushVolume, PartFlushVolume = PartFlushVolume, Capacity = Capacity, WaterPerUse = WaterPerUse,
         SpaceEfficiency = SpaceEfficiency, WaterEfficiency = WaterEfficiency, StandingLoss = StandingLoss, SpecificFanPower = SpecificFanPower,
         Access = Access, HeatOutput = HeatOutput, CoolingOutput = CoolingOutput, Seer = Seer, ChillerKind = ChillerKind, GasInput = GasInput, Flue = Flue, Coverage = Coverage, KFactor = KFactor, Candela = Candela, ListedSpacing = ListedSpacing, SoundOutput = SoundOutput, Temperature = Temperature, SupplyPressure = SupplyPressure, HeatExponent = HeatExponent, FloorOutput = FloorOutput, FloorOutputLimit = FloorOutputLimit, PipeSpacing = PipeSpacing,
@@ -1050,6 +1060,8 @@ public sealed class ComponentType : ElementType
                 v => { if (EnumText.TryParse<TreeWaterDemand>(v, out var demand)) WaterDemand = demand; },
                 EnumText.Choices<TreeWaterDemand>());
             yield return ParameterValue.BindValidated(ComponentTypeParameters.StemDiameter, () => StemDiameter, v => { if (v < 0) return false; StemDiameter = v; return true; });
+            yield return ParameterValue.Bind(ComponentTypeParameters.BotanicalName, () => BotanicalName, v => BotanicalName = (v ?? string.Empty).Trim());
+            yield return ParameterValue.Bind(ComponentTypeParameters.NurserySize, () => NurserySize, v => NurserySize = (v ?? string.Empty).Trim());
         }
 
         if (Form == ComponentForm.Boiler)
@@ -1784,6 +1796,12 @@ public static class ComponentTypeParameters
 
     public static readonly ParameterDefinition StemDiameter =
         new("Stem Diameter", ParameterDataType.Length, ParameterBinding.Type, ParameterGroup.Dimensions);
+
+    public static readonly ParameterDefinition BotanicalName =
+        new("Botanical Name", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.IdentityData);
+
+    public static readonly ParameterDefinition NurserySize =
+        new("Size at Planting (BS 3936-1)", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.Construction);
 
     public static readonly ParameterDefinition HotWater =
         new("Hot Water", ParameterDataType.Text, ParameterBinding.Type, ParameterGroup.Construction);

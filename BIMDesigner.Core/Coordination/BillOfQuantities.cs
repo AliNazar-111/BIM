@@ -77,13 +77,14 @@ public static class BillOfQuantities
 
         /// <summary>
         /// A measurement: so much of the item a rule describes, from an element - mm, mm², mm³ or kg turned to the unit. Not from
-        /// what the work does not build, outside demolitions and alterations (WS3 and WS4) and trees and growth cleared from the site
-        /// (5.2 to 5.4, round 260), which measure what it takes down.
+        /// what the work does not build, outside demolitions and alterations (WS3 and WS4), trees and growth cleared from the site
+        /// (5.2 to 5.4, round 260) and paving and site items taken up (5.5.3, 5.5.4, round 261), which measure what it takes down - and
+        /// what else is measured from what is taken down, said so: the sub-base of paving taken up dug out and taken away.
         /// </summary>
-        public void Add(string rule, string description, string unit, double raw, Guid from)
+        public void Add(string rule, string description, string unit, double raw, Guid from, bool takenDown = false)
         {
             var section = int.Parse(rule[..rule.IndexOf('.')], CultureInfo.InvariantCulture);
-            var removing = section is 3 or 4 || rule.StartsWith("5.2.", StringComparison.Ordinal) || rule.StartsWith("5.3.", StringComparison.Ordinal) || rule.StartsWith("5.4.", StringComparison.Ordinal);
+            var removing = takenDown || section is 3 or 4 || new[] { "5.2.", "5.3.", "5.4.", "5.5.3.", "5.5.4." }.Any(prefix => rule.StartsWith(prefix, StringComparison.Ordinal));
             if (!removing && from != Guid.Empty && !_measured(from)) return;
             var quantity = unit switch
             {
@@ -130,6 +131,7 @@ public static class BillOfQuantities
         Electrical(document, take);
         RainwaterGoods(document, take);
         Alterations(document, take);
+        SiteWorks(document, take);
 
         var sections = take.Takes.GroupBy(each => each.Section).OrderBy(group => group.Key).Select(section =>
         {
@@ -641,9 +643,11 @@ public static class BillOfQuantities
                 take.Add("25.1.1", $"Staircase, {type?.Name ?? "staircase"}; {Size(layout.Width)}mm wide, {layout.Risers} risers of {layout.Rise:0}mm, rising {Mm(layout.Top - layout.Bottom)}mm; with its balustrades", "nr", 1, stair.Id);
         }
 
+        // Balustrades - not fences, which are fencing (WS36, round 261).
         foreach (var railing in Work<Railing>(document))
         {
             var type = document.FindType<RailingType>(railing.TypeId);
+            if (type?.Use == RailingUse.Fence) continue;
             take.Add("25.7.1", $"Balustrades; {type?.Name ?? "balustrade"}, {Size(type?.Height ?? 1100)}mm high", "m", Railings.Length(railing), railing.Id);
         }
     }
@@ -891,7 +895,7 @@ public static class BillOfQuantities
         // Topsoil: stripped, and kept on site.
         var topsoil = works.TopsoilDepth;
         var sources = works.Beds.Select(bed => (Area: bed.Area, Id: bed.Floor.Id)).Concat(works.Foundations.Select(dig => (Area: dig.Stripped, Id: dig.Foundation.Id)))
-            .Concat(works.Open.Select(dig => (Area: dig.Stripped, Id: dig.Surface.Id))).ToList();
+            .Concat(works.Open.Select(dig => (Area: dig.Stripped, Id: dig.Surface.Id))).Concat(works.Pavings.Select(dig => (Area: dig.Stripped, Id: dig.Region.Id))).ToList();
         foreach (var (area, id) in sources)
         {
             take.Add("5.5.2.1", $"Site preparation; remove topsoil, average depth {Size(topsoil)}mm; to temporary spoil heaps on site", "m2", area, id);
@@ -925,6 +929,12 @@ public static class BillOfQuantities
             take.Add($"5.6.1.{band}", $"Excavation{stripped}; bulk excavation to reduce levels about the building, {said}", "m3", dig.Cut, dig.Surface.Id);
         }
 
+        foreach (var dig in works.Pavings.Where(dig => dig.Cut > 0))
+        {
+            var (band, said) = Excavations.DepthBand(dig.Deepest);
+            take.Add($"5.6.1.{band}", $"Excavation{stripped}; bulk excavation to reduce levels for pavings, {said}", "m3", dig.Cut, dig.Region.Id);
+        }
+
         foreach (var dig in works.Foundations.Where(dig => dig.Volume > 0))
         {
             var (band, said) = Excavations.DepthBand(dig.Deepest);
@@ -945,13 +955,14 @@ public static class BillOfQuantities
 
         // Below the groundwater: extra over, and the water pumped away.
         var wet = works.Beds.Select(bed => (bed.BelowWater, bed.Floor.Id)).Concat(works.Open.Select(dig => (dig.BelowWater, dig.Surface.Id)))
-            .Concat(works.Foundations.Select(dig => (dig.BelowWater, dig.Foundation.Id))).Where(each => each.BelowWater > 0).ToList();
+            .Concat(works.Foundations.Select(dig => (dig.BelowWater, dig.Foundation.Id))).Concat(works.Pavings.Select(dig => (dig.BelowWater, dig.Region.Id)))
+            .Where(each => each.BelowWater > 0).ToList();
         foreach (var (below, id) in wet) take.Add("5.7.1.3", "Extra over all types of excavation irrespective of depth; excavating below groundwater level", "m3", below, id);
         if (wet.Count > 0) take.Add("5.9.1.1", $"Disposal; groundwater; {Mm(works.GroundwaterDepth)}mm below original ground level", "item", 1, wet[0].Id);
 
         // In rock: extra over, broken up.
         var rocky = works.Beds.Select(bed => (bed.InRock, bed.Floor.Id)).Concat(works.Open.Select(dig => (dig.InRock, dig.Surface.Id)))
-            .Concat(works.Foundations.Select(dig => (dig.InRock, dig.Foundation.Id))).Where(each => each.InRock > 0);
+            .Concat(works.Foundations.Select(dig => (dig.InRock, dig.Foundation.Id))).Concat(works.Pavings.Select(dig => (dig.InRock, dig.Region.Id))).Where(each => each.InRock > 0);
         foreach (var (rock, id) in rocky)
             take.Add("5.7.2.1", $"Extra over all types of excavation irrespective of depth; breaking up; rock, found {Mm(works.RockDepth)}mm below original ground level", "m3", rock, id);
 
@@ -985,7 +996,7 @@ public static class BillOfQuantities
         // What is not put back, off site - each dig's share.
         var share = works.OffSiteShare;
         var dug = works.Beds.Select(bed => (bed.Volume, bed.Floor.Id)).Concat(works.Open.Select(dig => (Volume: dig.Cut, dig.Surface.Id)))
-            .Concat(works.Foundations.Select(dig => (dig.Volume, dig.Foundation.Id)));
+            .Concat(works.Foundations.Select(dig => (dig.Volume, dig.Foundation.Id))).Concat(works.Pavings.Select(dig => (Volume: dig.Cut, Id: dig.Region.Id)));
         if (share > 0)
             foreach (var (volume, id) in dug) take.Add("5.9.2", "Disposal; excavated material off site", "m3", volume * share, id);
 
@@ -1038,6 +1049,21 @@ public static class BillOfQuantities
             }
 
             if (aboutFromDug < 1) Imported(take, dig.FillThickest, "to make up levels about the building", dig.Fill * (1 - aboutFromDug), dig.Surface.Id);
+        }
+
+        // Under a paving raised over the ground by more than its make-up goes down: made up to its formation, as the ground about the building is.
+        foreach (var dig in works.Pavings.Where(dig => dig.Fill > 0))
+        {
+            if (aboutFromDug > 0)
+            {
+                if (dig.FillThickest <= 500)
+                    take.Add("5.11.1.1", $"Filling obtained from excavated material; final thickness of filling not exceeding 500mm deep, average {Mm(dig.Fill / Math.Max(1, dig.FillArea))}mm finished thickness; from the excavations; to make up levels under pavings",
+                        "m2", dig.FillArea * aboutFromDug, dig.Region.Id);
+                else
+                    take.Add("5.11.2.1", "Filling obtained from excavated material; final thickness of filling exceeding 500mm deep; from the excavations; to make up levels under pavings", "m3", dig.Fill * aboutFromDug, dig.Region.Id);
+            }
+
+            if (aboutFromDug < 1) Imported(take, dig.FillThickest, "to make up levels under pavings", dig.Fill * (1 - aboutFromDug), dig.Region.Id);
         }
 
         // Topsoil spread back where the ground stripped is not built over or paved - over a basement's backfill too.
@@ -1297,8 +1323,8 @@ public static class BillOfQuantities
     private static void Alterations(BimDocument document, Takeoff take)
     {
         var gone = document.Elements.Where(element => !Phasing.IsAnnotation(element.Category) && Phasing.TakenDown(element)).ToList();
-        var structure = gone.Where(Structural).ToList();
-        var all = structure.Count > 0 && !document.Elements.Any(element => Structural(element) && Phasing.Kept(element));
+        var structure = gone.Where(element => Structural(document, element)).ToList();
+        var all = structure.Count > 0 && !document.Elements.Any(element => Structural(document, element) && Phasing.Kept(element));
         if (structure.Count > 0)
         {
             var parts = structure.Select(element => PartOf(document, element)).GroupBy(part => (part.Order, part.Kind)).OrderBy(group => group.Key.Order)
@@ -1409,9 +1435,13 @@ public static class BillOfQuantities
         if (ducts) take.NotMeasured.Add("Removing ductwork: NRM2 4.2 has no item for ventilation installations - measure it as described");
     }
 
-    /// <summary>The building's structure, as a demolition takes it: its walls, floors and roofs, its frame, stairs and balustrades, chimneys and foundations.</summary>
-    private static bool Structural(Element element) =>
-        element is Wall or Floor or Roof or Column or Beam or Truss or Stair or Railing or Chimney || Footings.IsFoundation(element);
+    /// <summary>
+    /// The building's structure, as a demolition takes it: its walls, floors and roofs, its frame, stairs and balustrades, chimneys and foundations -
+    /// not a fence, a site item taken up on its own (5.5.4, round 261).
+    /// </summary>
+    private static bool Structural(BimDocument document, Element element) =>
+        element is Wall or Floor or Roof or Column or Beam or Truss or Stair or Chimney || element is Railing railing && Railings.TypeOf(document, railing).Use != RailingUse.Fence
+        || Footings.IsFoundation(element);
 
     private static bool Door(Opening opening) => opening.Category is BuiltInCategory.Doors or BuiltInCategory.Windows;
 
@@ -1482,5 +1512,174 @@ public static class BillOfQuantities
     {
         var type = document.FindType<RoofWindowType>(window.TypeId);
         return $"{Size(window.Width ?? type?.Width ?? 0)} x {Size(window.Height ?? type?.Height ?? 0)}mm";
+    }
+
+    // ---- site works, fencing and soft landscaping ------------------------------------------------------
+
+    /// <summary>The tangent of 15°: where NRM2's site works and filling part slopes from steeper ones.</summary>
+    private static readonly double Steep = Math.Tan(15 * Math.PI / 180);
+
+    /// <summary>
+    /// How a surface lies, as NRM2's site works sort it, by its rise over its run at its steepest: level and to falls only (1) - up to 1 in 40,
+    /// what a paving falls to drain - to falls, crossfalls and slopes not over 15° (2), and steeper (3).
+    /// </summary>
+    private static int Lie(double? rise) => rise is not { } slope || slope <= 1.0 / 40 + 1e-9 ? 1 : slope <= Steep ? 2 : 3;
+
+    private static string LieSaid(int lie) => lie switch
+    {
+        1 => "level and to falls only",
+        2 => "to falls, crossfalls and slopes not exceeding 15° from horizontal",
+        _ => "to slopes exceeding 15° from horizontal"
+    };
+
+    /// <summary>
+    /// Site works, fencing and soft landscaping (round 261). What the work lays hard - regions and pads of paving, paths, drives and gravel - by what
+    /// it is laid as (WS35): coated macadam and asphalt (35.12), gravel (35.13), blocks, flags and setts (35.14), by the area in contact with the base,
+    /// a drive as roads and the rest as pavings, by how it lies; in-situ concrete (35.6) by volume; a path 300 wide or less by its length. Not
+    /// under the building's floors, nor a pad's where a region is laid over it. Its sub-base as imported filling (5.12), the ground dug for it with
+    /// the ground about the building (WS5). Fences by their type and height, and their posts' spacing, height and depth, over all their posts - set
+    /// to a curve, on ground sloping over 15°, or no longer than 3 m, said (36.1). Lawns cultivated and turfed (37.1, 37.4); planting beds cultivated
+    /// (37.1); trees and shrubs planted by their botanical names and the size they are planted at (37.5 to 37.7). And what is taken up: hard paving
+    /// by its thickness and what it is, off site (5.5.3) - its sub-base, which that excludes, dug out as reduced level excavation, as its note 2 has
+    /// it - and each fence, a specific item removed (5.5.4).
+    /// </summary>
+    private static void SiteWorks(BimDocument document, Takeoff take)
+    {
+        var regions = document.All<GroundRegion>().Where(region => region.Boundary.Count >= 3).ToList();
+        var floors = document.All<Floor>().Where(floor => floor.Boundary.Count >= 3).ToList();
+        var plants = Work<Component>(document).Where(plant => document.FindType<ComponentType>(plant.TypeId) is { } type && Plants.IsPlant(type)).ToList();
+
+        // What it covers, mm²: not under the building's floors on its level, nor - for a pad - under a region laid over it.
+        double Covered(Element element, IReadOnlyList<Point2D> outline)
+        {
+            double Over(IReadOnlyList<Point2D> other) => PolygonBoolean.Combine(outline, other, BooleanOperation.Intersection).Sum(piece => piece.Area);
+            var area = Polygon2D.Area(outline) - floors.Where(floor => floor.LevelId == element.LevelId).Sum(floor => Over(floor.Boundary));
+            if (element is SitePad) area -= regions.Where(region => region.LevelId == element.LevelId && Phasing.Built(region) == Phasing.Built(element)).Sum(region => Over(region.Boundary));
+            return Math.Max(0, area);
+        }
+
+        var paved = false;
+        var bare = 0;
+        foreach (var element in regions.Cast<Element>().Concat(document.All<SitePad>().Where(pad => pad.Boundary.Count >= 3)))
+        {
+            var laid = (ILaidSurface)element;
+            var outline = element is GroundRegion region ? region.Boundary : ((SitePad)element).Boundary;
+            var build = Pavings.Build(laid);
+            if (Phasing.TakenDown(element))
+            {
+                if (build is not null) TakenUp(take, element.Id, build, Covered(element, outline));
+                continue;
+            }
+
+            if (!Phasing.Built(element)) continue;
+            var area = Covered(element, outline);
+            if (area < 1) continue;
+            if (build is not null)
+            {
+                paved = true;
+                var lie = Lie(element is SitePad pad ? pad.Fall > 0 ? 1 / pad.Fall : 0 : GroundRegions.Steepest(document, (GroundRegion)element));
+                Paving(take, element, laid.Surface, build, area, lie);
+                continue;
+            }
+
+            switch (laid.Surface)
+            {
+                case GroundSurface.Lawn:
+                    take.Add("37.1.1.1", "Cultivating; 150mm deep; to a fine tilth; for turfing", "m2", area, element.Id);
+                    take.Add("37.4.1", "Turfing; cultivated turf, 25mm thick", "m2", area, element.Id);
+                    break;
+                case GroundSurface.Planting:
+                    take.Add("37.1.1.1", "Cultivating; 300mm deep; to a fine tilth; planting beds", "m2", area, element.Id);
+                    if (!plants.Any(plant => plant.LevelId == element.LevelId && Polygon2D.Contains(outline, plant.Location))) bare++;
+                    break;
+            }
+        }
+
+        if (paved) take.NotMeasured.Add("Kerbs, edgings and channels (35.1 to 35.3): none are drawn, so the edges of the pavings are not measured");
+        if (bare > 0)
+            take.NotMeasured.Add($"Planting beds: {bare} with nothing drawn planted in {(bare == 1 ? "it" : "them")} - place the shrubs, or measure the plants from a planting schedule (37.9)");
+
+        // Trees and shrubs planted: by their botanical names and the size they go in at.
+        foreach (var plant in plants)
+        {
+            var type = document.FindType<ComponentType>(plant.TypeId)!;
+            var named = !string.IsNullOrWhiteSpace(type.BotanicalName);
+            var sized = !string.IsNullOrWhiteSpace(type.NurserySize);
+            var (rule, what) = type.Form == ComponentForm.Shrub ? ("37.7.1.3", "Shrubs") : sized && Plants.Young(type.NurserySize) ? ("37.6.1.3", "Young nursery stock trees") : ("37.5.1.1", "Trees");
+            take.Add(rule, $"{what}; {(named ? type.BotanicalName : type.Name)}; {(sized ? type.NurserySize : "size at planting not given")}", "nr", 1, plant.Id);
+            if (!named || !sized)
+                take.NotMeasured.Add($"{type.Name}: planted, but its {(!named && !sized ? "botanical name and size at planting are" : !named ? "botanical name is" : "size at planting is")} not given - give {(!named && !sized ? "them" : "it")} on its type to describe what is planted (37.5 to 37.7)");
+        }
+
+        // Fences: put up, and taken down.
+        var fenced = false;
+        foreach (var railing in document.All<Railing>())
+        {
+            var type = Railings.TypeOf(document, railing);
+            if (type.Use != RailingUse.Fence) continue;
+            var length = Railings.Length(railing);
+            if (length < 1) continue;
+            if (Phasing.TakenDown(railing))
+            {
+                take.Add("5.5.4.1", $"Site preparation; remove specific items; fence, {type.Name}, {Size(type.Height)}mm high, {(Nearest10(length) / 1000).ToString("0.00", CultureInfo.InvariantCulture)}m long; off site", "nr", 1, railing.Id);
+                continue;
+            }
+
+            if (!Phasing.Built(railing)) continue;
+            fenced = true;
+            var described = $"Fencing; {type.Name}; {Size(type.Height)}mm high; posts {Size(type.PostSize)}mm at not more than {Size(type.PostSpacing)}mm centres, {Size(type.Height)}mm high, {Size(type.PostDepth)}mm deep";
+            var runs = Railings.Pieces(railing).GroupBy(piece => (piece.Curved, Sloping: Math.Abs(Railings.Base(document, railing, piece.To) - Railings.Base(document, railing, piece.From)) > Steep * piece.From.DistanceTo(piece.To)));
+            foreach (var run in runs)
+            {
+                var (level, said) = run.Key.Curved ? (".1", "; set to curve but straight between posts") : run.Key.Sloping ? (".3", "; ground sloping over 15° from horizontal") : length <= 3000 ? (".4", "; lengths not exceeding 3m") : (string.Empty, string.Empty);
+                take.Add($"36.1.1.1{level}", described + said, "m", run.Sum(piece => piece.From.DistanceTo(piece.To)), railing.Id);
+            }
+        }
+
+        if (fenced) take.NotMeasured.Add("Fencing: gates (36.5) and special posts - at its ends, corners and gates (36.2) - are not drawn, so they are not measured");
+    }
+
+    /// <summary>A hard surface laid: what it is laid as, by the area in contact with its base - a path 300 wide or less by its length - and its sub-base.</summary>
+    private static void Paving(Takeoff take, Element element, GroundSurface surface, PavingBuild build, double area, int lie)
+    {
+        var narrow = element is GroundRegion { PathLine.Count: >= 2 } path && path.PathWidth <= 300 + 1e-6 ? path : null;
+        var (width, widthSaid, unit, amount) = narrow is null
+            ? (1, "over 300mm wide", "m2", area)
+            : (2, $"not exceeding 300mm wide, {Mm(narrow.PathWidth)}mm wide", "m", Approaches.Length(narrow.PathLine));
+        var (use, useSaid) = surface == GroundSurface.Driveway ? (1, "roads") : (2, "pavings");
+        var thick = Size(build.Thickness);
+        switch (build.Kind)
+        {
+            case PavingKind.Units:
+                var bedding = build.Bedding > 0 ? $"bedding {Size(build.Bedding)}mm thick, {build.BeddingName}" : "no bedding";
+                take.Add($"35.14.{width}.{use}.{lie + 1}", $"Interlocking brick and blocks, slabs, bricks, blocks, setts and cobbles; {build.Name}, {thick}mm thick; {widthSaid}; {useSaid}; {bedding}; {LieSaid(lie)}; excavation and disposal measured separately (work section 5)",
+                    unit, amount, element.Id);
+                break;
+            case PavingKind.Macadam:
+                take.Add($"35.12.{width}.{use}.{lie}", $"Coated macadam and asphalt; {widthSaid}, {thick}mm thick; {useSaid}; {build.Name}; {LieSaid(lie)}", unit, amount, element.Id);
+                break;
+            case PavingKind.Gravel:
+                take.Add($"35.13.{width}.{use}.{lie}", $"Gravel, hoggin and woodchip; {widthSaid}, {thick}mm thick; {useSaid}; {build.Name}; {LieSaid(lie)}", unit, amount, element.Id);
+                break;
+            default:
+                take.Add("35.6", $"In-situ concrete, as work section 11 measures it; {build.Name}; horizontal work {(build.Thickness <= 300 ? "not exceeding" : "exceeding")} 300mm thick, {thick}mm thick; in {useSaid}",
+                    "m3", area * build.Thickness, element.Id);
+                break;
+        }
+
+        if (build.SubBase <= 0) return;
+        var (bed, bedSaid) = build.SubBase <= 50 ? (1, "blinding bed not exceeding 50mm thick") : build.SubBase <= 500 ? (2, "beds and voids over 50mm but not exceeding 500mm thick") : (3, "beds and voids exceeding 500mm thick");
+        var lies = lie switch { 1 => "level or to falls", 2 => "sloping not exceeding 15° from horizontal", _ => "sloping over 15° from horizontal" };
+        take.Add($"5.12.{bed}.{lie}.1", $"Imported filling; {bedSaid}, {Size(build.SubBase)}mm finished thickness; {lies}; {Pavings.SubBaseName}, under {useSaid}", "m3", area * build.SubBase, element.Id);
+    }
+
+    /// <summary>Hard paving taken up, off site - so thick, its bedding with it (5.5.3) - and its sub-base, which that excludes, dug out to reduce levels and taken away.</summary>
+    private static void TakenUp(Takeoff take, Guid from, PavingBuild build, double area)
+    {
+        if (area < 1) return;
+        take.Add("5.5.3.2", $"Site preparation; remove hard surface paving, {Size(build.Thickness + build.Bedding)}mm thick; {build.Name}; off site", "m2", area, from);
+        if (build.SubBase <= 0) return;
+        take.Add("5.6.1.1", $"Excavation; bulk excavation to reduce levels, the sub-base of paving taken up, {Size(build.SubBase)}mm thick, not exceeding 2m deep", "m3", area * build.SubBase, from, takenDown: true);
+        take.Add("5.9.2", "Disposal; excavated material off site", "m3", area * build.SubBase, from, takenDown: true);
     }
 }

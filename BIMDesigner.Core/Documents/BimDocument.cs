@@ -3620,6 +3620,10 @@ public sealed class BimDocument
 
         // What each is made of, as such things commonly are, for the specifier to change (round 184).
         foreach (var component in components) component.MadeOf = ComponentMaterials.Typical(component.Form, component.Access)?.Name ?? string.Empty;
+
+        // The trees' botanical names, as a bill of their planting describes them (round 261).
+        foreach (var component in components)
+            if (Plants.Botanical.TryGetValue(component.Name, out var botanical)) component.BotanicalName = botanical;
         foreach (var component in components) document.AddType(component);
         foreach (var chimney in ChimneyType.Library()) document.AddType(chimney);
         foreach (var stair in StairType.Library()) document.AddType(stair);

@@ -67,6 +67,17 @@ public sealed record OpenDig(Toposurface Surface, double Cut, double Deepest, do
 }
 
 /// <summary>
+/// What is dug for a hard surface laid where no ground is modelled under it (round 261): from its level, its topsoil stripped, down to its
+/// formation - the underside of its sub-base - or, where it is raised over the ground by more than it goes down, made up to it. mm³, mm² and mm.
+/// Over ground that is modelled, it is dug with the ground about the building.
+/// </summary>
+public sealed record PavingDig(GroundRegion Region, double Stripped, double Cut, double Deepest, double BelowWater, double Fill, double FillArea, double FillThickest)
+{
+    /// <summary>How much of what is dug is rock, mm³.</summary>
+    public double InRock { get; init; }
+}
+
+/// <summary>
 /// A service there before the work and kept in the ground, that a dig comes near (round 260): what it is - "foul water drain" - its size, how deep its top
 /// is below the ground at most where the dig comes near it, mm; how much of it the dig runs alongside, mm, and how many times the dig crosses it.
 /// </summary>
@@ -84,8 +95,11 @@ public sealed record Earthworks(double TopsoilDepth, double GroundwaterDepth, bo
     /// <summary>Whether there is anything to measure.</summary>
     public bool Any => Excavated > 0 || TopsoilArea > 0 || FillUnder > 0 || FillAbout > 0;
 
-    /// <summary>The topsoil stripped, mm²: under the floors, off the foundations outside them, and off the ground graded about them.</summary>
-    public double TopsoilArea => Beds.Sum(bed => bed.Area) + Foundations.Sum(dig => dig.Stripped) + Open.Sum(dig => dig.Stripped);
+    /// <summary>What is dug for the hard surfaces laid where no ground is modelled (round 261).</summary>
+    public IReadOnlyList<PavingDig> Pavings { get; init; } = Array.Empty<PavingDig>();
+
+    /// <summary>The topsoil stripped, mm²: under the floors, off the foundations outside them, off the ground graded about them, and from under its pavings.</summary>
+    public double TopsoilArea => Beds.Sum(bed => bed.Area) + Foundations.Sum(dig => dig.Stripped) + Open.Sum(dig => dig.Stripped) + Pavings.Sum(dig => dig.Stripped);
 
     public double TopsoilVolume => TopsoilArea * TopsoilDepth;
 
@@ -93,15 +107,15 @@ public sealed record Earthworks(double TopsoilDepth, double GroundwaterDepth, bo
     public double SpreadArea => Foundations.Sum(dig => dig.Spread) + Open.Sum(dig => dig.Spread) + (TopsoilDepth > 0 ? Beds.Sum(bed => bed.BackfillArea) : 0);
 
     /// <summary>All that is dug below the topsoil, mm³.</summary>
-    public double Excavated => Beds.Sum(bed => bed.Volume) + Open.Sum(dig => dig.Cut) + Foundations.Sum(dig => dig.Volume);
+    public double Excavated => Beds.Sum(bed => bed.Volume) + Open.Sum(dig => dig.Cut) + Foundations.Sum(dig => dig.Volume) + Pavings.Sum(dig => dig.Cut);
 
-    public double BelowWater => Beds.Sum(bed => bed.BelowWater) + Open.Sum(dig => dig.BelowWater) + Foundations.Sum(dig => dig.BelowWater);
+    public double BelowWater => Beds.Sum(bed => bed.BelowWater) + Open.Sum(dig => dig.BelowWater) + Foundations.Sum(dig => dig.BelowWater) + Pavings.Sum(dig => dig.BelowWater);
 
     /// <summary>How far below the ground as it was rock was found, mm - none at 0 (round 260).</summary>
     public double RockDepth { get; init; }
 
     /// <summary>All that is dug in rock, below where it was found, mm³.</summary>
-    public double InRock => Beds.Sum(bed => bed.InRock) + Open.Sum(dig => dig.InRock) + Foundations.Sum(dig => dig.InRock);
+    public double InRock => Beds.Sum(bed => bed.InRock) + Open.Sum(dig => dig.InRock) + Foundations.Sum(dig => dig.InRock) + Pavings.Sum(dig => dig.InRock);
 
     /// <summary>What is filled back round the foundations and against a basement's walls, mm³.</summary>
     public double Backfill => Foundations.Sum(dig => dig.Backfill) + Beds.Sum(bed => bed.Backfill);
@@ -109,8 +123,8 @@ public sealed record Earthworks(double TopsoilDepth, double GroundwaterDepth, bo
     /// <summary>What is made up under the floors, brought in, mm³.</summary>
     public double FillUnder => Beds.Sum(bed => bed.Fill);
 
-    /// <summary>What is made up about the building, mm³.</summary>
-    public double FillAbout => Open.Sum(dig => dig.Fill);
+    /// <summary>What is made up about the building, mm³ - under its pavings too.</summary>
+    public double FillAbout => Open.Sum(dig => dig.Fill) + Pavings.Sum(dig => dig.Fill);
 
     /// <summary>The foundations' backfill from what was dug: all of it, unless less was dug.</summary>
     public double BackfillFromDug => Math.Min(Excavated, Backfill);
@@ -137,6 +151,9 @@ public sealed record Earthworks(double TopsoilDepth, double GroundwaterDepth, bo
 /// meets one, or an existing manhole or inspection chamber, it is an obstruction in the ground, stated; one taken down goes with the
 /// demolition, to its lowest level. A new foundation under a floor kept is dug from the floor's underside, no topsoil stripped there.
 ///
+/// Hard surfaces (round 261): where the work lays paving, a path, a drive or gravel - a region or a pad - the ground is dug down to take its
+/// make-up, to the underside of its sub-base, its topsoil stripped and not put back.
+///
 /// Rock found below the ground (round 260): what is dug below it is broken up. And the services there before and kept in the ground -
 /// pipes and conduits under it, not in a basement - that a dig comes within half a metre of, their tops above its bottom: a foundation's
 /// trench or pit crossing one where it meets it over a short way, running alongside it where it meets it over a long one; a floor's ground
@@ -149,6 +166,9 @@ public static class Excavations
 
     /// <summary>How far the ground is moved before it counts as regraded - and its topsoil stripped - mm.</summary>
     public const double Regraded = 25;
+
+    /// <summary>Less than this between where the ground is and where it is taken to, mm, it is not dug or made up at all - what a paving's make-up as deep as the topsoil leaves.</summary>
+    private const double Unworked = 0.5;
 
     /// <summary>How near a dig a service kept in the ground comes before it is at risk, mm (round 260).</summary>
     public const double ServiceReach = 500;
@@ -175,6 +195,9 @@ public static class Excavations
     /// <summary>Something there before the work and kept, in the ground: what it is, its outline in plan, its underside and its top, mm.</summary>
     private sealed record Obstacle(string Said, IReadOnlyList<Point2D> Outline, BoundingBox2D Box, double Bottom, double Top);
 
+    /// <summary>A surface the work lays or grades - a hard region, a pad: its outline anticlockwise, its box, its make-up where it is hard, how far it is raised over the ground, and its level (round 261).</summary>
+    private sealed record Laid(Element Element, IReadOnlyList<Point2D> Outline, BoundingBox2D Box, PavingBuild? Build, double Offset, Guid LevelId);
+
     /// <summary>A pipe or conduit there before the work and kept: what it is, its size, its centre line's ends, half its outside, and the ground storey's level - the ground where none is modelled.</summary>
     private sealed record Service(string Type, string Size, Point3D A, Point3D B, double Radius, double Level, BoundingBox2D Box);
 
@@ -184,8 +207,9 @@ public static class Excavations
         var site = new Site(document);
         var foundations = document.Elements.Where(Footings.IsFoundation).Where(element => element is not Pile && Phasing.Built(element))
             .Select(foundation => Dig(site, foundation)).Where(dig => dig is not null).Select(dig => dig!).ToList();
+        var pavings = site.Regions.Where(laid => laid.Build is not null && GroundRegions.Host(document, (GroundRegion)laid.Element) is null).Select(laid => Paving(site, laid)).ToList();
         return new Earthworks(site.Topsoil, site.Water, site.Surfaces.Count > 0, site.Beds.Select(bed => Under(site, bed)).ToList(),
-            site.Surfaces.Select(surface => About(site, surface)).Where(dig => dig is not null).Select(dig => dig!).ToList(), foundations) { RockDepth = site.Rock };
+            site.Surfaces.Select(surface => About(site, surface)).Where(dig => dig is not null).Select(dig => dig!).ToList(), foundations) { RockDepth = site.Rock, Pavings = pavings };
     }
 
     /// <summary>What is dug for one foundation; none for one that is not dug for - a pile, bored, or one there before the work.</summary>
@@ -227,7 +251,12 @@ public static class Excavations
                 IReadOnlyList<Point2D> outline = Polygon2D.SignedArea(floor.Boundary) < 0 ? floor.Boundary.Reverse().ToList() : floor.Boundary.ToList();
                 return new KeptFloor(floor, outline, BoundingBox2D.Around(outline), floor.GetBottomElevation(document));
             }).ToList();
+            Regions = document.All<GroundRegion>().Where(region => region.Boundary.Count >= 3 && Phasing.Built(region))
+                .Select(region => new Laid(region, region.Boundary, BoundingBox2D.Around(region.Boundary), Pavings.Build(region), region.Offset, region.LevelId)).ToList();
         }
+
+        /// <summary>The regions the work lays (round 261): paving, paths, drives and gravel, with their make-up; lawns and planting beds, with none.</summary>
+        public IReadOnlyList<Laid> Regions { get; }
 
         /// <summary>The floors there before the work and kept.</summary>
         public IReadOnlyList<KeptFloor> Floors { get; }
@@ -809,27 +838,37 @@ public static class Excavations
 
     /// <summary>
     /// The ground about the building cut down and made up to its grading, over the ground's own grid: where
-    /// it is moved more than <see cref="Regraded"/>, or a pad is laid, its topsoil stripped first - and spread
-    /// back again, unless a pad is paved over it. Under the building's floors and its walls in the ground,
-    /// measured with them.
+    /// it is moved more than <see cref="Regraded"/>, or the work lays a pad or a hard surface, its topsoil stripped
+    /// first - and spread back again, unless it is paved over. Where it is paved, dug down to take the paving's
+    /// make-up, to its sub-base's underside (round 261). Under the building's floors and its walls in the
+    /// ground, measured with them.
     /// </summary>
     private static OpenDig? About(Site site, Toposurface surface)
     {
         if (Terrains.Grid(site.Document, surface) is not { } grid) return null;
-        var pads = SitePads.On(site.Document, surface.LevelId).Where(pad => pad.Boundary.Count >= 3).ToList();
+        var pads = SitePads.On(site.Document, surface.LevelId).Where(pad => pad.Boundary.Count >= 3 && Phasing.Built(pad))
+            .Select(pad => new Laid(pad, pad.Boundary, BoundingBox2D.Around(pad.Boundary), Pavings.Build(pad), 0, pad.LevelId)).ToList();
+        var regions = site.Regions.Where(region => region.LevelId == surface.LevelId).ToList();
         var area = grid.Cell * grid.Cell;
         double cut = 0, deepest = 0, wet = 0, fill = 0, fillArea = 0, thickest = 0, stripped = 0, spread = 0, rock = 0;
         for (var i = 0; i < grid.Across; i++)
         for (var j = 0; j < grid.Up; j++)
         {
-            if (!grid.Worked[i, j] || grid.Under[i, j] != Terrains.GroundUnder.Open || grid.Before[i, j] is not { } before || grid.After[i, j] is not { } after) continue;
+            if (grid.Under[i, j] != Terrains.GroundUnder.Open || grid.Before[i, j] is not { } before || grid.After[i, j] is not { } graded) continue;
             var at = grid.Centre(i, j);
-            if (site.BedAt(at) is not null || site.KeptAt(at) is not null) continue;
-            var pad = pads.FirstOrDefault(each => Polygon2D.Contains(each.Boundary, at));
-            if (pad is null && Math.Abs(after - before) <= Regraded) continue;
+            var region = regions.FirstOrDefault(each => Within(each.Box, at) && Polygon2D.Contains(each.Outline, at));
 
-            // A paved pad's topsoil is not put back: it is dug out from under it.
-            var paved = pad is { Surface: GroundSurface.Paving or GroundSurface.Path or GroundSurface.Driveway or GroundSurface.Gravel };
+            // Where the grading leaves the ground as it was, it is as it was - but dug for a hard surface laid on it.
+            if (!grid.Worked[i, j] && region?.Build is null) continue;
+            var after = grid.Worked[i, j] ? graded : before;
+            if (site.BedAt(at) is not null || site.KeptAt(at) is not null) continue;
+            var pad = pads.FirstOrDefault(each => Within(each.Box, at) && Polygon2D.Contains(each.Outline, at));
+            if (pad is null && region?.Build is null && Math.Abs(after - before) <= Regraded) continue;
+
+            // Paved - a hard pad, or a hard region; a region laid over a pad as it is, a lawn or a bed in a patio left unpaved - its topsoil
+            // is not put back: it is dug out from under it.
+            var build = region is not null ? region.Build : pad?.Build;
+            var paved = build is not null;
             var footed = site.Pieces.Any(piece => Within(piece.Box, at) && Polygon2D.Contains(piece.Outline, at));
             if (site.Topsoil > 0 && !footed)
             {
@@ -838,13 +877,16 @@ public static class Excavations
             }
 
             var from = paved ? before - site.Topsoil : before;
-            var change = after - from;
+            var formation = paved ? after + (region?.Offset ?? 0) - build!.Depth : after;
+            // Where the make-up is as deep as the topsoil, the formation is the stripped ground: what the grid's two surfaces differ by there is no work.
+            var change = formation - from;
+            if (Math.Abs(change) < Unworked) continue;
             if (change < 0)
             {
                 cut -= change * area;
                 deepest = Math.Max(deepest, -change);
-                if (site.Water > 0) wet += area * Math.Max(0, Math.Min(from, before - site.Water) - after);
-                if (site.Rock > 0) rock += area * Math.Max(0, Math.Min(from, before - site.Rock) - after);
+                if (site.Water > 0) wet += area * Math.Max(0, Math.Min(from, before - site.Water) - formation);
+                if (site.Rock > 0) rock += area * Math.Max(0, Math.Min(from, before - site.Rock) - formation);
             }
             else if (change > 0)
             {
@@ -855,6 +897,25 @@ public static class Excavations
         }
 
         return new OpenDig(surface, cut, deepest, wet, fill, fillArea, thickest, stripped, spread) { InRock = rock };
+    }
+
+    /// <summary>
+    /// What is dug for a hard region where no ground is modelled under it (round 261): on its level - the ground as it was - its topsoil stripped,
+    /// dug down to its formation, its make-up's depth under its surface; or made up to it, where it is raised more than that.
+    /// </summary>
+    private static PavingDig Paving(Site site, Laid laid)
+    {
+        var region = (GroundRegion)laid.Element;
+        var area = Area(laid.Outline);
+        var ground = site.Original(Polygon2D.Centroid(laid.Outline, laid.Box.Centre), site.Document.FindLevel(region.LevelId)?.Elevation ?? 0);
+        var from = ground - site.Topsoil;
+        var formation = ground + laid.Offset - laid.Build!.Depth;
+        var change = formation - from;
+        if (Math.Abs(change) < Unworked) change = 0;
+        var wet = site.Water > 0 ? area * Math.Max(0, Math.Min(from, ground - site.Water) - formation) : 0;
+        var rock = site.Rock > 0 ? area * Math.Max(0, Math.Min(from, ground - site.Rock) - formation) : 0;
+        return new PavingDig(region, site.Topsoil > 0 ? area : 0, Math.Max(0, -change) * area, Math.Max(0, -change), wet,
+            Math.Max(0, change) * area, change > 0 ? area : 0, Math.Max(0, change)) { InRock = rock };
     }
 
     // ---- small things --------------------------------------------------------------------------------
