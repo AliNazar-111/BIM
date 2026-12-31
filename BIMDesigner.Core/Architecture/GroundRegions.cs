@@ -15,6 +15,9 @@ public enum GroundSurface
     Gravel,
     Planting,
 
+    /// <summary>A hedge (round 263): planted along a line - drawn as a path, so wide - and grown to its height.</summary>
+    Hedge,
+
     /// <summary>Laid for cars - a drive, a parking area: hard, and where a drain under it is under a light road (Approved Document H Table 10).</summary>
     Driveway
 }
@@ -56,8 +59,26 @@ public sealed class GroundRegion : Element, ILaidSurface
 
     public double? SubBaseThickness { get; set; }
 
+    /// <summary>Where it is hard, what holds its free edges - as its surface usually is, none said (round 262).</summary>
+    public PavingEdging Edging { get; set; }
+
     /// <summary>A material of the project's for it; none for how its surface usually reads.</summary>
     public Guid MaterialId { get; set; }
+
+    /// <summary>A planting bed's or a hedge's plants: their botanical name, and the size they go in at - empty where not said (round 263).</summary>
+    public string PlantedWith { get; set; } = string.Empty;
+
+    public string PlantSize { get; set; } = string.Empty;
+
+    /// <summary>A planting bed's plants to the square metre - none said for as many as usual (round 263).</summary>
+    public double? PlantDensity { get; set; }
+
+    /// <summary>A hedge's plants, how far apart along a row, mm, and in how many rows; and how high it is grown and kept, mm - none said for as usual (round 263).</summary>
+    public double? HedgeSpacing { get; set; }
+
+    public HedgeLayout HedgeLayout { get; set; } = HedgeLayout.TwoStaggeredRows;
+
+    public double? HedgeHeight { get; set; }
 
     /// <summary>
     /// Whether it is the way up to a door of the building - its approach - which Approved
@@ -109,6 +130,7 @@ public sealed class GroundRegion : Element, ILaidSurface
             v => MaterialId = document.Materials.FirstOrDefault(material => material.Name == v)?.Id ?? Guid.Empty,
             names.Prepend("As its surface").ToArray());
         foreach (var parameter in Pavings.Parameters(this)) yield return parameter;
+        foreach (var parameter in Plantings.Parameters(this)) yield return parameter;
         yield return ParameterValue.BindValidated(GroundRegionParameters.Offset, () => Offset, (double v) =>
         {
             if (!double.IsFinite(v) || Math.Abs(v) > 3000) return false;
@@ -161,6 +183,7 @@ public static class GroundRegions
         GroundSurface.Paving => new ColourRgb(0xA8, 0xA4, 0x9E),
         GroundSurface.Gravel => new ColourRgb(0xB8, 0xAE, 0x98),
         GroundSurface.Planting => new ColourRgb(0x6B, 0x52, 0x38),
+        GroundSurface.Hedge => new ColourRgb(0x3E, 0x63, 0x2C),
         GroundSurface.Driveway => new ColourRgb(0x7E, 0x7B, 0x77),
         _ => new ColourRgb(0x6E, 0x9B, 0x48)
     };

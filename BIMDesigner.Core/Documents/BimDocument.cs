@@ -3576,6 +3576,18 @@ public sealed class BimDocument
             new ComponentType("Shrub - 1200", BuiltInCategory.Planting, ComponentForm.Shrub, 1200, 1200, 1000)
                 { TypeMark = "T4", Colour = new ColourRgb(0x6B, 0x8F, 0x4E), Cost = 40m },
 
+            // A stump left from a tree felled before: its diameter at the top, which its girth is measured from when it is grubbed up (NRM 2 5.3).
+            new ComponentType("Tree Stump", BuiltInCategory.Planting, ComponentForm.Stump, 600, 600, 300)
+                { TypeMark = "T15", Colour = new ColourRgb(0x6E, 0x55, 0x3C), Cost = 0m, StemDiameter = 600 },
+
+            // Gates, to go in the library's fences or stand on their own posts: a garden gate to each fence, and a pair to a drive.
+            new ComponentType("Gate - Timber Close Board, 900", BuiltInCategory.GenericModels, ComponentForm.Gate, 900, 45, 1800)
+                { TypeMark = "GT1", Colour = new ColourRgb(0x9A, 0x74, 0x4A), Cost = 220m, Description = "A ledged and braced close-boarded softwood gate, hung on the fence's gate post and shutting against the other" },
+            new ComponentType("Gate - Timber Picket, 1000", BuiltInCategory.GenericModels, ComponentForm.Gate, 1000, 40, 1200)
+                { TypeMark = "GT2", Colour = new ColourRgb(0xE8, 0xE4, 0xDA), Cost = 140m, Description = "A painted softwood picket gate to match the picket fence" },
+            new ComponentType("Gate - Steel, Pair 3000", BuiltInCategory.GenericModels, ComponentForm.Gate, 3000, 60, 1800)
+                { TypeMark = "GT3", Colour = new ColourRgb(0x2B, 0x2F, 0x36), Cost = 1450m, Description = "A pair of powder-coated steel drive gates, each leaf 1.5 m, with a drop bolt and a latch" },
+
             // Outside: cars a parking bay's length - 2400 x 4800 - takes, and people to give a sense of scale.
             new ComponentType("Car - Hatchback", BuiltInCategory.Entourage, ComponentForm.Car, 4100, 1800, 1500)
                 { TypeMark = "V1", Colour = new ColourRgb(0x9E, 0x2B, 0x25), Cost = 0m },
@@ -3620,6 +3632,8 @@ public sealed class BimDocument
 
         // What each is made of, as such things commonly are, for the specifier to change (round 184).
         foreach (var component in components) component.MadeOf = ComponentMaterials.Typical(component.Form, component.Access)?.Name ?? string.Empty;
+        foreach (var gate in components.Where(component => component.Form == ComponentForm.Gate && component.Name.Contains("Steel", StringComparison.Ordinal)))
+            gate.MadeOf = "Powder-coated steel";
 
         // The trees' botanical names, as a bill of their planting describes them (round 261).
         foreach (var component in components)

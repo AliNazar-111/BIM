@@ -2191,13 +2191,13 @@ public sealed partial class PlanRenderer
         }
     }
 
-    /// <summary>A region of the ground in plan: its outline, filled pale in the colour of what it is laid as.</summary>
+    /// <summary>A region of the ground in plan: its outline, filled pale in the colour of what it is laid as - a hedge, standing up off it, darker.</summary>
     private void DrawGroundRegion(DrawingContext dc, GroundRegion region)
     {
         if (Document is null || region.Boundary.Count < 3) return;
 
         var made = Document.FindMaterial(region.MaterialId)?.SurfaceColour ?? GroundRegions.Colour(region.Surface);
-        var fill = new SolidColorBrush(Color.FromArgb(0x70, made.R, made.G, made.B));
+        var fill = new SolidColorBrush(Color.FromArgb(region.Surface == GroundSurface.Hedge ? (byte)0xC0 : (byte)0x70, made.R, made.G, made.B));
         fill.Freeze();
         dc.DrawGeometry(fill, IsSelected(region) ? _selectedPen : _contourPen, BuildOutline(region.Boundary));
     }

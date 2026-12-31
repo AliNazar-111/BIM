@@ -520,12 +520,14 @@ public static class Terrains
         var model = Graded(document, surface);
         double? HeightAt(BimDocument _, Toposurface __, Point2D at) => HeightIn(model, at);
 
-        // Its points, and the pads', the building's and the regions' edges every 500 laid onto it.
+        // Its points, and the pads', the building's and the regions' edges every 500 laid onto it - not a hedge's: it stands on the ground,
+        // which it hides, so its outline is not laid into it (round 263).
         var pads = Pads(document, surface);
         var regions = Regions(document, surface);
+        var lying = regions.Where(region => region.Surface != GroundSurface.Hedge).ToList();
         var graded = SitePads.On(document, surface.LevelId);
         var all = model.Points.ToList();
-        foreach (var outline in pads.Concat(regions.Select(region => region.Boundary)).Concat(graded.Select(pad => pad.Boundary)))
+        foreach (var outline in pads.Concat(lying.Select(region => region.Boundary)).Concat(graded.Select(pad => pad.Boundary)))
             for (var i = 0; i < outline.Count; i++)
             {
                 var (a, b) = (outline[i], outline[(i + 1) % outline.Count]);
@@ -562,7 +564,7 @@ public static class Terrains
             }
 
             // A region raised or sunk: its surface so far over the ground.
-            var region = regions.FirstOrDefault(candidate => Polygon2D.Contains(candidate.Boundary, middle));
+            var region = lying.FirstOrDefault(candidate => Polygon2D.Contains(candidate.Boundary, middle));
             if (region is null) ground.AddTriangle(all[a], all[b], all[c]);
             else laid[region].AddTriangle(all[a] with { Z = all[a].Z + region.Offset }, all[b] with { Z = all[b].Z + region.Offset }, all[c] with { Z = all[c].Z + region.Offset });
         }
@@ -586,6 +588,23 @@ public static class Terrains
             }
         }
 
+        // A hedge grown up off the ground along it to its height - clipped, a little narrower over its top - each point of it on the ground there,
+        // part of its region's own mesh, as one element (round 263).
+        var level = document.FindLevel(surface.LevelId)?.Elevation ?? 0;
+        foreach (var region in regions.Where(region => region.Surface == GroundSurface.Hedge))
+        {
+            double Ground(Point2D at) => (HeightIn(model, at) ?? level) + region.Offset;
+            var height = Plantings.Height(region);
+            if (region.PathLine.Count < 2)
+            {
+                laid[region].AddExtrusion(region.Boundary, at => Ground(at) - 100, at => Ground(at) + height);
+                continue;
+            }
+
+            Hedge(laid[region], region.PathLine, region.PathWidth / 2, at => Ground(at) - 100, at => Ground(at) + height * 0.85);
+            Hedge(laid[region], region.PathLine, region.PathWidth * 0.4, at => Ground(at) + height * 0.8, at => Ground(at) + height);
+        }
+
         // Its sides, round the edge of its own points' triangles, down below its lowest.
         var bottom = points.Min(point => point.Z) - Depth;
         var edges = new Dictionary<(int, int), int>();
@@ -606,6 +625,48 @@ public static class Terrains
             }
 
         return new[] { ground }.Concat(laid.Values).Concat(paved.Values).Where(mesh => !mesh.IsEmpty).ToList();
+    }
+
+    /// <summary>How far apart a hedge follows the ground along it, mm.</summary>
+    private const double HedgeStep = 1000;
+
+    /// <summary>
+    /// A hedge drawn along a line, so wide either side of it: built along it a step at a time, no more than <see cref="HedgeStep"/> long, so
+    /// its foot and top follow the ground - its top and its sides each step's quads, its ends closed, its corners mitred.
+    /// </summary>
+    private static void Hedge(Mesh3D mesh, IReadOnlyList<Point2D> line, double half, Func<Point2D, double> bottom, Func<Point2D, double> top)
+    {
+        var (left, right) = (Railings.SetIn(line, false, half), Railings.SetIn(line, false, -half));
+        if (left.Count != line.Count || right.Count != line.Count) return;
+        var (lefts, rights) = (new List<Point2D> { left[0] }, new List<Point2D> { right[0] });
+        for (var i = 0; i + 1 < line.Count; i++)
+        {
+            var count = Math.Max(1, (int)Math.Ceiling(line[i].DistanceTo(line[i + 1]) / HedgeStep - 1e-9));
+            for (var k = 1; k <= count; k++)
+            {
+                lefts.Add(left[i] + (left[i + 1] - left[i]) * ((double)k / count));
+                rights.Add(right[i] + (right[i + 1] - right[i]) * ((double)k / count));
+            }
+        }
+
+        // Each point's foot and top found once - the ground under it looked up once, not for every face it is a corner of.
+        var (lowLeft, highLeft) = (lefts.Select(at => Point3D.On(at, bottom(at))).ToList(), lefts.Select(at => Point3D.On(at, top(at))).ToList());
+        var (lowRight, highRight) = (rights.Select(at => Point3D.On(at, bottom(at))).ToList(), rights.Select(at => Point3D.On(at, top(at))).ToList());
+        for (var j = 0; j + 1 < lefts.Count; j++)
+        {
+            var n = j + 1;
+            mesh.AddQuad(highLeft[j], highRight[j], highRight[n], highLeft[n]);
+            mesh.AddQuad(lowLeft[n], lowRight[n], lowRight[j], lowLeft[j]);
+            mesh.AddQuad(lowLeft[n], lowLeft[j], highLeft[j], highLeft[n]);
+            mesh.AddQuad(lowRight[j], lowRight[n], highRight[n], highRight[j]);
+            mesh.AddEdge(highLeft[j], highLeft[n]);
+            mesh.AddEdge(highRight[j], highRight[n]);
+        }
+
+        mesh.AddQuad(lowRight[0], lowLeft[0], highLeft[0], highRight[0]);
+        mesh.AddQuad(lowLeft[^1], lowRight[^1], highRight[^1], highLeft[^1]);
+        mesh.AddEdge(highLeft[0], highRight[0]);
+        mesh.AddEdge(highLeft[^1], highRight[^1]);
     }
 
     /// <summary>The recorded existing ground's triangles.</summary>

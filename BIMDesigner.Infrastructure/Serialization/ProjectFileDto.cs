@@ -2963,11 +2963,22 @@ internal sealed class GroundRegionDto
     public List<double>? PathLine { get; set; }
     public double PathWidth { get; set; }
 
+    /// <summary>A planting bed's or a hedge's plants and how they are planted, as said; none where not said - and in older files (round 263).</summary>
+    public string? PlantedWith { get; set; }
+    public string? PlantSize { get; set; }
+    public double? PlantDensity { get; set; }
+    public double? HedgeSpacing { get; set; }
+    public string? HedgeLayout { get; set; }
+    public double? HedgeHeight { get; set; }
+
     /// <summary>Where it is hard, what it is laid as and each thickness, as said; none to take it as usual - and in older files (round 261).</summary>
     public string? Laid { get; set; }
     public double? PavingThickness { get; set; }
     public double? BeddingThickness { get; set; }
     public double? SubBaseThickness { get; set; }
+
+    /// <summary>Where it is hard, what holds its free edges, as said; none to take it as usual - and in older files (round 262).</summary>
+    public string? Edging { get; set; }
     public string Mark { get; set; } = string.Empty;
     public string Comments { get; set; } = string.Empty;
 }
@@ -3030,6 +3041,9 @@ internal sealed class SitePadDto
     public double? PavingThickness { get; set; }
     public double? BeddingThickness { get; set; }
     public double? SubBaseThickness { get; set; }
+
+    /// <summary>Where it is hard, what holds its free edges, as said; none to take it as usual - and in older files (round 262).</summary>
+    public string? Edging { get; set; }
     public string Mark { get; set; } = string.Empty;
     public string Comments { get; set; } = string.Empty;
 }

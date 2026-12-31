@@ -189,7 +189,7 @@ public class SiteGroundTests
         document.ProjectInformation.TopsoilDepth = 0;
         bill = BillOfQuantities.Of(document);
         Assert.DoesNotContain(Items(bill), item => item.Rule.StartsWith("5.4", StringComparison.Ordinal));
-        Assert.Contains(bill.NotMeasured, note => note.StartsWith("Site clearance: trees under 500mm girth and shrubs are taken down", StringComparison.Ordinal));
+        Assert.Contains(bill.NotMeasured, note => note.StartsWith("Site clearance: trees and stumps under 500mm girth, shrubs and hedges are taken down", StringComparison.Ordinal));
         Assert.Equal(1, Item(bill, "5.2.2.1").Quantity);
     }
 

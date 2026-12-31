@@ -3,6 +3,7 @@ using BIMDesigner.Core.Elements;
 using BIMDesigner.Core.Geometry;
 using BIMDesigner.Core.Materials;
 using BIMDesigner.Core.Parameters;
+using BIMDesigner.Core.Views;
 
 namespace BIMDesigner.Core.Architecture;
 
@@ -618,13 +619,52 @@ public static class Railings
         return new[] { (head.At - across, head.At + across, head.Up) };
     }
 
-    /// <summary>The lengths it is built along: its own, less where a stair comes up through it.</summary>
+    /// <summary>The lengths it is built along: its own, less where a stair comes up through it - and, a fence, where a gate stands in it, its posts either side of the gate (round 262).</summary>
     public static IReadOnlyList<(Point2D From, Point2D To)> Segments(BimDocument document, Railing railing)
     {
         IReadOnlyList<(Point2D From, Point2D To)> pieces = Lengths(railing);
-        foreach (var gap in StairGaps(document, railing))
+        foreach (var gap in StairGaps(document, railing).Concat(GateGaps(document, railing)))
             pieces = pieces.SelectMany(piece => Polygon2D.Clip(piece.From, piece.To, gap, inside: false)).ToList();
         return pieces.Where(piece => piece.From.DistanceTo(piece.To) >= 1).ToList();
+    }
+
+    /// <summary>How far a gate's middle may be off the line of a fence it stands in, mm (round 262).</summary>
+    public const double GateOff = 150;
+
+    /// <summary>
+    /// How much of a straight length of fence a gate standing in it takes out, so far either side of its middle, mm: where the length runs
+    /// along the gate - within 10° - its line within 150 of the gate's middle (round 262).
+    /// </summary>
+    public static double GateTakes(Component gate, double half, Point2D from, Point2D to)
+    {
+        var way = (to - from).NormalisedOrDefault(Vector2D.UnitX);
+        if (from.DistanceTo(to) < 1 || Math.Abs(way.Dot(gate.Across)) < Math.Cos(Math.PI / 18) || Math.Abs((gate.Location - from).Cross(way)) > GateOff) return 0;
+        var (a, b) = ((from - gate.Location).Dot(gate.Across), (to - gate.Location).Dot(gate.Across));
+        return Math.Max(0, Math.Min(Math.Max(a, b), half) - Math.Max(Math.Min(a, b), -half));
+    }
+
+    /// <summary>The gates standing in a fence, each with its type: on its level, not taken down, each taking some of the fence out (round 262).</summary>
+    public static IReadOnlyList<(Component Gate, ComponentType Type)> GatesIn(BimDocument document, Railing railing)
+    {
+        if (TypeOf(document, railing).Use != RailingUse.Fence) return Array.Empty<(Component, ComponentType)>();
+        var lengths = Lengths(railing);
+        return document.All<Component>()
+            .Where(gate => gate.LevelId == railing.LevelId && !Phasing.TakenDown(gate))
+            .Select(gate => (Gate: gate, Type: document.FindType<ComponentType>(gate.TypeId)))
+            .Where(each => each.Type is { Form: ComponentForm.Gate } && lengths.Any(length => GateTakes(each.Gate, each.Type.Width / 2, length.From, length.To) >= 1))
+            .Select(each => (each.Gate, each.Type!))
+            .ToList();
+    }
+
+    /// <summary>Where a fence is left open for each gate standing in it: as wide as the gate and a post either side of it.</summary>
+    private static IEnumerable<IReadOnlyList<Point2D>> GateGaps(BimDocument document, Railing railing)
+    {
+        var post = TypeOf(document, railing).PostSize;
+        foreach (var (gate, type) in GatesIn(document, railing))
+        {
+            var (along, off) = (gate.Across * (type.Width / 2 + post / 2), gate.Across.PerpendicularLeft() * (GateOff + 150));
+            yield return new[] { gate.Location - along - off, gate.Location + along - off, gate.Location + along + off, gate.Location - along + off };
+        }
     }
 
     /// <summary>Its bays as it is built: each length it is built along shared among as few as keep within its post spacing.</summary>

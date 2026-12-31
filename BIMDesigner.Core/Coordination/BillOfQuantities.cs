@@ -818,13 +818,17 @@ public static class BillOfQuantities
     private static string Obstructed(IReadOnlyList<string> obstructions) =>
         obstructions.Count == 0 ? string.Empty : $"; obstructions in the ground: {string.Join(", ", obstructions)}";
 
-    /// <summary>NRM2 5.2's girths for a tree taken down, 500 and over: to 1,500, to 3,000, and on in stages of 1,500 - its rule and its words.</summary>
-    public static (string Rule, string Said) TreeGirth(double girth)
+    /// <summary>
+    /// NRM2 5.2's girths for a tree taken down, 500 and over: to 1,500, to 3,000, and on in stages of 1,500 - its rule and its words; and 5.3's, the
+    /// same, for a stump grubbed up (round 262).
+    /// </summary>
+    public static (string Rule, string Said) TreeGirth(double girth, bool stump = false)
     {
-        if (girth <= 1500) return ("5.2.1.1", "500mm to 1,500mm");
-        if (girth <= 3000) return ("5.2.2.1", "1,500mm to 3,000mm");
+        var item = stump ? 3 : 2;
+        if (girth <= 1500) return ($"5.{item}.1.1", "500mm to 1,500mm");
+        if (girth <= 3000) return ($"5.{item}.2.1", "1,500mm to 3,000mm");
         var stage = (int)Math.Ceiling((girth - 3000) / 1500 - 1e-9);
-        return ("5.2.3.1", $"{(3000 + 1500 * (stage - 1)).ToString("#,0", CultureInfo.InvariantCulture)}mm to {(3000 + 1500 * stage).ToString("#,0", CultureInfo.InvariantCulture)}mm");
+        return ($"5.{item}.3.1", $"{(3000 + 1500 * (stage - 1)).ToString("#,0", CultureInfo.InvariantCulture)}mm to {(3000 + 1500 * stage).ToString("#,0", CultureInfo.InvariantCulture)}mm");
     }
 
     /// <summary>How deep a service's top is stated, mm: up to the next tenth of a metre, so that services as deep are one item.</summary>
@@ -853,39 +857,50 @@ public static class BillOfQuantities
         }
 
         // Trees taken down: each by its girth, worked out from its stem's diameter; those under 500 girth, and shrubs, with the site's clearance.
+        // Stumps grubbed up the same, by their girth at the top (5.3, round 262) - those under 500 with the clearance too, as its note 1 has it.
         var small = 0;
         var shrubs = 0;
+        var stumps = 0;
+
+        // Hedges grubbed out with the clearance too, as its note 1 has it (round 263).
+        var hedges = document.All<GroundRegion>().Where(region => region.Surface == GroundSurface.Hedge && Phasing.TakenDown(region)).Sum(Plantings.Length);
         foreach (var plant in document.All<Component>().Where(Phasing.TakenDown))
         {
-            if (document.FindType<ComponentType>(plant.TypeId) is not { Form: ComponentForm.Tree or ComponentForm.Conifer or ComponentForm.Shrub } type) continue;
+            if (document.FindType<ComponentType>(plant.TypeId) is not { Form: ComponentForm.Tree or ComponentForm.Conifer or ComponentForm.Shrub or ComponentForm.Stump } type) continue;
             if (type.Form == ComponentForm.Shrub)
             {
                 shrubs++;
                 continue;
             }
 
+            var stump = type.Form == ComponentForm.Stump;
             if (type.StemDiameter <= 0)
             {
-                take.NotMeasured.Add($"{type.Name}: its stem's diameter is not given, so its girth is not known - give it to measure removing it (5.2)");
+                take.NotMeasured.Add(stump
+                    ? $"{type.Name}: its diameter at the top is not given, so its girth is not known - give it to measure grubbing it up (5.3)"
+                    : $"{type.Name}: its stem's diameter is not given, so its girth is not known - give it to measure removing it (5.2)");
                 continue;
             }
 
             var girth = Math.PI * type.StemDiameter;
             if (girth < 500)
             {
-                small++;
+                if (stump) stumps++;
+                else small++;
                 continue;
             }
 
-            var (rule, band) = TreeGirth(girth);
-            take.Add(rule, $"Removing trees; girth {band}, from its stem's diameter; filling voids with excavated material", "nr", 1, plant.Id);
+            var (rule, band) = TreeGirth(girth, stump);
+            take.Add(rule, stump
+                ? $"Removing tree stumps; girth {band}, at the top, from its diameter; grubbing up the roots, filling voids with excavated material"
+                : $"Removing trees; girth {band}, from its stem's diameter; filling voids with excavated material", "nr", 1, plant.Id);
         }
 
         var works = Excavations.Of(document);
         if (!works.Any)
         {
-            if (small + shrubs > 0)
-                take.NotMeasured.Add("Site clearance: trees under 500mm girth and shrubs are taken down, but no ground is stripped of topsoil to measure what is cleared (5.4) - give the project's topsoil depth");
+            if (small + shrubs + stumps > 0 || hedges >= 1)
+                take.NotMeasured.Add("Site clearance: trees and stumps under 500mm girth, shrubs and hedges are taken down, but no ground is stripped of topsoil to measure what is cleared (5.4) - give the project's topsoil depth");
             return;
         }
 
@@ -907,13 +922,20 @@ public static class BillOfQuantities
         {
             var growth = new List<string>();
             if (small > 0) growth.Add($"{small} {(small == 1 ? "tree" : "trees")} under 500mm girth");
+            if (stumps > 0) growth.Add($"{stumps} tree {(stumps == 1 ? "stump" : "stumps")} under 500mm girth");
             if (shrubs > 0) growth.Add($"{shrubs} {(shrubs == 1 ? "shrub" : "shrubs")}");
-            var including = growth.Count > 0 ? $", including {string.Join(" and ", growth)}" : string.Empty;
+            if (hedges >= 1) growth.Add($"{Size(hedges / 1000)}m of hedge");
+            var including = growth.Count switch
+            {
+                0 => string.Empty,
+                1 => $", including {growth[0]}",
+                _ => $", including {string.Join(", ", growth.Take(growth.Count - 1))} and {growth[^1]}"
+            };
             foreach (var (area, id) in sources)
                 take.Add("5.4.1.1", $"Site clearance; clear site of all vegetation and other growth and dispose off site; where the topsoil is stripped for the work{including}", "m2", area, id);
         }
-        else if (small + shrubs > 0)
-            take.NotMeasured.Add("Site clearance: trees under 500mm girth and shrubs are taken down, but no ground is stripped of topsoil to measure what is cleared (5.4) - give the project's topsoil depth");
+        else if (small + shrubs + stumps > 0 || hedges >= 1)
+            take.NotMeasured.Add("Site clearance: trees and stumps under 500mm girth, shrubs and hedges are taken down, but no ground is stripped of topsoil to measure what is cleared (5.4) - give the project's topsoil depth");
 
         // Excavation, where it starts if not the ground as it was.
         var stripped = topsoil > 0 ? $", starting at stripped level, {Size(topsoil)}mm below original ground level" : string.Empty;
@@ -1154,7 +1176,8 @@ public static class BillOfQuantities
 
         foreach (var component in Work<Component>(document))
         {
-            if (document.FindType<ComponentType>(component.TypeId) is not { } type || !ComponentMaterials.IsProduct(type.Form)) continue;
+            // A gate is fencing's (36.5).
+            if (document.FindType<ComponentType>(component.TypeId) is not { } type || !ComponentMaterials.IsProduct(type.Form) || type.Form == ComponentForm.Gate) continue;
             var primary = sources.Contains(component.Id);
             switch (type.Kind)
             {
@@ -1392,7 +1415,7 @@ public static class BillOfQuantities
                 case Ceiling ceiling:
                     take.Add("4.2.4", $"Removing; finishes; ceilings, {TypeName(document, ceiling)}", "m2", Polygon2D.Area(ceiling.Boundary), ceiling.Id);
                     break;
-                case Component component when document.FindType<ComponentType>(component.TypeId) is { } type && ComponentMaterials.IsProduct(type.Form):
+                case Component component when document.FindType<ComponentType>(component.TypeId) is { } type && ComponentMaterials.IsProduct(type.Form) && type.Form != ComponentForm.Gate:
                     switch (type.Kind)
                     {
                         case BuiltInCategory.Entourage or BuiltInCategory.Planting or BuiltInCategory.Parking:
@@ -1542,12 +1565,48 @@ public static class BillOfQuantities
     /// (37.1); trees and shrubs planted by their botanical names and the size they are planted at (37.5 to 37.7). And what is taken up: hard paving
     /// by its thickness and what it is, off site (5.5.3) - its sub-base, which that excludes, dug out as reduced level excavation, as its note 2 has
     /// it - and each fence, a specific item removed (5.5.4).
+    /// Round 262: the kerbs and edgings along hard surfaces' free edges (35.1, 35.2); gates (36.5) - in a fence, its opening taken out of its
+    /// length - and fences' special supports: their end and corner posts, and the posts gates hang on (36.2), or posts of their own (36.3); a gate
+    /// taken down (5.5.4); and where paving is taken up and a lawn or a bed laid over it, the ground made up again with topsoil (5.12).
     /// </summary>
     private static void SiteWorks(BimDocument document, Takeoff take)
     {
         var regions = document.All<GroundRegion>().Where(region => region.Boundary.Count >= 3).ToList();
+        var pads = document.All<SitePad>().Where(pad => pad.Boundary.Count >= 3).ToList();
         var floors = document.All<Floor>().Where(floor => floor.Boundary.Count >= 3).ToList();
+        var walls = document.All<Wall>().Where(wall => !Phasing.TakenDown(wall)).ToList();
         var plants = Work<Component>(document).Where(plant => document.FindType<ComponentType>(plant.TypeId) is { } type && Plants.IsPlant(type)).ToList();
+        IReadOnlyList<Point2D> OutlineOf(Element element) => element is GroundRegion region ? region.Boundary : ((SitePad)element).Boundary;
+
+        // Hard surfaces laid, and taken up: what each is, and where.
+        var surfaces = regions.Cast<Element>().Concat(pads).Select(element => (Element: element, Outline: OutlineOf(element), Box: BoundingBox2D.Around(OutlineOf(element)),
+            Build: Pavings.Build((ILaidSurface)element))).Where(each => each.Build is not null).ToList();
+        var hard = surfaces.Where(each => Phasing.Built(each.Element)).ToList();
+        var takenUp = surfaces.Where(each => Phasing.TakenDown(each.Element)).ToList();
+
+        // A hard surface's free edges, mm: those not against the building - its floors, its walls - nor another hard surface, felt for 100 out
+        // from the edge every 100 along it.
+        bool Held(Element element, Point2D at) =>
+            floors.Any(floor => floor.LevelId == element.LevelId && Polygon2D.Contains(floor.Boundary, at))
+            || walls.Any(wall => wall.LevelId == element.LevelId && Against(at, wall.Start, wall.End, document.FindType<WallType>(wall.TypeId)?.Width ?? 300))
+            || hard.Any(other => other.Element != element && other.Element.LevelId == element.LevelId && at.X >= other.Box.MinX && at.X <= other.Box.MaxX
+                                 && at.Y >= other.Box.MinY && at.Y <= other.Box.MaxY && Polygon2D.Contains(other.Outline, at));
+        double FreeEdge(Element element, IReadOnlyList<Point2D> outline)
+        {
+            var free = 0.0;
+            for (var i = 0; i < outline.Count; i++)
+            {
+                var (a, b) = (outline[i], outline[(i + 1) % outline.Count]);
+                var length = a.DistanceTo(b);
+                if (length < 1) continue;
+                var outward = new Vector2D((b - a).Y, -(b - a).X) / length;
+                var count = Math.Max(1, (int)Math.Ceiling(length / 100 - 1e-9));
+                for (var k = 0; k < count; k++)
+                    if (!Held(element, a + (b - a) * ((k + 0.5) / count) + outward * 100)) free += length / count;
+            }
+
+            return free;
+        }
 
         // What it covers, mm²: not under the building's floors on its level, nor - for a pad - under a region laid over it.
         double Covered(Element element, IReadOnlyList<Point2D> outline)
@@ -1560,10 +1619,10 @@ public static class BillOfQuantities
 
         var paved = false;
         var bare = 0;
-        foreach (var element in regions.Cast<Element>().Concat(document.All<SitePad>().Where(pad => pad.Boundary.Count >= 3)))
+        foreach (var element in regions.Cast<Element>().Concat(pads))
         {
             var laid = (ILaidSurface)element;
-            var outline = element is GroundRegion region ? region.Boundary : ((SitePad)element).Boundary;
+            var outline = OutlineOf(element);
             var build = Pavings.Build(laid);
             if (Phasing.TakenDown(element))
             {
@@ -1579,8 +1638,29 @@ public static class BillOfQuantities
                 paved = true;
                 var lie = Lie(element is SitePad pad ? pad.Fall > 0 ? 1 / pad.Fall : 0 : GroundRegions.Steepest(document, (GroundRegion)element));
                 Paving(take, element, laid.Surface, build, area, lie);
+
+                // Its kerb or edging, along its free edges - straight, as its outline is drawn; excavating for them, and their ends and angles, with
+                // them - and a channel laid along a kerb (35.3, round 263).
+                if (Pavings.Edge(laid) is { } edge && FreeEdge(element, outline) is var free and >= 1)
+                {
+                    take.Add(edge.Kerb ? "35.1.1" : "35.2.1", $"{(edge.Kerb ? "Kerbs" : "Edgings")}; {edge.Name}, straight; {edge.Fixing}", "m", free, element.Id);
+                    if (edge.Channel is { } channel) take.Add("35.3.1", $"Channels; {channel}, straight; {edge.ChannelFixing}", "m", free, element.Id);
+                }
+
                 continue;
             }
+
+            // A lawn, a bed or a hedge laid where paving is taken up: the ground made up again, as deep as the paving went, with topsoil brought in.
+            if (laid.Surface is GroundSurface.Lawn or GroundSurface.Planting or GroundSurface.Hedge)
+                foreach (var old in takenUp.Where(old => old.Element.LevelId == element.LevelId))
+                {
+                    var over = PolygonBoolean.Combine(outline, old.Outline, BooleanOperation.Intersection).Sum(piece => piece.Area);
+                    if (over < 1) continue;
+                    var depth = old.Build!.Depth;
+                    var (bed, bedSaid) = Bed(depth);
+                    take.Add($"5.12.{bed}.1.1", $"Imported filling; {bedSaid}, {Size(depth)}mm finished thickness; level or to falls; topsoil, to make up the ground where paving is taken up, under {laid.Surface switch { GroundSurface.Lawn => "turfing", GroundSurface.Hedge => "hedges", _ => "planting beds" }}",
+                        "m3", over * depth, element.Id);
+                }
 
             switch (laid.Surface)
             {
@@ -1589,15 +1669,38 @@ public static class BillOfQuantities
                     take.Add("37.4.1", "Turfing; cultivated turf, 25mm thick", "m2", area, element.Id);
                     break;
                 case GroundSurface.Planting:
+                {
                     take.Add("37.1.1.1", "Cultivating; 300mm deep; to a fine tilth; planting beds", "m2", area, element.Id);
-                    if (!plants.Any(plant => plant.LevelId == element.LevelId && Polygon2D.Contains(outline, plant.Location))) bare++;
+                    var bed = (GroundRegion)element;
+
+                    // What it is planted with, by area, so many to the square metre (37.9, round 263) - besides what is drawn in it.
+                    if (bed.PlantedWith.Length > 0)
+                    {
+                        take.Add("37.9.1.7", $"Plants; {bed.PlantedWith}; {(bed.PlantSize.Length > 0 ? bed.PlantSize : "size at planting not given")}, {Plantings.Density(bed).ToString("0.#", CultureInfo.InvariantCulture)} per m2", "m2", area, element.Id);
+                        if (bed.PlantSize.Length == 0)
+                            take.NotMeasured.Add($"Planting bed of {bed.PlantedWith}: the size its plants go in at is not given - give its Size at Planting to describe them (37.9)");
+                    }
+                    else if (!plants.Any(plant => plant.LevelId == element.LevelId && Polygon2D.Contains(outline, plant.Location))) bare++;
                     break;
+                }
+
+                case GroundSurface.Hedge:
+                {
+                    // A hedge: its strip cultivated, and its plants by its length - their size, how far apart and in how many rows (37.8, round 263).
+                    var hedge = (GroundRegion)element;
+                    take.Add("37.1.1.1", "Cultivating; 300mm deep; to a fine tilth; for hedges", "m2", area, element.Id);
+                    take.Add("37.8.1.5", $"Hedge plants; {(hedge.PlantedWith.Length > 0 ? hedge.PlantedWith : "botanical name not given")}; {(hedge.PlantSize.Length > 0 ? hedge.PlantSize : "size at planting not given")}, {Plantings.SetOut(hedge)}",
+                        "m", Plantings.Length(hedge), element.Id);
+                    if (hedge.PlantedWith.Length == 0 || hedge.PlantSize.Length == 0)
+                        take.NotMeasured.Add($"A hedge {Size(Plantings.Length(hedge) / 1000)}m long: its plants' {(hedge.PlantedWith.Length == 0 && hedge.PlantSize.Length == 0 ? "botanical name and size at planting are" : hedge.PlantedWith.Length == 0 ? "botanical name is" : "size at planting is")} not given - give {(hedge.PlantedWith.Length == 0 && hedge.PlantSize.Length == 0 ? "them" : "it")} in Properties to describe them (37.8)");
+                    break;
+                }
             }
         }
 
-        if (paved) take.NotMeasured.Add("Kerbs, edgings and channels (35.1 to 35.3): none are drawn, so the edges of the pavings are not measured");
+        if (paved) take.NotMeasured.Add("Paving accessories (35.4): none are drawn, so none are measured");
         if (bare > 0)
-            take.NotMeasured.Add($"Planting beds: {bare} with nothing drawn planted in {(bare == 1 ? "it" : "them")} - place the shrubs, or measure the plants from a planting schedule (37.9)");
+            take.NotMeasured.Add($"Planting beds: {bare} with nothing said or drawn planted in {(bare == 1 ? "it" : "them")} - give what {(bare == 1 ? "it is" : "each is")} Planted With in Properties, its size and how many to the m², or place the shrubs (37.9)");
 
         // Trees and shrubs planted: by their botanical names and the size they go in at.
         foreach (var plant in plants)
@@ -1611,8 +1714,36 @@ public static class BillOfQuantities
                 take.NotMeasured.Add($"{type.Name}: planted, but its {(!named && !sized ? "botanical name and size at planting are" : !named ? "botanical name is" : "size at planting is")} not given - give {(!named && !sized ? "them" : "it")} on its type to describe what is planted (37.5 to 37.7)");
         }
 
-        // Fences: put up, and taken down.
-        var fenced = false;
+        Fencing(document, take);
+    }
+
+    /// <summary>Whether a point is against a wall's line: square to it within its length - not round its end - and no further off it than it is thick.</summary>
+    private static bool Against(Point2D at, Point2D start, Point2D end, double thick)
+    {
+        var along = end - start;
+        var squared = along.Dot(along);
+        if (squared < 1) return false;
+        var t = (at - start).Dot(along) / squared;
+        return t > 0 && t < 1 && Math.Abs((at - start).Cross(along)) / Math.Sqrt(squared) <= thick;
+    }
+
+    /// <summary>The bed NRM 2 5.12's first level puts a filling of this thickness in: blinding to 50, beds to 500, and over.</summary>
+    private static (int Bed, string Said) Bed(double thickness) => thickness <= 50 ? (1, "blinding bed not exceeding 50mm thick")
+        : thickness <= 500 ? (2, "beds and voids over 50mm but not exceeding 500mm thick") : (3, "beds and voids exceeding 500mm thick");
+
+    /// <summary>How far a gate's side, or a fence's end, may be from the fence it hangs on or meets, mm.</summary>
+    private const double GateReach = 300, Meets = 100;
+
+    /// <summary>
+    /// Fences put up - by their type, height and posts, over all their posts (36.1) - and taken down (5.5.4); their gates (36.5), each in a fence
+    /// taking its opening out of the fence's length - out of both, standing where two meet - each side hung on a gate post of the fence there, or
+    /// at the end of one beside it, or else on an independent post (36.3); and each fence's special supports, extra over it: a post at each free
+    /// end, at each corner - where it turns more than 10°, or meets another but for running straight on from its end - and each side of a gate
+    /// (36.2) (round 262).
+    /// </summary>
+    private static void Fencing(BimDocument document, Takeoff take)
+    {
+        var fences = new List<(Railing Railing, RailingType Type, IReadOnlyList<(Point2D From, Point2D To, bool Curved)> Pieces)>();
         foreach (var railing in document.All<Railing>())
         {
             var type = Railings.TypeOf(document, railing);
@@ -1620,24 +1751,115 @@ public static class BillOfQuantities
             var length = Railings.Length(railing);
             if (length < 1) continue;
             if (Phasing.TakenDown(railing))
-            {
                 take.Add("5.5.4.1", $"Site preparation; remove specific items; fence, {type.Name}, {Size(type.Height)}mm high, {(Nearest10(length) / 1000).ToString("0.00", CultureInfo.InvariantCulture)}m long; off site", "nr", 1, railing.Id);
+            else if (Phasing.Built(railing))
+                fences.Add((railing, type, Railings.Pieces(railing)));
+        }
+
+        double Distance(IReadOnlyList<(Point2D From, Point2D To, bool Curved)> pieces, Point2D at) =>
+            pieces.Count == 0 ? double.MaxValue : pieces.Min(piece => Line2D.DistanceFromSegment(at, piece.From, piece.To));
+
+        // Gates: taken down, as specific items; standing, each taking its opening out of whatever fence it stands in; put up, hung on that fence's
+        // gate posts, or between the fences ending at its sides, or on its own.
+        var gaps = new Dictionary<(Guid Fence, int Piece), double>();
+        var gatePosts = new List<Point2D>();
+        foreach (var gate in document.All<Component>())
+        {
+            if (document.FindType<ComponentType>(gate.TypeId) is not { Form: ComponentForm.Gate } type) continue;
+            if (Phasing.TakenDown(gate))
+            {
+                take.Add("5.5.4.1", $"Site preparation; remove specific items; gate, {type.Name}, {Size(type.Height)}mm high, {Size(type.Width)}mm wide; off site", "nr", 1, gate.Id);
                 continue;
             }
 
-            if (!Phasing.Built(railing)) continue;
-            fenced = true;
-            var described = $"Fencing; {type.Name}; {Size(type.Height)}mm high; posts {Size(type.PostSize)}mm at not more than {Size(type.PostSpacing)}mm centres, {Size(type.Height)}mm high, {Size(type.PostDepth)}mm deep";
-            var runs = Railings.Pieces(railing).GroupBy(piece => (piece.Curved, Sloping: Math.Abs(Railings.Base(document, railing, piece.To) - Railings.Base(document, railing, piece.From)) > Steep * piece.From.DistanceTo(piece.To)));
-            foreach (var run in runs)
+            var level = fences.Where(fence => fence.Railing.LevelId == gate.LevelId).ToList();
+            foreach (var (railing, _, pieces) in level)
+                for (var i = 0; i < pieces.Count; i++)
+                    if (Railings.GateTakes(gate, type.Width / 2, pieces[i].From, pieces[i].To) is var taken and > 0)
+                        gaps[(railing.Id, i)] = gaps.GetValueOrDefault((railing.Id, i)) + taken;
+
+            if (!Phasing.Built(gate)) continue;
+            take.Add("36.5.1.1", $"Gates; {type.Name}; {Size(type.Height)}mm high, {Size(type.Width)}mm wide", "nr", 1, gate.Id);
+            foreach (var side in new[] { gate.Location - gate.Across * (type.Width / 2), gate.Location + gate.Across * (type.Width / 2) })
             {
-                var (level, said) = run.Key.Curved ? (".1", "; set to curve but straight between posts") : run.Key.Sloping ? (".3", "; ground sloping over 15° from horizontal") : length <= 3000 ? (".4", "; lengths not exceeding 3m") : (string.Empty, string.Empty);
-                take.Add($"36.1.1.1{level}", described + said, "m", run.Sum(piece => piece.From.DistanceTo(piece.To)), railing.Id);
+                var hung = level.Where(fence => Distance(fence.Pieces, side) <= Railings.GateOff).OrderBy(fence => Distance(fence.Pieces, side)).FirstOrDefault();
+                if (hung.Railing is null)
+                    hung = level.Where(fence => fence.Railing.Path.Count >= 2 && !fence.Railing.Closed)
+                        .Where(fence => Math.Min(fence.Railing.Path[0].DistanceTo(side), fence.Railing.Path[^1].DistanceTo(side)) <= GateReach)
+                        .OrderBy(fence => Math.Min(fence.Railing.Path[0].DistanceTo(side), fence.Railing.Path[^1].DistanceTo(side))).FirstOrDefault();
+                if (hung.Railing is not null)
+                {
+                    take.Add("36.2.1.3", $"{Special(hung.Type)}; integral gate posts", "nr", 1, gate.Id);
+                    gatePosts.Add(side);
+                }
+                else
+                {
+                    var (size, depth) = type.Width > 1800 ? (150, 750) : (100, 600);
+                    take.Add("36.3.1", $"Independent gate posts; {size}mm, {Size(type.Height)}mm high, {depth}mm deep", "nr", 1, gate.Id);
+                }
             }
         }
 
-        if (fenced) take.NotMeasured.Add("Fencing: gates (36.5) and special posts - at its ends, corners and gates (36.2) - are not drawn, so they are not measured");
+        // Each fence over all its posts, its gates' openings out of it; then its end and corner posts, each once where fences meet.
+        var corners = new List<Point2D>();
+        // Each open fence's two ends, and the way it runs from each.
+        var ends = new List<(Railing Railing, Point2D At, Vector2D Way)>();
+        foreach (var fence in fences.Select(fence => fence.Railing).Where(fence => !fence.Closed))
+        {
+            var curves = Railings.Curves(fence);
+            if (curves.Count == 0) continue;
+            ends.Add((fence, curves[0].Start, curves[0].TangentAt(0).NormalisedOrDefault(Vector2D.UnitX)));
+            ends.Add((fence, curves[^1].End, -curves[^1].TangentAt(curves[^1].Length).NormalisedOrDefault(Vector2D.UnitX)));
+        }
+        foreach (var (railing, type, pieces) in fences)
+        {
+            var length = pieces.Sum(piece => piece.From.DistanceTo(piece.To));
+            var described = $"Fencing; {type.Name}; {Size(type.Height)}mm high; posts {Size(type.PostSize)}mm at not more than {Size(type.PostSpacing)}mm centres, {Size(type.Height)}mm high, {Size(type.PostDepth)}mm deep";
+            var runs = Enumerable.Range(0, pieces.Count).GroupBy(i => (pieces[i].Curved,
+                Sloping: Math.Abs(Railings.Base(document, railing, pieces[i].To) - Railings.Base(document, railing, pieces[i].From)) > Steep * pieces[i].From.DistanceTo(pieces[i].To)));
+            foreach (var run in runs)
+            {
+                var (level, said) = run.Key.Curved ? (".1", "; set to curve but straight between posts") : run.Key.Sloping ? (".3", "; ground sloping over 15° from horizontal") : length <= 3000 ? (".4", "; lengths not exceeding 3m") : (string.Empty, string.Empty);
+                var net = run.Sum(i => Math.Max(0, pieces[i].From.DistanceTo(pieces[i].To) - gaps.GetValueOrDefault((railing.Id, i))));
+                take.Add($"36.1.1.1{level}", described + said, "m", net, railing.Id);
+            }
+
+            // Where it turns: between each of its lengths and the next, and round from its last to its first where it closes.
+            var curves = Railings.Curves(railing);
+            var joints = Enumerable.Range(0, Math.Max(0, curves.Count - (railing.Closed ? 0 : 1)));
+            foreach (var i in joints)
+            {
+                var (a, b) = (curves[i], curves[(i + 1) % curves.Count]);
+                var turn = Math.Acos(Math.Clamp(a.TangentAt(a.Length).NormalisedOrDefault(Vector2D.UnitX).Dot(b.TangentAt(0).NormalisedOrDefault(Vector2D.UnitX)), -1, 1));
+                if (turn > Math.PI / 18 && Corner(b.Start)) take.Add("36.2.1.2", $"{Special(type)}; angle or corner posts", "nr", 1, railing.Id);
+            }
+
+            if (railing.Closed || curves.Count == 0) continue;
+            foreach (var (_, end, inward) in ends.Where(each => each.Railing == railing))
+            {
+                if (gatePosts.Any(post => post.DistanceTo(end) <= GateReach)) continue;
+                var meets = fences.Any(other => other.Railing != railing && other.Railing.LevelId == railing.LevelId && Distance(other.Pieces, end) <= Meets);
+                if (!meets) take.Add("36.2.1.1", $"{Special(type)}; end posts", "nr", 1, railing.Id);
+
+                // Running straight on from another's end, one fence drawn in two: a post of its run, not a special support.
+                else if (ends.Any(other => other.Railing != railing && other.Railing.LevelId == railing.LevelId && other.At.DistanceTo(end) <= Meets
+                                           && other.Way.Dot(-inward) >= Math.Cos(Math.PI / 18))) continue;
+                else if (Corner(end)) take.Add("36.2.1.2", $"{Special(type)}; angle or corner posts", "nr", 1, railing.Id);
+            }
+        }
+
+        // A corner counted once, however many fences meet at it.
+        bool Corner(Point2D at)
+        {
+            if (corners.Any(corner => corner.DistanceTo(at) <= Meets)) return false;
+            corners.Add(at);
+            return true;
+        }
     }
+
+    /// <summary>NRM 2 36.2's special supports of a fence, extra over it: of its type, as big, high and deep as its posts.</summary>
+    private static string Special(RailingType type) =>
+        $"Extra over fencing for special supports; {type.Name}; {Size(type.PostSize)}mm, {Size(type.Height)}mm high, {Size(type.PostDepth)}mm deep";
 
     /// <summary>A hard surface laid: what it is laid as, by the area in contact with its base - a path 300 wide or less by its length - and its sub-base.</summary>
     private static void Paving(Takeoff take, Element element, GroundSurface surface, PavingBuild build, double area, int lie)
@@ -1668,7 +1890,7 @@ public static class BillOfQuantities
         }
 
         if (build.SubBase <= 0) return;
-        var (bed, bedSaid) = build.SubBase <= 50 ? (1, "blinding bed not exceeding 50mm thick") : build.SubBase <= 500 ? (2, "beds and voids over 50mm but not exceeding 500mm thick") : (3, "beds and voids exceeding 500mm thick");
+        var (bed, bedSaid) = Bed(build.SubBase);
         var lies = lie switch { 1 => "level or to falls", 2 => "sloping not exceeding 15° from horizontal", _ => "sloping over 15° from horizontal" };
         take.Add($"5.12.{bed}.{lie}.1", $"Imported filling; {bedSaid}, {Size(build.SubBase)}mm finished thickness; {lies}; {Pavings.SubBaseName}, under {useSaid}", "m3", area * build.SubBase, element.Id);
     }

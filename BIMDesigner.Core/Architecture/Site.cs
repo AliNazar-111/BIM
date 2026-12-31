@@ -58,6 +58,9 @@ public sealed class SitePad : Element, ILaidSurface
 
     public double? SubBaseThickness { get; set; }
 
+    /// <summary>Where it is hard, what holds its free edges - as its surface usually is, none said (round 262).</summary>
+    public PavingEdging Edging { get; set; }
+
     public override IEnumerable<ParameterValue> GetInstanceParameters(BimDocument document)
     {
         yield return ParameterValue.BindChoice(SitePadParameters.Level,
@@ -90,8 +93,8 @@ public sealed class SitePad : Element, ILaidSurface
         });
         yield return ParameterValue.BindChoice(SitePadParameters.Surface,
             () => EnumText.Humanise(Surface),
-            v => { if (EnumText.TryParse<GroundSurface>(v, out var surface)) Surface = surface; },
-            EnumText.Choices<GroundSurface>());
+            v => { if (EnumText.TryParse<GroundSurface>(v, out var surface) && surface != GroundSurface.Hedge) Surface = surface; },
+            SitePads.Surfaces);
         var names = document.Materials.Select(material => material.Name).OrderBy(name => name).ToArray();
         yield return ParameterValue.BindChoice(SitePadParameters.Material,
             () => document.FindMaterial(MaterialId)?.Name ?? "As its surface",
@@ -128,6 +131,9 @@ public static class SitePadParameters
 /// </summary>
 public static class SitePads
 {
+    /// <summary>What a pad may be laid as: any surface but a hedge, which is grown along a line, not graded in (round 263).</summary>
+    public static readonly IReadOnlyList<string> Surfaces = EnumText.Choices<GroundSurface>().Where(choice => choice != EnumText.Humanise(GroundSurface.Hedge)).ToArray();
+
     /// <summary>How far from the walls a pad's fall is checked, mm: 10 ft (3048), as the IRC and the IBC measure it.</summary>
     public const double NearWalls = 3048;
 

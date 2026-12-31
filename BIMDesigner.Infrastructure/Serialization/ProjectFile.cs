@@ -404,7 +404,11 @@ public static partial class ProjectFile
                 Surface = region.Surface.ToString(), MaterialId = region.MaterialId, Approach = region.Approach, Amenity = region.Amenity, Offset = region.Offset, Mark = region.Mark, Comments = region.Comments,
                 PathLine = region.PathLine.Count >= 2 ? region.PathLine.SelectMany(point => new[] { point.X, point.Y }).ToList() : null,
                 PathWidth = region.PathWidth, Laid = region.Laid == PavingLaid.AsItsSurface ? null : region.Laid.ToString(),
-                PavingThickness = region.PavingThickness, BeddingThickness = region.BeddingThickness, SubBaseThickness = region.SubBaseThickness
+                PavingThickness = region.PavingThickness, BeddingThickness = region.BeddingThickness, SubBaseThickness = region.SubBaseThickness,
+                Edging = region.Edging == PavingEdging.AsItsSurface ? null : region.Edging.ToString(),
+                PlantedWith = region.PlantedWith.Length > 0 ? region.PlantedWith : null, PlantSize = region.PlantSize.Length > 0 ? region.PlantSize : null,
+                PlantDensity = region.PlantDensity, HedgeSpacing = region.HedgeSpacing, HedgeHeight = region.HedgeHeight,
+                HedgeLayout = region.HedgeLayout == HedgeLayout.TwoStaggeredRows ? null : region.HedgeLayout.ToString()
             });
 
         foreach (var group in document.All<Group>())
@@ -432,7 +436,8 @@ public static partial class ProjectFile
                 HeightOffset = pad.HeightOffset, Fall = pad.Fall, FallDirection = pad.FallDirection, Batter = pad.Batter,
                 Surface = pad.Surface.ToString(), MaterialId = pad.MaterialId, Mark = pad.Mark, Comments = pad.Comments,
                 Laid = pad.Laid == PavingLaid.AsItsSurface ? null : pad.Laid.ToString(),
-                PavingThickness = pad.PavingThickness, BeddingThickness = pad.BeddingThickness, SubBaseThickness = pad.SubBaseThickness
+                PavingThickness = pad.PavingThickness, BeddingThickness = pad.BeddingThickness, SubBaseThickness = pad.SubBaseThickness,
+                Edging = pad.Edging == PavingEdging.AsItsSurface ? null : pad.Edging.ToString()
             });
 
         foreach (var line in document.All<PropertyLine>())
@@ -3228,7 +3233,11 @@ public static partial class ProjectFile
                 Id = saved.Id, LevelId = saved.LevelId, Surface = ParseEnum(saved.Surface, GroundSurface.Lawn), MaterialId = saved.MaterialId,
                 Approach = saved.Approach, Amenity = saved.Amenity, Offset = Within(saved.Offset, -3000, 3000, 0), Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty,
                 Laid = ParseEnum(saved.Laid, PavingLaid.AsItsSurface), PavingThickness = Pavings.Read(saved.PavingThickness, 10, 500),
-                BeddingThickness = Pavings.Read(saved.BeddingThickness, 0, 200), SubBaseThickness = Pavings.Read(saved.SubBaseThickness, 0, 1000)
+                BeddingThickness = Pavings.Read(saved.BeddingThickness, 0, 200), SubBaseThickness = Pavings.Read(saved.SubBaseThickness, 0, 1000),
+                Edging = ParseEnum(saved.Edging, PavingEdging.AsItsSurface),
+                PlantedWith = saved.PlantedWith?.Trim() ?? string.Empty, PlantSize = saved.PlantSize?.Trim() ?? string.Empty,
+                PlantDensity = Pavings.Read(saved.PlantDensity, 0.01, 100), HedgeSpacing = Pavings.Read(saved.HedgeSpacing, 100, 3000),
+                HedgeHeight = Pavings.Read(saved.HedgeHeight, 300, 8000), HedgeLayout = ParseEnum(saved.HedgeLayout, HedgeLayout.TwoStaggeredRows)
             };
             if (saved.PathLine is { Count: >= 4 } path && double.IsFinite(saved.PathWidth) && saved.PathWidth >= 300)
                 region.SetPath(Enumerable.Range(0, path.Count / 2).Select(i => new Point2D(path[2 * i], path[2 * i + 1])), saved.PathWidth);
@@ -3270,7 +3279,8 @@ public static partial class ProjectFile
                 Batter = Within(saved.Batter, 0, 100, 2), Surface = ParseEnum(saved.Surface, GroundSurface.Paving), MaterialId = saved.MaterialId,
                 Mark = saved.Mark ?? string.Empty, Comments = saved.Comments ?? string.Empty,
                 Laid = ParseEnum(saved.Laid, PavingLaid.AsItsSurface), PavingThickness = Pavings.Read(saved.PavingThickness, 10, 500),
-                BeddingThickness = Pavings.Read(saved.BeddingThickness, 0, 200), SubBaseThickness = Pavings.Read(saved.SubBaseThickness, 0, 1000)
+                BeddingThickness = Pavings.Read(saved.BeddingThickness, 0, 200), SubBaseThickness = Pavings.Read(saved.SubBaseThickness, 0, 1000),
+                Edging = ParseEnum(saved.Edging, PavingEdging.AsItsSurface)
             };
             pad.SetBoundary(outline);
             document.Add(pad);

@@ -125,6 +125,8 @@ public partial class PlanView
             Apply(new AddElementCommand(Document, region, "Ground Region"));
             HintChanged?.Invoke(this, GroundRegions.Host(Document, region) is null
                 ? "Region laid - but not on any ground on this level: draw the ground with Toposurface first."
+                : region.Surface == GroundSurface.Hedge
+                ? $"Hedge planted: {Core.Units.Metres(Plantings.Length(region), "0.0")} long, {Core.Units.FormatLength(Plantings.Height(region))} high, {Plantings.Count(region)} plants {Plantings.SetOut(region)} - say what with in Properties. Draw another; Esc to stop."
                 : $"{Core.Parameters.EnumText.Humanise(region.Surface)} laid: {Core.Units.SquareMetres(Polygon2D.Area(region.Boundary), "0.0")}, at its steepest {(GroundRegions.Steepest(Document, region) is { } steepest && steepest > 1e-6 ? $"1:{1 / steepest:0.#}" : "level")}. Draw another; Esc to stop.");
         }
 

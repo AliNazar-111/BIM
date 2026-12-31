@@ -22,7 +22,7 @@ public static class ComponentMaterials
     public static MadeOf? Typical(ComponentForm form, DrainAccessKind access = DrainAccessKind.InspectionChamber) => form switch
     {
         ComponentForm.Table or ComponentForm.Desk or ComponentForm.Chair or ComponentForm.Bed or ComponentForm.Shelving or ComponentForm.CoffeeTable
-            or ComponentForm.TelevisionUnit or ComponentForm.Drawers or ComponentForm.RoundTable or ComponentForm.BunkBed or ComponentForm.Cot => Timber,
+            or ComponentForm.TelevisionUnit or ComponentForm.Drawers or ComponentForm.RoundTable or ComponentForm.BunkBed or ComponentForm.Cot or ComponentForm.Gate => Timber,
         ComponentForm.Sofa or ComponentForm.Armchair or ComponentForm.CornerSofa or ComponentForm.Booth => Upholstered,
         ComponentForm.Counter or ComponentForm.Wardrobe or ComponentForm.WallUnit or ComponentForm.TallUnit or ComponentForm.OvenHousing or ComponentForm.ServiceCounter
             or ComponentForm.Checkout => Board,
@@ -62,7 +62,7 @@ public static class ComponentMaterials
     /// <summary>Whether a form is a product, made of something: everything but people, cars, the spaces and zones drawn for checking, planting and the future connection only marked.</summary>
     public static bool IsProduct(ComponentForm form) => form is not (ComponentForm.Car or ComponentForm.Person or ComponentForm.WheelchairUser or ComponentForm.TurningCircle
         or ComponentForm.ParkingBay or ComponentForm.AccessibleParkingBay or ComponentForm.WheelchairSpace or ComponentForm.WheelchairStorage or ComponentForm.Tree
-        or ComponentForm.Conifer or ComponentForm.Shrub or ComponentForm.EvFutureConnection);
+        or ComponentForm.Conifer or ComponentForm.Shrub or ComponentForm.Stump or ComponentForm.EvFutureConnection);
 
     /// <summary>
     /// The component types saying nothing of what they are made of given what such things commonly are, as a new project's are: a project saved

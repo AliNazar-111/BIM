@@ -94,7 +94,7 @@ public class SiteWorksTests
         Assert.Equal("Excavation; bulk excavation to reduce levels for pavings, not exceeding 2m deep", Item(bill, "5.6.1.1").Description);
         Assert.Equal(10, Item(bill, "5.6.1.1").Quantity);
         Assert.Equal(10, Item(bill, "5.9.2").Quantity);
-        Assert.Contains(bill.NotMeasured, note => note.StartsWith("Kerbs, edgings and channels (35.1 to 35.3)", StringComparison.Ordinal));
+        Assert.Contains(bill.NotMeasured, note => note.StartsWith("Paving accessories (35.4)", StringComparison.Ordinal));
 
         // The topsoil, 150, stripped first: only what goes deeper is dug - 0.03 x 20 + 0.08 x 24 + 0.02 x 3 + 0.05 x 4 = 2.78 m³ - over 51 m² cleared and stripped.
         document.ProjectInformation.TopsoilDepth = 150;
@@ -127,7 +127,7 @@ public class SiteWorksTests
         Assert.Equal(50.0, Row(patio, document, "Paving Thickness").Value);
         Assert.Equal(30.0, Row(patio, document, "Bedding Thickness").Value);
         Assert.Equal(100.0, Row(patio, document, "Sub-base Thickness").Value);
-        Assert.Equal("precast concrete paving flags 50mm thick, on 30mm of sand and cement mortar, on 100mm of Type 1 granular sub-base", Row(patio, document, "Made Up Of").Value);
+        Assert.Equal("precast concrete paving flags 50mm thick, on 30mm of sand and cement mortar, on 100mm of Type 1 granular sub-base; no edging", Row(patio, document, "Made Up Of").Value);
 
         // Laid as setts, thicker: what is not said goes as setts usually do - 40 of mortar.
         Assert.True(Row(patio, document, "Laid As").Set("Stone Setts"));
@@ -135,7 +135,8 @@ public class SiteWorksTests
         Assert.False(Row(patio, document, "Paving Thickness").Set(-5.0));
         Assert.False(Row(patio, document, "Sub-base Thickness").Set(1500.0));
         Assert.Equal((PavingLaid.StoneSetts, 125.0, (double?)null), (patio.Laid, patio.PavingThickness, patio.BeddingThickness));
-        Assert.Equal("natural stone setts 125mm thick, on 40mm of sand and cement mortar, on 100mm of Type 1 granular sub-base", Row(patio, document, "Made Up Of").Value);
+        Assert.Equal("natural stone setts 125mm thick, on 40mm of sand and cement mortar, on 100mm of Type 1 granular sub-base; edged with precast concrete edgings to BS EN 1340, 50 x 150mm round top",
+            Row(patio, document, "Made Up Of").Value);
 
         // Asphalt has no bedding to set; a lawn has no make-up at all.
         Assert.True(Row(patio, document, "Laid As").Set("Asphalt"));
@@ -147,7 +148,8 @@ public class SiteWorksTests
         var pad = new SitePad { LevelId = document.Levels[0].Id, Surface = GroundSurface.Driveway, SubBaseThickness = 225 };
         pad.SetBoundary(Box(10000, 0, 15000, 6000));
         document.Add(pad);
-        Assert.Equal("concrete paving blocks 80mm thick, on 30mm of sharp sand, on 225mm of Type 1 granular sub-base", Row(pad, document, "Made Up Of").Value);
+        Assert.Equal("concrete paving blocks 80mm thick, on 30mm of sharp sand, on 225mm of Type 1 granular sub-base; edged with precast concrete kerbs to BS EN 1340, 125 x 255mm half battered",
+            Row(pad, document, "Made Up Of").Value);
 
         // Kept with the project, and carried by a copy.
         var path = Path.Combine(Path.GetTempPath(), $"paving-{Guid.NewGuid():N}.bimx");
@@ -266,7 +268,7 @@ public class SiteWorksTests
         Assert.Equal(("Site preparation; remove specific items; fence, Fence 1800 - Steel Mesh, 1800mm high, 12.00m long; off site", 1.0, "nr"), (removed.Description, removed.Quantity, removed.Unit));
         Assert.Equal(new[] { old.Id }, removed.From);
         Assert.DoesNotContain(Items(bill), item => item.Rule.StartsWith("3.", StringComparison.Ordinal));
-        Assert.Contains(bill.NotMeasured, note => note.StartsWith("Fencing: gates (36.5)", StringComparison.Ordinal));
+        Assert.DoesNotContain(bill.NotMeasured, note => note.StartsWith("Fencing", StringComparison.Ordinal));
 
         // How deep a fence's posts go is its type's to say; a guard has no such thing.
         var closeBoard = document.TypesOf<RailingType>().Single(type => type.Name == "Fence 1800 - Close Board Timber");
@@ -310,7 +312,7 @@ public class SiteWorksTests
         Assert.Equal(80, Item(bill, "37.1.1.1", "Cultivating; 150mm deep; to a fine tilth; for turfing").Quantity);
         Assert.Equal(("Turfing; cultivated turf, 25mm thick", 80.0), (Item(bill, "37.4.1").Description, Item(bill, "37.4.1").Quantity));
         Assert.Equal(10, Item(bill, "37.1.1.1", "Cultivating; 300mm deep; to a fine tilth; planting beds").Quantity);
-        Assert.Contains("Planting beds: 1 with nothing drawn planted in it - place the shrubs, or measure the plants from a planting schedule (37.9)", bill.NotMeasured);
+        Assert.Contains("Planting beds: 1 with nothing said or drawn planted in it - give what it is Planted With in Properties, its size and how many to the m², or place the shrubs (37.9)", bill.NotMeasured);
 
         // The oak by its botanical name - the library's - its size at planting not yet said; the ash kept is not planted.
         Assert.Equal("Trees; Quercus robur; size at planting not given", Item(bill, "37.5.1.1").Description);
@@ -370,6 +372,11 @@ public class SiteWorksTests
         Assert.Equal(7, Item(bill, "5.9.2").Quantity);
         Assert.Equal(20, Item(bill, "37.4.1").Quantity);
         Assert.Equal(2, Items(bill).Count(item => item.Rule == "5.5.3.2"));
+
+        // The lawn laid where the patio was: the ground made up again as deep as the patio went - 50 + 30 + 100 - with topsoil, 3.6 m³ (round 262).
+        var topsoil = Item(bill, "5.12.2.1.1", "where paving is taken up");
+        Assert.Equal(("Imported filling; beds and voids over 50mm but not exceeding 500mm thick, 180mm finished thickness; level or to falls; topsoil, to make up the ground where paving is taken up, under turfing", 4.0),
+            (topsoil.Description, topsoil.Quantity));
         Assert.DoesNotContain(Items(bill), item => item.Rule.StartsWith("35.", StringComparison.Ordinal) || item.Rule.StartsWith("3.", StringComparison.Ordinal));
     }
 }

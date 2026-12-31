@@ -1689,7 +1689,7 @@ public partial class MainWindow : Window
     private void ShowPadOptions()
     {
         _loadingOptions = true;
-        PadSurfacePicker.ItemsSource ??= EnumText.Choices<GroundSurface>();
+        PadSurfacePicker.ItemsSource ??= SitePads.Surfaces;
         PadSurfacePicker.SelectedItem = EnumText.Humanise(Plan.ActivePadSurface);
         PadOffsetBox.Text = LengthText(Plan.ActivePadOffset);
         PadBatterBox.Text = Plan.ActivePadBatter.ToString("0.##");

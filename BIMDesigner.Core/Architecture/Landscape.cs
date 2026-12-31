@@ -1,5 +1,6 @@
 using System.Globalization;
 using BIMDesigner.Core.Documents;
+using BIMDesigner.Core.Geometry;
 using BIMDesigner.Core.Parameters;
 
 namespace BIMDesigner.Core.Architecture;
@@ -16,6 +17,27 @@ public enum PavingLaid
     Gravel,
     Concrete
 }
+
+/// <summary>What a hard surface's free edges are held by (round 262): as such a surface usually is, none, kerbs, or an edging.</summary>
+public enum PavingEdging
+{
+    /// <summary>As its surface usually is: blocks and asphalt held by precast concrete edgings - kerbs along a drive - gravel by timber; flags and concrete by none.</summary>
+    AsItsSurface,
+    None,
+    ConcreteKerbs,
+
+    /// <summary>Precast concrete kerbs with a channel laid along them, as a road's edge is (round 263).</summary>
+    ConcreteKerbsAndChannels,
+    ConcreteEdgings,
+    TimberEdging,
+    SteelEdging
+}
+
+/// <summary>
+/// A hard surface's kerb or edging (round 262): what it is, said as NRM 2 35.1 and 35.2 describe it - dimensioned - and its foundation or fixing;
+/// and a channel laid along a kerb, and how (35.3, round 263).
+/// </summary>
+public sealed record PavingEdge(PavingEdging Edging, bool Kerb, string Name, string Fixing, string? Channel = null, string? ChannelFixing = null);
 
 /// <summary>
 /// Which of NRM 2's site works a hard surface is measured as: coated macadam and asphalt (35.12); gravel, hoggin and woodchip (35.13);
@@ -66,6 +88,9 @@ public interface ILaidSurface
     double? BeddingThickness { get; set; }
 
     double? SubBaseThickness { get; set; }
+
+    /// <summary>What holds its free edges - those not against the building or another hard surface - as said, or as usual (round 262).</summary>
+    PavingEdging Edging { get; set; }
 }
 
 public static class PavingParameters
@@ -74,6 +99,7 @@ public static class PavingParameters
     public static readonly ParameterDefinition Thickness = new("Paving Thickness", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Construction);
     public static readonly ParameterDefinition Bedding = new("Bedding Thickness", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Construction);
     public static readonly ParameterDefinition SubBase = new("Sub-base Thickness", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Construction);
+    public static readonly ParameterDefinition Edging = new("Edged With", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Construction);
     public static readonly ParameterDefinition MadeUp = new("Made Up Of", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Construction);
 }
 
@@ -123,6 +149,35 @@ public static class Pavings
         return new PavingBuild(actually, kind, name, thickness ?? usualThickness, beddingName, kind == PavingKind.Units ? bedding ?? usualBedding : 0, subBase ?? (cars ? 150 : 100));
     }
 
+    /// <summary>
+    /// What a hard surface's free edges are held by where nothing else is said: blocks, setts and asphalt by precast concrete edgings - by kerbs
+    /// along a drive, for the cars - as BS 7533 asks of block paving's edges; gravel by treated timber boards; flags in mortar and concrete by none.
+    /// </summary>
+    public static PavingEdging UsualEdging(GroundSurface surface, PavingBuild build) => build switch
+    {
+        { Kind: PavingKind.Gravel } => PavingEdging.TimberEdging,
+        { Kind: PavingKind.Concrete } or { Laid: PavingLaid.ConcreteFlags } => PavingEdging.None,
+        _ => surface == GroundSurface.Driveway ? PavingEdging.ConcreteKerbs : PavingEdging.ConcreteEdgings
+    };
+
+    /// <summary>A hard surface's kerb or edging, as said or as usual; none where it has none, or is not hard.</summary>
+    public static PavingEdge? Edge(ILaidSurface laid)
+    {
+        if (Build(laid) is not { } build) return null;
+        var edging = laid.Edging != PavingEdging.AsItsSurface ? laid.Edging : UsualEdging(laid.Surface, build);
+        return edging switch
+        {
+            PavingEdging.ConcreteKerbs => new PavingEdge(edging, true, "precast concrete kerbs to BS EN 1340, 125 x 255mm half battered", "bedded and haunched in concrete on a concrete foundation 300 x 150mm"),
+            PavingEdging.ConcreteKerbsAndChannels => new PavingEdge(edging, true, "precast concrete kerbs to BS EN 1340, 125 x 255mm half battered",
+                "bedded and haunched in concrete on a concrete foundation 500 x 150mm, the channel's with it",
+                "precast concrete channels to BS EN 1340, 255 x 125mm", "bedded in concrete on the kerb's foundation"),
+            PavingEdging.ConcreteEdgings => new PavingEdge(edging, false, "precast concrete edgings to BS EN 1340, 50 x 150mm round top", "bedded and haunched in concrete on a concrete foundation 150 x 100mm"),
+            PavingEdging.TimberEdging => new PavingEdge(edging, false, "treated softwood edging boards, 25 x 150mm", "fixed to 50 x 50 x 450mm treated softwood pegs at not more than 1m centres"),
+            PavingEdging.SteelEdging => new PavingEdge(edging, false, "galvanised steel edging strip, 3 x 100mm", "fixed with steel pins at not more than 1m centres"),
+            _ => null
+        };
+    }
+
     /// <summary>A hard surface's make-up in Properties: what it is laid as, each thickness - its bedding for blocks, flags and setts - and the whole said.</summary>
     public static IEnumerable<ParameterValue> Parameters(ILaidSurface laid)
     {
@@ -150,11 +205,107 @@ public static class Pavings
             laid.SubBaseThickness = v;
             return true;
         });
-        yield return ParameterValue.ReadOnly(PavingParameters.MadeUp, () => Build(laid)?.Said ?? string.Empty);
+        yield return ParameterValue.BindChoice(PavingParameters.Edging,
+            () => EnumText.Humanise(laid.Edging),
+            v => { if (EnumText.TryParse<PavingEdging>(v, out var choice)) laid.Edging = choice; },
+            EnumText.Choices<PavingEdging>());
+        yield return ParameterValue.ReadOnly(PavingParameters.MadeUp, () => Build(laid) is { } now
+            ? $"{now.Said}; {(Edge(laid) is { } edge ? $"edged with {edge.Name}{(edge.Channel is { } channel ? $" and {channel}" : string.Empty)}" : "no edging")}"
+            : string.Empty);
     }
 
     /// <summary>A thickness as read from a file: kept where it is one, none - as usual - where not.</summary>
     public static double? Read(double? saved, double least, double most) => saved is { } value && double.IsFinite(value) && value >= least && value <= most ? value : null;
+}
+
+/// <summary>How a hedge's plants are set out along it (round 263): in a row, or in two or three rows, staggered.</summary>
+public enum HedgeLayout
+{
+    SingleRow,
+    TwoStaggeredRows,
+    ThreeStaggeredRows
+}
+
+public static class PlantingParameters
+{
+    public static readonly ParameterDefinition PlantedWith = new("Planted With (Botanical Name)", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Construction);
+    public static readonly ParameterDefinition Size = new("Size at Planting", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Construction);
+    public static readonly ParameterDefinition Density = new("Plants per m²", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Construction);
+    public static readonly ParameterDefinition Spacing = new("Plant Spacing", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Construction);
+    public static readonly ParameterDefinition Layout = new("Planted In", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Construction);
+    public static readonly ParameterDefinition Count = new("Hedge Plants", ParameterDataType.Number, ParameterBinding.Instance, ParameterGroup.Construction);
+    public static readonly ParameterDefinition Height = new("Hedge Height", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Dimensions);
+    public static readonly ParameterDefinition Length = new("Hedge Length", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Dimensions);
+}
+
+/// <summary>
+/// What a planting bed or a hedge is planted with (round 263): its plants' botanical name and the size they go in at - "9cm pot", "2 litre
+/// container", "60-80cm transplant, bare root" - a bed's so many to the square metre, 5 where not said, as perennials and ground cover in small
+/// pots usually go in; a hedge's 400 apart along each of two rows staggered where not said - five to the metre - and how high it is grown
+/// and kept, 1500 where not said, which it is drawn to. A mixed bed is drawn as its drifts, each a bed of one plant, as a planting plan has it.
+/// </summary>
+public static class Plantings
+{
+    public const double UsualDensity = 5, UsualSpacing = 400, UsualHeight = 1500;
+
+    /// <summary>Whether a surface is planted with what its region says: a planting bed, a hedge.</summary>
+    public static bool Planted(GroundSurface surface) => surface is GroundSurface.Planting or GroundSurface.Hedge;
+
+    public static double Density(GroundRegion region) => region.PlantDensity ?? UsualDensity;
+
+    public static double Spacing(GroundRegion region) => region.HedgeSpacing ?? UsualSpacing;
+
+    public static double Height(GroundRegion region) => region.HedgeHeight ?? UsualHeight;
+
+    public static int Rows(GroundRegion region) => region.HedgeLayout switch { HedgeLayout.SingleRow => 1, HedgeLayout.ThreeStaggeredRows => 3, _ => 2 };
+
+    /// <summary>A hedge's length along its middle: the line it was drawn along - or, drawn by its outline, half the way round it.</summary>
+    public static double Length(GroundRegion region) =>
+        region.PathLine.Count >= 2 ? Approaches.Length(region.PathLine) : region.Boundary.Count >= 3 ? Polygon2D.Perimeter(region.Boundary) / 2 : 0;
+
+    /// <summary>How many plants a hedge takes: along each of its rows, one at each end and so far apart between.</summary>
+    public static int Count(GroundRegion region) => Rows(region) * ((int)Math.Floor(Length(region) / Spacing(region) + 1e-9) + 1);
+
+    /// <summary>A hedge's plants set out, as NRM 2 37.8 asks it said: "at 400mm centres, in two staggered rows".</summary>
+    public static string SetOut(GroundRegion region) =>
+        $"at {Spacing(region).ToString("0.#", CultureInfo.InvariantCulture)}mm centres, {(Rows(region) switch { 1 => "in a single row", 2 => "in two staggered rows", _ => "in three staggered rows" })}";
+
+    /// <summary>A planting bed's or a hedge's planting in Properties: what with, how big, how close; a hedge's height, length and how many plants.</summary>
+    public static IEnumerable<ParameterValue> Parameters(GroundRegion region)
+    {
+        if (!Planted(region.Surface)) yield break;
+        yield return ParameterValue.Bind(PlantingParameters.PlantedWith, () => region.PlantedWith, v => region.PlantedWith = (v ?? string.Empty).Trim());
+        yield return ParameterValue.Bind(PlantingParameters.Size, () => region.PlantSize, v => region.PlantSize = (v ?? string.Empty).Trim());
+        if (region.Surface == GroundSurface.Planting)
+        {
+            yield return ParameterValue.BindValidated(PlantingParameters.Density, () => Density(region), (double v) =>
+            {
+                if (!double.IsFinite(v) || v <= 0 || v > 100) return false;
+                region.PlantDensity = v;
+                return true;
+            });
+            yield break;
+        }
+
+        yield return ParameterValue.BindValidated(PlantingParameters.Spacing, () => Spacing(region), (double v) =>
+        {
+            if (!double.IsFinite(v) || v < 100 || v > 3000) return false;
+            region.HedgeSpacing = v;
+            return true;
+        });
+        yield return ParameterValue.BindChoice(PlantingParameters.Layout,
+            () => EnumText.Humanise(region.HedgeLayout),
+            v => { if (EnumText.TryParse<HedgeLayout>(v, out var layout)) region.HedgeLayout = layout; },
+            EnumText.Choices<HedgeLayout>());
+        yield return ParameterValue.ReadOnly(PlantingParameters.Count, () => (double)Count(region));
+        yield return ParameterValue.BindValidated(PlantingParameters.Height, () => Height(region), (double v) =>
+        {
+            if (!double.IsFinite(v) || v < 300 || v > 8000) return false;
+            region.HedgeHeight = v;
+            return true;
+        });
+        yield return ParameterValue.ReadOnly(PlantingParameters.Length, () => Length(region));
+    }
 }
 
 /// <summary>

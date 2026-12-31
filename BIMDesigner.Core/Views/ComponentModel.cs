@@ -1110,6 +1110,30 @@ public static class ComponentModel
                 break;
             }
 
+            case ComponentForm.Stump:
+                Add(-halfW, halfW, -halfD, halfD, 0, h, PartFinish.Body, PartShape.Upright);
+                break;
+
+            case ComponentForm.Gate:
+            {
+                // Its leaf - or two, meeting in its middle - clear of the ground, ledged across its back at its foot, middle and head; and a latch
+                // through it where it shuts, against its post or the other leaf.
+                var clear = Math.Min(50, h * 0.05);
+                var leaves = w > 1800 ? new[] { (-halfW + 5, -5.0, -5.0), (5.0, halfW - 5, 5.0) } : new[] { (-halfW + 5, halfW - 5, halfW - 5) };
+                var rail = Math.Min(100, h * 0.08);
+                var latch = Math.Min(1000, h * 0.55);
+                foreach (var (from, to, shuts) in leaves)
+                {
+                    Add(from, to, -halfD * 0.4, halfD * 0.4, clear, h);
+                    foreach (var ledge in new[] { clear + rail, (clear + h) / 2 - rail / 2, h - 2 * rail })
+                        Add(from, to, -halfD, -halfD * 0.4, ledge, ledge + rail);
+                    var side = shuts > from + 1 ? -1 : 1;
+                    Add(Math.Min(shuts, shuts + side * 120), Math.Max(shuts, shuts + side * 120), -halfD - 10, halfD + 10, latch, latch + 30, PartFinish.Dark);
+                }
+
+                break;
+            }
+
             case ComponentForm.Shrub:
                 Add(-halfW * 0.8, halfW * 0.8, -halfD * 0.8, halfD * 0.8, 0, h * 0.45, PartFinish.Body, PartShape.Upright);
                 Add(-halfW, halfW, -halfD, halfD, h * 0.25, h * 0.8, PartFinish.Body, PartShape.Upright);
@@ -1884,7 +1908,7 @@ public static class ComponentModel
         {
             type.Form switch
             {
-                ComponentForm.Tree or ComponentForm.Conifer or ComponentForm.Shrub or ComponentForm.CeilingLight or ComponentForm.RoundTable
+                ComponentForm.Tree or ComponentForm.Conifer or ComponentForm.Shrub or ComponentForm.Stump or ComponentForm.CeilingLight or ComponentForm.RoundTable
                     or ComponentForm.SmokeAlarm or ComponentForm.HeatAlarm or ComponentForm.CarbonMonoxideAlarm or ComponentForm.TurningCircle
                     or ComponentForm.SmokeDetector or ComponentForm.HeatDetector
                     or ComponentForm.HotWaterCylinder or ComponentForm.SupplyTerminal or ComponentForm.ExtractTerminal or ComponentForm.Sprinkler =>
@@ -2133,6 +2157,27 @@ public static class ComponentModel
             case ComponentForm.Shrub:
                 shapes.Add(frame.Ellipse(-halfW * 0.6, halfW * 0.6, -halfD * 0.6, halfD * 0.6, 24));
                 break;
+
+            case ComponentForm.Stump:
+                // Cut across: its rings.
+                shapes.Add(frame.Ellipse(-halfW * 0.6, halfW * 0.6, -halfD * 0.6, halfD * 0.6, 24));
+                shapes.Add(frame.Ellipse(-halfW * 0.2, halfW * 0.2, -halfD * 0.2, halfD * 0.2, 12));
+                break;
+
+            case ComponentForm.Gate:
+            {
+                // Each leaf swung open out to its front from its hinge, and the arc it sweeps - as a door is drawn.
+                var leaves = w > 1800 ? new[] { (-halfW, 1.0), (halfW, -1.0) } : new[] { (-halfW, 1.0) };
+                var leaf = w / leaves.Length;
+                foreach (var (hinge, toward) in leaves)
+                {
+                    shapes.Add(frame.Line(hinge, halfD, hinge, halfD + leaf));
+                    shapes.Add(Enumerable.Range(0, 13).Select(i => Math.PI / 2 * i / 12)
+                        .Select(angle => frame.Plan(hinge + toward * leaf * Math.Cos(angle), halfD + leaf * Math.Sin(angle))).ToList());
+                }
+
+                break;
+            }
 
             case ComponentForm.TowelRail:
                 // Its bars, off the wall.

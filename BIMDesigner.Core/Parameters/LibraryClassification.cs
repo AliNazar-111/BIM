@@ -74,6 +74,7 @@ public static class LibraryClassification
         // Doors, windows, roof windows
         ["Pr_30_59_24"] = "Doorsets",
         ["Pr_30_59_24_28"] = "Fire doorsets",
+        ["Pr_30_59_34"] = "Gates and turnstiles",
         ["Pr_30_59_24_75"] = "Sectional overhead doorsets",
         ["Pr_30_59_24_81"] = "Sliding folding doorsets",
         ["Pr_30_59_46_46"] = "Lift landing doorsets",
@@ -607,6 +608,7 @@ public static class LibraryClassification
         ComponentForm.Tree => "Pr_45_30_90",
         ComponentForm.Conifer => "Pr_45_30_90_17",
         ComponentForm.Shrub => "Pr_45_30_80_20",
+        ComponentForm.Gate => "Pr_30_59_34",
         ComponentForm.AirAdmittanceValve => "Pr_65_54_24_02",
         ComponentForm.Basin => Is(name, "Clinical") ? "Pr_40_20_96_35" : Is(name, "Hand Rinse|Finger Rinse") ? "Pr_40_20_96_95" : "Pr_40_20_96",
         ComponentForm.Bath => "Pr_40_20_06_08",

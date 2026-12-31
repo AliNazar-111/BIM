@@ -462,7 +462,16 @@ public enum ComponentForm
     /// A heat interface unit: where a home takes its heat from a heat network - the network's water through its plate heat exchanger, heating the home's hot
     /// water as it is drawn - its standing loss what SAP counts against it (SAP 10.3 4.3; Approved Document L 2026, 5.30; round 258).
     /// </summary>
-    HeatInterfaceUnit
+    HeatInterfaceUnit,
+
+    /// <summary>
+    /// A gate in a fence - or standing on its own posts - its leaf, or a pair of leaves for one wider than 1.8 m, swinging out: as wide as its
+    /// opening. On a fence or between two, it is the fence's opening and its posts are the fence's gate posts (NRM 2 36.2, 36.5; round 262).
+    /// </summary>
+    Gate,
+
+    /// <summary>A tree stump left in the ground from a tree felled before: its girth at the top from its diameter (NRM 2 5.3; round 262).</summary>
+    Stump
 }
 
 /// <summary>
@@ -1063,6 +1072,10 @@ public sealed class ComponentType : ElementType
             yield return ParameterValue.Bind(ComponentTypeParameters.BotanicalName, () => BotanicalName, v => BotanicalName = (v ?? string.Empty).Trim());
             yield return ParameterValue.Bind(ComponentTypeParameters.NurserySize, () => NurserySize, v => NurserySize = (v ?? string.Empty).Trim());
         }
+
+        // A stump: how big across it is at the top, which its girth is measured from.
+        if (Form == ComponentForm.Stump)
+            yield return ParameterValue.BindValidated(ComponentTypeParameters.StemDiameter, () => StemDiameter, v => { if (v < 0) return false; StemDiameter = v; return true; });
 
         if (Form == ComponentForm.Boiler)
             yield return ParameterValue.BindChoice(

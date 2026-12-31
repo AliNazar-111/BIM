@@ -61,6 +61,39 @@ public class TerrainTests
         Assert.Equal(2, Delaunay.Triangulate(new[] { new Point2D(0, 0), new Point2D(10, 0), new Point2D(10, 10), new Point2D(0, 10) }).Count);
     }
 
+    /// <summary>
+    /// Points on one circle - a round bed's outline laid on the ground - triangulated once over:
+    /// rounding cannot tell whether such a point is in a triangle's circle or on it, but no
+    /// triangle the point cannot see across is taken in, so none is laid over another (round 263).
+    /// </summary>
+    [Fact]
+    public void PointsOnOneCircleAreTriangulatedOnceOver()
+    {
+        static double Plan(Point3D a, Point3D b, Point3D c) => Math.Abs((b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X)) / 2;
+        static List<Point2D> Round(double x, double y, double radius) =>
+            Enumerable.Range(0, 64).Select(k => new Point2D(x + Math.Cos(k * Math.PI / 32) * radius, y + Math.Sin(k * Math.PI / 32) * radius)).ToList();
+
+        // 64 points round a circle 14 m across: 62 triangles, and their areas the polygon's.
+        var round = Round(0, 0, 7000);
+        var triangles = Delaunay.Triangulate(round);
+        Assert.Equal(62, triangles.Count);
+        Assert.Equal(Math.Abs(Polygon2D.SignedArea(round)), triangles.Sum(t => Plan(Point3D.On(round[t.A], 0), Point3D.On(round[t.B], 0), Point3D.On(round[t.C], 0))), 3);
+
+        // A round bed on ground of spot levels 10 m apart: the ground and the bed in 3D cover the ground's 60 x 60 m once over.
+        var document = BimDocument.CreateDefault();
+        var ground = new Toposurface { LevelId = document.Levels[0].Id };
+        ground.SetPoints(Enumerable.Range(0, 7).SelectMany(i => Enumerable.Range(0, 7).Select(j => new Point3D(i * 10000, j * 10000, j * 200 + i % 2 * 100))).ToList());
+        document.Add(ground);
+        var bed = new GroundRegion { LevelId = document.Levels[0].Id, Surface = GroundSurface.Planting };
+        bed.SetBoundary(Round(30000, 30000, 7000));
+        document.Add(bed);
+        var meshes = Terrains.Meshes(document, ground);
+        Assert.Contains(meshes, mesh => mesh.ElementId == bed.Id);
+        var covered = meshes.Sum(mesh => Enumerable.Range(0, mesh.Indices.Count / 3)
+            .Sum(k => Plan(mesh.Positions[mesh.Indices[3 * k]], mesh.Positions[mesh.Indices[3 * k + 1]], mesh.Positions[mesh.Indices[3 * k + 2]])));
+        Assert.Equal(60000.0 * 60000, covered, 60000.0 * 60000 * 1e-9);
+    }
+
     [Fact]
     public void ItsHeightIsReadBetweenItsSpotLevelsAndItIsContoured()
     {

@@ -380,12 +380,13 @@ public static class ElementCopy
         GroundRegion region => CarryCommon(CopyPath(Outline(new GroundRegion
         {
             Surface = region.Surface, MaterialId = region.MaterialId, Approach = region.Approach, Amenity = region.Amenity, Offset = region.Offset,
-            Laid = region.Laid, PavingThickness = region.PavingThickness, BeddingThickness = region.BeddingThickness, SubBaseThickness = region.SubBaseThickness
+            Laid = region.Laid, PavingThickness = region.PavingThickness, BeddingThickness = region.BeddingThickness, SubBaseThickness = region.SubBaseThickness, Edging = region.Edging,
+            PlantedWith = region.PlantedWith, PlantSize = region.PlantSize, PlantDensity = region.PlantDensity, HedgeSpacing = region.HedgeSpacing, HedgeLayout = region.HedgeLayout, HedgeHeight = region.HedgeHeight
         }, region.Boundary), region), region),
         SitePad pad => CarryCommon(Outline(new SitePad
         {
             HeightOffset = pad.HeightOffset, Fall = pad.Fall, FallDirection = pad.FallDirection, Batter = pad.Batter, Surface = pad.Surface, MaterialId = pad.MaterialId,
-            Laid = pad.Laid, PavingThickness = pad.PavingThickness, BeddingThickness = pad.BeddingThickness, SubBaseThickness = pad.SubBaseThickness
+            Laid = pad.Laid, PavingThickness = pad.PavingThickness, BeddingThickness = pad.BeddingThickness, SubBaseThickness = pad.SubBaseThickness, Edging = pad.Edging
         }, pad.Boundary), pad),
         PropertyLine line => CarryCommon(Outline(new PropertyLine { Setback = line.Setback, Planning = line.Planning }, line.Boundary), line),
         Mass mass => CarryCommon(CloneMass(mass), mass),
