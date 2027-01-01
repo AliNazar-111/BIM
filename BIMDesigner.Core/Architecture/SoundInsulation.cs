@@ -366,7 +366,10 @@ public static class SoundInsulation
         var outlines = Outlines(document);
         var suites = Lodging.Suites(document);
         var reach = type.Structure.TotalWidth / 2 + 150;
-        var count = Math.Max(1, (int)Math.Ceiling(wall.Length / 500));
+
+        // The rooms either side looked for only where one of them can be a home's or a room for residential purposes - none in an office
+        // block, whose every wall would be walked along for nothing (round 264).
+        var count = suites.Count > 0 || outlines.Keys.Any(room => Dwellings.Of(room).Length > 0) ? Math.Max(1, (int)Math.Ceiling(wall.Length / 500)) : 0;
         string? beside = null;
         for (var i = 0; i < count; i++)
         {

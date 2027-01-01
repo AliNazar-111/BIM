@@ -72,7 +72,13 @@ public sealed class ModelCache : IDisposable
         if (ReferenceEquals(_current, this)) _current = _outer;
     }
 
-    private void Changed(object? sender, NotifyCollectionChangedEventArgs e)
+    private void Changed(object? sender, NotifyCollectionChangedEventArgs e) => Forget();
+
+    /// <summary>
+    /// Lets go of all that was kept, for whoever has changed the model while it is in use - other than by adding or taking away, which does
+    /// so itself: a roof moved after its walls in the middle of an edit's refresh (round 264).
+    /// </summary>
+    public void Forget()
     {
         _kept.Clear();
         _openings = null;
@@ -94,6 +100,20 @@ public sealed class ModelCache : IDisposable
         if (_kept.TryGetValue(key, out var kept)) return (T)kept!;
 
         var value = work();
+        _kept[key] = value;
+        return value;
+    }
+
+    /// <summary>
+    /// The same, with what the work needs handed in rather than caught: asking again for
+    /// something already kept then builds nothing, which matters for what is asked thousands of times.
+    /// </summary>
+    public T Keep<TState, T>(string what, object a, object? b, object? c, TState state, Func<TState, T> work)
+    {
+        var key = new Key(what, a, b, c);
+        if (_kept.TryGetValue(key, out var kept)) return (T)kept!;
+
+        var value = work(state);
         _kept[key] = value;
         return value;
     }

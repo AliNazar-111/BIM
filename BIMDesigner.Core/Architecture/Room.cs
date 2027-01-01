@@ -78,7 +78,8 @@ public sealed class Room : Element
     /// </summary>
     public RoomBoundaryResult GetBoundary(BimDocument document) =>
         ModelCache.Of(document) is { } kept
-            ? kept.Keep("room boundary", this, null, null, () => RoomBoundary.Trace(document, LevelId, Location))
+            ? kept.Keep("room boundary", this, null, null, (Document: document, Room: this),
+                static state => RoomBoundary.Trace(state.Document, state.Room.LevelId, state.Room.Location))
             : RoomBoundary.Trace(document, LevelId, Location);
 
     public override IEnumerable<ParameterValue> GetInstanceParameters(BimDocument document)

@@ -622,8 +622,8 @@ public static class Clearances
             .Select(entry =>
             {
                 var bottom = ComponentHosting.BaseElevation(document, entry.Piece, entry.Type!);
-                return (entry.Piece, Type: entry.Type!, Bottom: bottom, Top: bottom + entry.Type!.Height,
-                    Outline: ComponentModel.Footprint(entry.Type!, ComponentModel.FrameOf(entry.Piece, 0)));
+                var outline = ComponentModel.Footprint(entry.Type!, ComponentModel.FrameOf(entry.Piece, 0));
+                return (entry.Piece, Type: entry.Type!, Bottom: bottom, Top: bottom + entry.Type!.Height, Outline: outline, Box: Box.Of(outline));
             })
             .ToList();
 
@@ -637,6 +637,7 @@ public static class Clearances
             var (later, earlier) = (pieces[i], pieces[j]);
             if (TuckedUnder(later.Type, earlier.Type) || TuckedUnder(earlier.Type, later.Type)) continue;
             if (Math.Min(later.Top, earlier.Top) - Math.Max(later.Bottom, earlier.Bottom) <= 20) continue;
+            if (later.Box.Apart(earlier.Box)) continue;
             if (PolygonBoolean.Combine(later.Outline, earlier.Outline, BooleanOperation.Intersection).Sum(region => region.Area) <= Touching) continue;
 
             // Their boxes meet: whether what they are built of does - a coffee table in the
@@ -816,17 +817,50 @@ public static class Clearances
     /// What takes up more than a sliver of a zone - but for what the rule lets stand there, and a
     /// basin only where it comes further in than it may: past the edge <paramref name="forBasins"/> gives it.
     /// </summary>
-    private static IReadOnlyList<string> InTheWay(IReadOnlyList<Point2D> zone, List<Obstacle> obstacles, Func<ComponentType, bool>? mayStand = null, Func<ComponentType, IReadOnlyList<Point2D>?>? forBasins = null) =>
-        obstacles
+    private static IReadOnlyList<string> InTheWay(IReadOnlyList<Point2D> zone, List<Obstacle> obstacles, Func<ComponentType, bool>? mayStand = null, Func<ComponentType, IReadOnlyList<Point2D>?>? forBasins = null)
+    {
+        var zoneBox = Box.Of(zone);
+        return obstacles
             .Where(obstacle => obstacle.Type is null || mayStand?.Invoke(obstacle.Type) != true)
             .Where(obstacle =>
             {
-                var against = obstacle.Type is { Form: ComponentForm.Basin } basin && forBasins?.Invoke(basin) is { } inset ? inset : zone;
+                var inset = obstacle.Type is { Form: ComponentForm.Basin } basin ? forBasins?.Invoke(basin) : null;
+                var against = inset ?? zone;
+                if ((inset is null ? zoneBox : Box.Of(inset)).Apart(Box.Of(obstacle.Outline))) return false;
                 return PolygonBoolean.Combine(against, obstacle.Outline, BooleanOperation.Intersection).Sum(region => region.Area) > Touching;
             })
             .Select(obstacle => obstacle.Name)
             .Distinct()
             .ToList();
+    }
+
+    /// <summary>
+    /// The box round an outline. Two outlines whose boxes are more than a millimetre apart cannot overlap at all, let alone by more than a
+    /// sliver: the overlap is not worked out for them - on a storey of a hundred rooms, most of the pairs looked at (round 264). An outline
+    /// with no points, or one not a number, is never taken as apart: worked out as before.
+    /// </summary>
+    private readonly record struct Box(double MinX, double MinY, double MaxX, double MaxY)
+    {
+        public static Box Of(IReadOnlyList<Point2D> outline)
+        {
+            if (outline.Count == 0) return new Box(double.NaN, double.NaN, double.NaN, double.NaN);
+            var (minX, minY, maxX, maxY) = (outline[0].X, outline[0].Y, outline[0].X, outline[0].Y);
+            for (var i = 1; i < outline.Count; i++)
+            {
+                var point = outline[i];
+                if (point.X < minX || double.IsNaN(point.X)) minX = point.X;
+                if (point.X > maxX || double.IsNaN(point.X)) maxX = point.X;
+                if (point.Y < minY || double.IsNaN(point.Y)) minY = point.Y;
+                if (point.Y > maxY || double.IsNaN(point.Y)) maxY = point.Y;
+            }
+
+            return new Box(minX, minY, maxX, maxY);
+        }
+
+        /// <summary>Whether the two are clear of each other by more than a millimetre - false where either is not a number.</summary>
+        public bool Apart(Box other) =>
+            MinX > other.MaxX + 1 || other.MinX > MaxX + 1 || MinY > other.MaxY + 1 || other.MinY > MaxY + 1;
+    }
 }
 
 /// <summary>

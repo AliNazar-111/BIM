@@ -577,17 +577,37 @@ public partial class MainWindow : Window
         };
         _history.Changed += (_, _) =>
         {
+            // All that follows read from the model as the step left it, under one cache: the Properties, the clearances and the rest each
+            // walked a big storey again (round 264). An undo or a redo's is kept on for the window's following it. One already in use has
+            // whatever it kept let go: the step changed the model under it.
+            if (_keepingStep)
+            {
+                _stepKept?.Dispose();
+                _stepKept = ModelCache.Lasting(_document);
+            }
+
+            using var kept = _keepingStep ? ModelCache.Use(_stepKept!) : ModelCache.Begin(_document);
+            ModelCache.Of(_document)?.Forget();
+
             // What a step added or took away, refreshed once it is done.
             if (_modelRefreshWaiting) RefreshForModel();
             ForgetDynamicOverheating();
 
             // Roof edges picked off walls go wherever their walls now are - after a move, a
             // change of type, an undo. Worked out afresh rather than carried by each command,
-            // so no way of moving a wall can leave its roof behind.
-            if (RoofSketch.FollowWalls(_document)) Plan.RefreshModel();
+            // so no way of moving a wall can leave its roof behind. What was kept is let go then.
+            if (RoofSketch.FollowWalls(_document))
+            {
+                Plan.RefreshModel();
+                ModelCache.Of(_document)?.Forget();
+            }
 
             // And dormers go on standing on their roofs as those roofs now are.
-            if (Dormers.FollowRoofs(_document)) Plan.RefreshModel();
+            if (Dormers.FollowRoofs(_document))
+            {
+                Plan.RefreshModel();
+                ModelCache.Of(_document)?.Forget();
+            }
 
             Projections.Forget(_document);
             RefreshTitle();
@@ -2548,9 +2568,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _history.Undo();
-        _workshare?.Rebaseline();
-        AfterHistoryChange();
+        Stepped(_history.Undo);
     }
 
     private void OnRedo(object sender, ExecutedRoutedEventArgs e)
@@ -2561,9 +2579,36 @@ public partial class MainWindow : Window
             return;
         }
 
-        _history.Redo();
-        _workshare?.Rebaseline();
-        AfterHistoryChange();
+        Stepped(_history.Redo);
+    }
+
+    /// <summary>
+    /// An undo or a redo's refreshes - the history's own, then the window's after it - under one cache: made once the step is taken, as the
+    /// history says so, not before, while a command undoes itself; let go once the window has followed it (round 264).
+    /// </summary>
+    private ModelCache? _stepKept;
+
+    private bool _keepingStep;
+
+    private void Stepped(Action step)
+    {
+        try
+        {
+            _keepingStep = true;
+            try { step(); }
+            finally { _keepingStep = false; }
+
+            using (_stepKept is { } kept ? ModelCache.Use(kept) : ModelCache.Begin(_document))
+            {
+                _workshare?.Rebaseline();
+                AfterHistoryChange();
+            }
+        }
+        finally
+        {
+            _stepKept?.Dispose();
+            _stepKept = null;
+        }
     }
 
     private void OnCanUndo(object sender, CanExecuteRoutedEventArgs e)
@@ -5709,6 +5754,9 @@ public partial class MainWindow : Window
     /// </summary>
     private void RefreshSheetViewOptions()
     {
+        // Read under one cache: each area scheme measures every storey, and without one each traced every room's walls again - a storey
+        // of a hundred rooms most of ten seconds to open (round 264).
+        using var kept = ModelCache.Begin(_document);
         var options = new List<SheetViewOption>();
 
         foreach (var level in _document.Levels.OrderByDescending(level => level.Elevation))

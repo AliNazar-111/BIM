@@ -144,24 +144,38 @@ public static class Doors
     {
         if (document.Find<Wall>(door.HostWallId) is not { } host || document.GetWallType(host) is not { } hostType) return null;
 
-        var others = document.Walls
-            .Where(wall => wall != host && wall.LevelId == host.LevelId && document.GetWallType(wall) is { } t && t.Structure.TotalWidth > 0)
-            .Select(wall => (Wall: wall, Band: CurtainGeometry.Band(wall, document.GetWallType(wall)!, 0, wall.Length, document.GetWallType(wall)!.Structure.TotalWidth / 2, -document.GetWallType(wall)!.Structure.TotalWidth / 2)))
-            .ToList();
-
         var (from, to) = door.GetSpan(type);
         var (latch, away) = door.FlipHand ? (from, -1.0) : (to, 1.0);
         if (following) (latch, away) = door.FlipHand ? (to, 1.0) : (from, -1.0);
         var face = (door.FlipFacing ? -1 : 1) * (following ? -1 : 1) * (hostType.Structure.TotalWidth / 2 + 10);
-        for (var reach = 0.0; reach <= 1000; reach += 5)
-        {
-            var at = host.PointAt(hostType.Structure, latch + away * reach, face);
-            foreach (var (wall, band) in others)
+        var steps = Enumerable.Range(0, 201).Select(k => (Reach: k * 5.0, At: host.PointAt(hostType.Structure, latch + away * k * 5.0, face))).ToList();
+
+        // Only the walls whose bands come near the line stepped along - a millimetre's slack for rounding: none further off can hold a step of it.
+        var (minX, maxX) = (steps.Min(step => step.At.X) - 1, steps.Max(step => step.At.X) + 1);
+        var (minY, maxY) = (steps.Min(step => step.At.Y) - 1, steps.Max(step => step.At.Y) + 1);
+        var others = Bands(document, host.LevelId).Where(entry => entry.Wall != host && entry.MinX <= maxX && entry.MaxX >= minX && entry.MinY <= maxY && entry.MaxY >= minY).ToList();
+        foreach (var (reach, at) in steps)
+            foreach (var (wall, band, _, _, _, _) in others)
                 if (Polygon2D.Contains(band, at))
                     return (reach, wall, at);
-        }
 
         return null;
+    }
+
+    /// <summary>
+    /// The bands of a storey's walls, each with the box round it - worked out once while the model does not change, not again for each door's
+    /// return (round 264).
+    /// </summary>
+    private static IReadOnlyList<(Wall Wall, IReadOnlyList<Point2D> Band, double MinX, double MinY, double MaxX, double MaxY)> Bands(BimDocument document, Guid level)
+    {
+        IReadOnlyList<(Wall, IReadOnlyList<Point2D>, double, double, double, double)> Work() => document.Walls
+            .Where(wall => wall.LevelId == level && document.GetWallType(wall) is { } t && t.Structure.TotalWidth > 0)
+            .Select(wall => (Wall: wall, Band: (IReadOnlyList<Point2D>)CurtainGeometry.Band(wall, document.GetWallType(wall)!, 0, wall.Length, document.GetWallType(wall)!.Structure.TotalWidth / 2, -document.GetWallType(wall)!.Structure.TotalWidth / 2)))
+            .Select(entry => (entry.Wall, entry.Band, entry.Band.Count == 0 ? double.PositiveInfinity : entry.Band.Min(point => point.X), entry.Band.Count == 0 ? double.PositiveInfinity : entry.Band.Min(point => point.Y),
+                entry.Band.Count == 0 ? double.NegativeInfinity : entry.Band.Max(point => point.X), entry.Band.Count == 0 ? double.NegativeInfinity : entry.Band.Max(point => point.Y)))
+            .ToList();
+
+        return ModelCache.Of(document) is { } cache ? cache.Keep("door returns: wall bands", document, level, null, Work) : Work();
     }
 
     /// <summary>

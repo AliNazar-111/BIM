@@ -146,20 +146,39 @@ public static partial class Escape
     internal static List<Link> Links(BimDocument document, HashSet<Room> rooms)
     {
         var links = new List<Link>();
-        foreach (var door in document.All<Door>())
+        foreach (var (door, swing, other, outside, a, b) in Sides(document))
         {
-            if (document.Find<Wall>(door.HostWallId) is not { } wall || document.GetWallType(wall) is not { } type || document.FindType<DoorType>(door.TypeId) is not { } doorType) continue;
-            var (swing, other) = Doors.RoomsBeside(document, door);
-            var reach = type.Structure.TotalWidth / 2 + 100;
-            var side = door.FlipFacing ? -1.0 : 1.0;
-            var a = wall.PointAt(type.Structure, door.DistanceAlongWall, side * reach);
-            var b = wall.PointAt(type.Structure, door.DistanceAlongWall, -side * reach);
-            var outside = Doors.External(document, door, doorType);
             if (swing is not null && rooms.Contains(swing)) links.Add(new Link(door, swing, other is not null && rooms.Contains(other) ? other : null, outside && other is null, a, b));
             if (other is not null && rooms.Contains(other)) links.Add(new Link(door, other, swing is not null && rooms.Contains(swing) ? swing : null, outside && swing is null, b, a));
         }
 
         return links;
+    }
+
+    /// <summary>
+    /// Each door's rooms either side, whether it is a door to the outside, and where its opening is a little into each side - worked out once
+    /// while the model does not change, not again for every room's set of links: a large storey's rooms each asked for their storey's (round 264).
+    /// </summary>
+    private static IReadOnlyList<(Door Door, Room? Swing, Room? Other, bool Outside, Point2D A, Point2D B)> Sides(BimDocument document)
+    {
+        IReadOnlyList<(Door, Room?, Room?, bool, Point2D, Point2D)> Work()
+        {
+            var sides = new List<(Door, Room?, Room?, bool, Point2D, Point2D)>();
+            foreach (var door in document.All<Door>())
+            {
+                if (document.Find<Wall>(door.HostWallId) is not { } wall || document.GetWallType(wall) is not { } type || document.FindType<DoorType>(door.TypeId) is not { } doorType) continue;
+                var (swing, other) = Doors.RoomsBeside(document, door);
+                var reach = type.Structure.TotalWidth / 2 + 100;
+                var side = door.FlipFacing ? -1.0 : 1.0;
+                var a = wall.PointAt(type.Structure, door.DistanceAlongWall, side * reach);
+                var b = wall.PointAt(type.Structure, door.DistanceAlongWall, -side * reach);
+                sides.Add((door, swing, other, Doors.External(document, door, doorType), a, b));
+            }
+
+            return sides;
+        }
+
+        return ModelCache.Of(document) is { } cache ? cache.Keep("escape: door sides", document, null, null, Work) : Work();
     }
 
     /// <summary>Inner rooms on a storey of a home, and those reached only through inner rooms (2.11, 2.12; 3.7, 3.8).</summary>

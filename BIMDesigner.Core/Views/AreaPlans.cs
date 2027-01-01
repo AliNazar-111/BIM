@@ -492,11 +492,26 @@ public static class AreaPlans
     /// </summary>
     private static double Partitions(BimDocument document, Guid levelId, IReadOnlyList<IReadOnlyList<Point2D>> rooms)
     {
+        // Each room with the box round it: a point more than a millimetre outside the box is not in the room, and is not looked for in
+        // it - a storey of a hundred rooms otherwise looked in every room for every point along every partition (round 264).
+        var boxed = rooms.Select(polygon => (Polygon: polygon,
+            MinX: polygon.Count == 0 ? double.NaN : polygon.Min(point => point.X), MinY: polygon.Count == 0 ? double.NaN : polygon.Min(point => point.Y),
+            MaxX: polygon.Count == 0 ? double.NaN : polygon.Max(point => point.X), MaxY: polygon.Count == 0 ? double.NaN : polygon.Max(point => point.Y))).ToList();
+        bool In(Point2D point)
+        {
+            foreach (var (polygon, minX, minY, maxX, maxY) in boxed)
+            {
+                if (point.X < minX - 1 || point.X > maxX + 1 || point.Y < minY - 1 || point.Y > maxY + 1) continue;
+                if (Polygon2D.Contains(polygon, point)) return true;
+            }
+
+            return false;
+        }
+
         double area = 0;
         foreach (var wall in document.Walls.Where(wall => wall.LevelId == levelId && wall.Length >= 1 && wall.StructuralUsage == StructuralUsage.NonBearing))
         {
             if (document.GetWallType(wall) is not { Function: WallFunction.Interior, Separating: false } type) continue;
-            bool In(Point2D point) => rooms.Any(polygon => Polygon2D.Contains(polygon, point));
 
             var steps = Math.Max(4, (int)(wall.Length / 100));
             var between = 0;

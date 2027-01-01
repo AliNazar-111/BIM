@@ -459,6 +459,60 @@ public static class HorizontalEscape
         return true;
     }
 
+    /// <summary>
+    /// A room's points every 300 it is walked over - none in an opening in the floor - whether each is well inside it where it is convex, and
+    /// which of them are joined, in sight within 1000 of each other, in pairs in the order they are found.
+    /// </summary>
+    private sealed record RoomGrid(Point2D[] Points, bool[] Open, int[] Joins);
+
+    /// <summary>
+    /// A room's grid to walk, kept while the model does not change: a storey walked for one code's rules and again for another's - escape, and
+    /// the fire alarm's call points - lays its rooms' grids once (round 264).
+    /// </summary>
+    private static RoomGrid GridOf(BimDocument document, Room room, IReadOnlyList<Point2D> outline, bool convex, List<IReadOnlyList<Point2D>> voids)
+    {
+        RoomGrid Work()
+        {
+            var points = Energy.Daylight.Grid(outline, Spacing).Where(point => !InAny(voids, point)).ToArray();
+            var open = points.Select(point => convex && WellInside(outline, point)).ToArray();
+            var cells = points.Select(point => ((int)Math.Floor(point.X / Join), (int)Math.Floor(point.Y / Join))).ToArray();
+            var buckets = Enumerable.Range(0, points.Length).GroupBy(node => cells[node]).ToDictionary(bucket => bucket.Key, bucket => bucket.ToList());
+            // About 17 pairs a point on a 300 grid within 1000 of each other, made room for at once.
+            var joins = new List<int>(points.Length * 36);
+            for (var node = 0; node < points.Length; node++)
+            {
+                var (bx, by) = cells[node];
+                for (var dx = -1; dx <= 1; dx++)
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    if (!buckets.TryGetValue((bx + dx, by + dy), out var bucket)) continue;
+                    foreach (var other in bucket)
+                        if (other > node && points[node].DistanceTo(points[other]) <= Join && (open[node] && open[other] || Clear(outline, points[node], points[other]))
+                            && (voids.Count == 0 || !InAny(voids, points[node].MidpointTo(points[other]))))
+                        {
+                            joins.Add(node);
+                            joins.Add(other);
+                        }
+                }
+            }
+
+            return new RoomGrid(points, open, joins.ToArray());
+        }
+
+        return ModelCache.Of(document) is { } cache ? cache.Keep("escape: room grid", room, outline, null, Work) : Work();
+    }
+
+    /// <summary>
+    /// Whether a point is in any of some openings - in a plain loop, not a lambda over them: one made for every pair of points looked at
+    /// cost a storey of a hundred rooms hundreds of megabytes, openings or none (round 264).
+    /// </summary>
+    private static bool InAny(List<IReadOnlyList<Point2D>> holes, Point2D at)
+    {
+        foreach (var hole in holes)
+            if (Polygon2D.Contains(hole, at)) return true;
+        return false;
+    }
+
     private static Storey Walk(BimDocument document, Dictionary<Room, IReadOnlyList<Point2D>> rooms, List<Escape.Link> links, Func<Room, bool> stair, Func<Room, bool> shaft,
         PurposeGroup group, Guid level, Premises? premises = null, List<Escape.Flight>? flights = null)
     {
@@ -471,12 +525,12 @@ public static class HorizontalEscape
         // point, not edge by edge of the room for each pair, which on a long corridor met by many walls cost seconds a storey.
         var convex = rooms.ToDictionary(entry => entry.Key, entry => Convex(entry.Value));
         var open = new List<bool>();
-        int Node(Room room, Point2D at)
+        int Node(Room room, Point2D at, bool? inside = null)
         {
             nodes.Add((room, at));
             // Room for the 36 points within 1000 of a point on a 300 grid, so its list is made once.
             edges.Add(new List<(int, double)>(40));
-            open.Add(convex.GetValueOrDefault(room) && rooms.TryGetValue(room, out var outline) && WellInside(outline, at));
+            open.Add(inside ?? (convex.GetValueOrDefault(room) && rooms.TryGetValue(room, out var outline) && WellInside(outline, at)));
             if (!inRoom.TryGetValue(room, out var list)) inRoom[room] = list = new List<int>();
             list.Add(nodes.Count - 1);
             return nodes.Count - 1;
@@ -497,23 +551,13 @@ public static class HorizontalEscape
         var voids = Openings(document, level);
         foreach (var room in walked)
         {
-            var outline = rooms[room];
-            var points = Energy.Daylight.Grid(outline, Spacing).Where(point => voids.Count == 0 || !voids.Any(hole => Polygon2D.Contains(hole, point))).Select(point => Node(room, point)).ToList();
+            var made = GridOf(document, room, rooms[room], convex[room], voids);
+            var first = nodes.Count;
+            var points = new List<int>(made.Points.Length);
+            for (var k = 0; k < made.Points.Length; k++) points.Add(Node(room, made.Points[k], made.Open[k]));
             grid[room] = points;
-            var buckets = points.GroupBy(node => ((int)Math.Floor(nodes[node].At.X / Join), (int)Math.Floor(nodes[node].At.Y / Join))).ToDictionary(bucket => bucket.Key, bucket => bucket.ToList());
-            foreach (var node in points)
-            {
-                var (bx, by) = ((int)Math.Floor(nodes[node].At.X / Join), (int)Math.Floor(nodes[node].At.Y / Join));
-                for (var dx = -1; dx <= 1; dx++)
-                for (var dy = -1; dy <= 1; dy++)
-                {
-                    if (!buckets.TryGetValue((bx + dx, by + dy), out var bucket)) continue;
-                    foreach (var other in bucket)
-                        if (other > node && nodes[node].At.DistanceTo(nodes[other].At) <= Join && Sight(outline, node, other)
-                            && (voids.Count == 0 || !voids.Any(hole => Polygon2D.Contains(hole, nodes[node].At.MidpointTo(nodes[other].At)))))
-                            Edge(node, other, nodes[node].At.DistanceTo(nodes[other].At));
-                }
-            }
+            for (var k = 0; k < made.Joins.Length; k += 2)
+                Edge(first + made.Joins[k], first + made.Joins[k + 1], made.Points[made.Joins[k]].DistanceTo(made.Points[made.Joins[k + 1]]));
         }
 
         // Each door's two sides, joined to the points in sight within 900 of them; its storey exits - outside, or into a stair.
@@ -595,17 +639,47 @@ public static class HorizontalEscape
             return (distance, toward);
         }
 
-        var fields = exits.Select(exit => From(new[] { exit.Node })).ToList();
         var (nearest, toward) = From(exits.Select(exit => exit.Node));
 
-        // Two ways out: the first steps toward two exits 45 degrees or more apart (Diagram 2.2).
+        // Two ways out: the first steps toward two exits 45 degrees or more apart (Diagram 2.2). Each exit walked from on its own, in one pair
+        // of lists set back after each to the points it reached - not two the storey's size made for every exit, which on a storey of a hundred
+        // rooms each with a door out was hundreds of megabytes a walk (round 264) - and each point's first step toward it kept.
         Vector2D? Heading((double[] Distance, int[] Toward) field, int node) =>
             field.Toward[node] is var next and >= 0 && !double.IsPositiveInfinity(field.Distance[node]) ? (nodes[next].At - nodes[node].At).NormalisedOrDefault(Vector2D.UnitX) : null;
-        var twoWays = Enumerable.Range(0, count).Where(node =>
+        var headings = new List<Vector2D>?[count];
         {
-            var headings = fields.Select(field => Heading(field, node)).OfType<Vector2D>().ToList();
-            return headings.Any(one => headings.Any(other => one.Dot(other) <= Math.Cos(Math.PI / 4) + 1e-9));
-        }).ToList();
+            var (distance, back) = (Enumerable.Repeat(double.PositiveInfinity, count).ToArray(), Enumerable.Repeat(-1, count).ToArray());
+            var reached = new List<int>();
+            var queue = new PriorityQueue<int, double>();
+            foreach (var exit in exits)
+            {
+                distance[exit.Node] = 0;
+                reached.Add(exit.Node);
+                queue.Enqueue(exit.Node, 0);
+                while (queue.TryDequeue(out var node, out var at))
+                {
+                    if (at > distance[node] + 1e-6) continue;
+                    foreach (var (to, length) in edges[node])
+                        if (at + length < distance[to] - 1e-6)
+                        {
+                            if (double.IsPositiveInfinity(distance[to])) reached.Add(to);
+                            distance[to] = at + length;
+                            back[to] = node;
+                            queue.Enqueue(to, distance[to]);
+                        }
+                }
+
+                foreach (var node in reached)
+                {
+                    if (Heading((distance, back), node) is { } heading) (headings[node] ??= new List<Vector2D>()).Add(heading);
+                    (distance[node], back[node]) = (double.PositiveInfinity, -1);
+                }
+
+                reached.Clear();
+            }
+        }
+
+        var twoWays = Enumerable.Range(0, count).Where(node => headings[node] is { } ways && ways.Any(one => ways.Any(other => one.Dot(other) <= Math.Cos(Math.PI / 4) + 1e-9))).ToList();
 
         var twoWay = twoWays.ToHashSet();
 
@@ -775,6 +849,7 @@ public static class HorizontalEscape
         var openings = voids;
         if (openings.Count > 0 && exits.Count > 0)
         {
+            var fields = exits.Select(exit => From(new[] { exit.Node })).ToList();
             double Gap(Point2D p) => openings.Min(hole => Polygon2D.Contains(hole, p) ? 0
                 : Enumerable.Range(0, hole.Count).Min(i => Line2D.DistanceFromSegment(p, hole[i], hole[(i + 1) % hole.Count])));
             var gap = nodes.Select(node => Gap(node.At)).ToArray();

@@ -310,9 +310,7 @@ public static class RoomBoundary
             foreach (var other in segments)
             {
                 if (ReferenceEquals(other, segment)) continue;
-
-                foreach (var t in CrossingParameters(segment, other))
-                    if (t > 0 && t < 1) cuts.Add(t);
+                AddCrossings(segment, other, cuts);
             }
 
             cuts.Sort();
@@ -329,8 +327,12 @@ public static class RoomBoundary
         return result;
     }
 
-    /// <summary>Where along <paramref name="segment"/> the other one touches or crosses it.</summary>
-    private static IEnumerable<double> CrossingParameters(Segment segment, Segment other)
+    /// <summary>
+    /// Where along <paramref name="segment"/> the other one touches or crosses it, added to the
+    /// cuts when it falls strictly inside: written into the list rather than handed back one by
+    /// one, as this runs for every pair of segments on the level.
+    /// </summary>
+    private static void AddCrossings(Segment segment, Segment other, List<double> cuts)
     {
         var d1 = segment.End - segment.Start;
         var d2 = other.End - other.Start;
@@ -346,18 +348,26 @@ public static class RoomBoundary
             var slackU = NodeTolerance / Math.Max(other.Length, NodeTolerance);
 
             if (t >= -slackT && t <= 1 + slackT && u >= -slackU && u <= 1 + slackU)
-                yield return Math.Clamp(t, 0, 1);
+                AddCut(Math.Clamp(t, 0, 1), cuts);
 
-            yield break;
+            return;
         }
 
         // Parallel: an overlapping run still contributes its endpoints as nodes.
-        foreach (var point in new[] { other.Start, other.End })
-        {
-            var t = ParameterOf(segment, point);
-            if (t is >= 0 and <= 1 && Lerp(segment, t).DistanceTo(point) <= NodeTolerance)
-                yield return t;
-        }
+        AddEnd(segment, other.Start, cuts);
+        AddEnd(segment, other.End, cuts);
+    }
+
+    private static void AddEnd(Segment segment, Point2D point, List<double> cuts)
+    {
+        var t = ParameterOf(segment, point);
+        if (t is >= 0 and <= 1 && Lerp(segment, t).DistanceTo(point) <= NodeTolerance)
+            AddCut(t, cuts);
+    }
+
+    private static void AddCut(double t, List<double> cuts)
+    {
+        if (t > 0 && t < 1) cuts.Add(t);
     }
 
     private static double ParameterOf(Segment segment, Point2D point)

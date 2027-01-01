@@ -231,8 +231,32 @@ public static class Circulation
             for (var j = 0; j < ny; j++)
             {
                 var point = At(i, j);
-                if (!Polygon2D.Contains(outline, point) || obstacles.Any(shape => Polygon2D.Contains(shape, point))) continue;
-                clear[i, j] = edges.Min(edge => Line2D.DistanceFromSegment(point, edge.Item1, edge.Item2));
+                if (!Polygon2D.Contains(outline, point) || InAny(point)) continue;
+                clear[i, j] = Nearest(point);
+            }
+
+            // Whether a square stands in a column or a fitting - in a plain loop, not a lambda made for every square (round 264).
+            bool InAny(Point2D point)
+            {
+                foreach (var shape in obstacles)
+                    if (Polygon2D.Contains(shape, point)) return true;
+                return false;
+            }
+
+            // The least of its distances to the edges, as Min would give it - a NaN given back as soon as met - in a plain loop, a big room's
+            // tens of thousands of squares each asking (round 264).
+            double Nearest(Point2D point)
+            {
+                var least = Line2D.DistanceFromSegment(point, edges[0].Item1, edges[0].Item2);
+                if (double.IsNaN(least)) return least;
+                for (var k = 1; k < edges.Count; k++)
+                {
+                    var distance = Line2D.DistanceFromSegment(point, edges[k].Item1, edges[k].Item2);
+                    if (distance < least) least = distance;
+                    else if (double.IsNaN(distance)) return distance;
+                }
+
+                return least;
             }
 
             // A passing place: 1800 by 1800 of clear squares.
