@@ -648,9 +648,14 @@ public static partial class ProjectFile
             Id = pattern.Id, Name = pattern.Name, Description = pattern.Description, Model = pattern.Model,
             Lines = pattern.Lines.Select(line => new[] { line.Angle, line.OriginX, line.OriginY, line.Shift, line.Spacing }.Concat(line.Dashes).ToList()).ToList()
         }).ToList();
+        dto.LineStyles = document.LineStyles.Select(style => new LineStyleDto
+        {
+            Id = style.Id, Name = style.Name, Weight = style.Weight, Colour = style.Colour?.ToString(), Dashes = style.Dashes.ToList()
+        }).ToList();
         dto.DetailLines = document.All<DetailLine>().Select(line => new DetailLineDto
         {
-            Id = line.Id, LevelId = line.LevelId, StartX = line.Start.X, StartY = line.Start.Y, EndX = line.End.X, EndY = line.End.Y, Style = line.Style.ToString(), Comments = line.Comments
+            Id = line.Id, LevelId = line.LevelId, StartX = line.Start.X, StartY = line.Start.Y, EndX = line.End.X, EndY = line.End.Y, Style = line.Style.ToString(),
+            CustomStyle = line.CustomStyleId, Comments = line.Comments
         }).ToList();
         dto.RepeatingDetails = document.All<RepeatingDetail>().Select(detail => new RepeatingDetailDto
         {
@@ -671,7 +676,8 @@ public static partial class ProjectFile
         dto.FilledRegions = document.All<FilledRegion>().Select(region => new FilledRegionDto
         {
             Id = region.Id, LevelId = region.LevelId, Boundary = region.Boundary.SelectMany(point => new[] { point.X, point.Y }).ToList(),
-            Pattern = region.Pattern.ToString(), CustomPattern = region.CustomPatternId, Outlined = region.Outlined, Comments = region.Comments
+            Pattern = region.Pattern.ToString(), CustomPattern = region.CustomPatternId, Outlined = region.Outlined,
+            OutlineStyle = region.OutlineStyle == DetailLineStyle.Medium ? null : region.OutlineStyle.ToString(), OutlineCustomStyle = region.OutlineCustomStyleId, Comments = region.Comments
         }).ToList();
 
         foreach (var railing in document.All<Railing>())
@@ -3463,12 +3469,28 @@ public static partial class ProjectFile
             if (pattern.Lines.Count > 0) document.FillPatterns.Add(pattern);
         }
 
+        // A line style of the project's own: a weight it cannot be drawn at is medium's, dashes it cannot be drawn in whole.
+        foreach (var saved in dto.LineStyles ?? new List<LineStyleDto>())
+        {
+            if (document.LineStyles.Any(each => each.Id == saved.Id)) continue;
+            var style = new CustomLineStyle
+            {
+                Id = saved.Id, Name = LineStyles.Free(document, saved.Name ?? string.Empty),
+                Weight = LineStyles.IsWeight(saved.Weight) ? saved.Weight : LineStyles.Weight(DetailLineStyle.Medium),
+                Colour = ColourRgb.TryParse(saved.Colour, out var colour) ? colour : null
+            };
+            if (LineStyles.AreDashes(saved.Dashes ?? new List<double>())) style.Dashes.AddRange(saved.Dashes ?? new List<double>());
+            document.LineStyles.Add(style);
+        }
+
+        Guid? OwnStyle(Guid? id) => id is { } wanted && document.LineStyles.Any(each => each.Id == wanted) ? wanted : null;
+
         bool Drawn(Guid on) => document.FindLevel(on) is not null || document.FindElement(on) is DraftingView;
         foreach (var saved in (dto.DetailLines ?? new List<DetailLineDto>()).Where(saved => Drawn(saved.LevelId) && new[] { saved.StartX, saved.StartY, saved.EndX, saved.EndY }.All(double.IsFinite)))
         {
             var (start, end) = (new Point2D(saved.StartX, saved.StartY), new Point2D(saved.EndX, saved.EndY));
             if (start.DistanceTo(end) < 0.01) continue;
-            document.Add(new DetailLine { Id = saved.Id, LevelId = saved.LevelId, Start = start, End = end, Style = ParseEnum(saved.Style, DetailLineStyle.Medium), Comments = saved.Comments ?? string.Empty });
+            document.Add(new DetailLine { Id = saved.Id, LevelId = saved.LevelId, Start = start, End = end, Style = ParseEnum(saved.Style, DetailLineStyle.Medium), CustomStyleId = OwnStyle(saved.CustomStyle), Comments = saved.Comments ?? string.Empty });
         }
 
         foreach (var saved in (dto.RepeatingDetails ?? new List<RepeatingDetailDto>()).Where(saved => Drawn(saved.LevelId)
@@ -3503,7 +3525,8 @@ public static partial class ProjectFile
         {
             var outline = Outline(saved.Boundary);
             if (outline.Count < 3) continue;
-            var region = new FilledRegion { Id = saved.Id, LevelId = saved.LevelId, Pattern = ParseEnum(saved.Pattern, FillPattern.Diagonal), CustomPatternId = saved.CustomPattern is { } custom && document.FillPatterns.Any(each => each.Id == custom) ? custom : null, Outlined = saved.Outlined, Comments = saved.Comments ?? string.Empty };
+            var region = new FilledRegion { Id = saved.Id, LevelId = saved.LevelId, Pattern = ParseEnum(saved.Pattern, FillPattern.Diagonal), CustomPatternId = saved.CustomPattern is { } custom && document.FillPatterns.Any(each => each.Id == custom) ? custom : null, Outlined = saved.Outlined,
+                OutlineStyle = ParseEnum(saved.OutlineStyle, DetailLineStyle.Medium), OutlineCustomStyleId = OwnStyle(saved.OutlineCustomStyle), Comments = saved.Comments ?? string.Empty };
             region.SetBoundary(outline);
             document.Add(region);
         }

@@ -409,14 +409,14 @@ public static class ElementCopy
             Kind = placed.Kind, Points = placed.Points.ToList(), Offset = placed.Offset, Nature = placed.Nature, Value = placed.Value, Way = placed.Way, Description = placed.Description
         }, placed),
         CavityBarrier barrier => CarryCommon(new CavityBarrier { Start = barrier.Start, End = barrier.End, Construction = barrier.Construction, Tested = barrier.Tested }, barrier),
-        Annotation.DetailLine detail => CarryCommon(new Annotation.DetailLine { Start = detail.Start, End = detail.End, Style = detail.Style }, detail),
+        Annotation.DetailLine detail => CarryCommon(new Annotation.DetailLine { Start = detail.Start, End = detail.End, Style = detail.Style, CustomStyleId = detail.CustomStyleId }, detail),
         Annotation.RepeatingDetail repeating => CarryCommon(new Annotation.RepeatingDetail
         {
             Start = repeating.Start, End = repeating.End, Kind = repeating.Kind, Width = repeating.Width, Unit = repeating.Unit, Spacing = repeating.Spacing, Flipped = repeating.Flipped
         }, repeating),
         AreaBoundary boundary => CarryCommon(new AreaBoundary { Start = boundary.Start, End = boundary.End, Bulge = boundary.Bulge, Scheme = boundary.Scheme, WallId = boundary.WallId }, boundary),
         Area area => CarryCommon(new Area { Location = area.Location, Name = area.Name, Number = area.Number, Scheme = area.Scheme, Use = area.Use }, area),
-        Annotation.FilledRegion region => CarryCommon(Outline(new Annotation.FilledRegion { Pattern = region.Pattern, CustomPatternId = region.CustomPatternId, Outlined = region.Outlined }, region.Boundary), region),
+        Annotation.FilledRegion region => CarryCommon(Outline(new Annotation.FilledRegion { Pattern = region.Pattern, CustomPatternId = region.CustomPatternId, Outlined = region.Outlined, OutlineStyle = region.OutlineStyle, OutlineCustomStyleId = region.OutlineCustomStyleId }, region.Boundary), region),
         Annotation.DraftingView drafting => CarryCommon(new Annotation.DraftingView { Name = drafting.Name }, drafting),
         CadUnderlay underlay => CarryCommon(Underlay(underlay), underlay),
         ImageUnderlay picture => CarryCommon(new ImageUnderlay

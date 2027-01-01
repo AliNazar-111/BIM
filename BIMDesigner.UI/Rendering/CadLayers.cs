@@ -28,6 +28,14 @@ public static class CadLayers
 
     public static string? GetLayer(DependencyObject drawing) => (string?)drawing.GetValue(LayerProperty);
 
+    /// <summary>The name of the linetype a pen's dashes are drawn in, in a DWG: a line style's, set on its dashes before they are frozen.</summary>
+    public static readonly DependencyProperty LineTypeProperty =
+        DependencyProperty.RegisterAttached("LineType", typeof(string), typeof(CadLayers), new PropertyMetadata(null));
+
+    public static string? GetLineType(DependencyObject dashes) => (string?)dashes.GetValue(LineTypeProperty);
+
+    public static void SetLineType(DependencyObject dashes, string? name) => dashes.SetValue(LineTypeProperty, name);
+
     /// <summary>A drawing of one element: drawn into a group of its own and the element kept on it.</summary>
     public static void Draw(DrawingContext dc, Element element, Action<DrawingContext> draw, string? layer = null)
     {

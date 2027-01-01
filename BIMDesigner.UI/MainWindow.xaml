@@ -1073,7 +1073,7 @@
                                 <StackPanel>
                                     <RadioButton x:Name="DetailLineTool" Style="{StaticResource RibbonSmallTool}" Tag="{StaticResource Icon.DetailLine}"
                                                  Content="Detail Line" Checked="OnToolChanged"
-                                                 ToolTip="Lines drawn in this view and nowhere else - a detail's linework, or a mark on a plan: thin, medium, wide, hidden, centre or overhead"/>
+                                                 ToolTip="Lines drawn in this view and nowhere else - a detail's linework, or a mark on a plan: thin, medium, wide, hidden, centre or overhead, or a line style of the project's own"/>
                                     <RadioButton x:Name="FilledRegionTool" Style="{StaticResource RibbonSmallTool}" Tag="{StaticResource Icon.FilledRegion}"
                                                  Content="Filled Region" Checked="OnToolChanged"
                                                  ToolTip="Fill an outline clicked round with a pattern - solid, or hatched - in this view and nowhere else"/>
@@ -1088,6 +1088,9 @@
                                     <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.FillPatterns}"
                                             Content="Fill Patterns" Click="OnFillPatterns"
                                             ToolTip="Fill patterns of the project's own: make a simple one, or read the patterns in a .pat file - and write them to one"/>
+                                    <Button Style="{StaticResource RibbonSmallButton}" Tag="{StaticResource Icon.LineStyles}"
+                                            Content="Line Styles" Click="OnLineStyles"
+                                            ToolTip="Line styles of the project's own: a pen weight, a colour and a pattern of dashes, sized on the paper - for detail lines and the edges of filled regions"/>
                                 </StackPanel>
                             </StackPanel>
                         </HeaderedContentControl>

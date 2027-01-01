@@ -46,12 +46,15 @@ public sealed class DetailLine : Element
 
     public DetailLineStyle Style { get; set; } = DetailLineStyle.Medium;
 
+    /// <summary>A line style of the project's own it is drawn in instead, where it is.</summary>
+    public Guid? CustomStyleId { get; set; }
+
     public double Length => Start.DistanceTo(End);
 
     public override IEnumerable<ParameterValue> GetInstanceParameters(BimDocument document)
     {
-        yield return ParameterValue.BindChoice(DetailingParameters.LineStyle, () => Detailing.Name(Style),
-            value => Style = Enum.GetValues<DetailLineStyle>().FirstOrDefault(style => Detailing.Name(style) == value), Detailing.LineStyles);
+        yield return ParameterValue.BindChoice(DetailingParameters.LineStyle, () => LineStyles.NameOf(document, Style, CustomStyleId),
+            value => (Style, CustomStyleId) = LineStyles.Named(document, value, Style), LineStyles.Names(document));
         yield return ParameterValue.ReadOnly(DetailingParameters.Length, () => Length);
         foreach (var common in GetCommonParameters(document)) yield return common;
     }
@@ -86,6 +89,12 @@ public sealed class FilledRegion : Element
     /// <summary>Whether its edge is drawn round it, or the pattern stands alone.</summary>
     public bool Outlined { get; set; } = true;
 
+    /// <summary>The line style its edge is drawn in.</summary>
+    public DetailLineStyle OutlineStyle { get; set; } = DetailLineStyle.Medium;
+
+    /// <summary>A line style of the project's own its edge is drawn in instead, where it is.</summary>
+    public Guid? OutlineCustomStyleId { get; set; }
+
     public override IEnumerable<ParameterValue> GetInstanceParameters(BimDocument document)
     {
         yield return ParameterValue.BindChoice(DetailingParameters.Pattern, () => FillPatterns.Find(document, CustomPatternId)?.Name ?? Detailing.Name(Pattern),
@@ -96,6 +105,9 @@ public sealed class FilledRegion : Element
             },
             Detailing.Patterns.Concat(document.FillPatterns.Select(custom => custom.Name)).ToList());
         yield return ParameterValue.Bind(DetailingParameters.Outlined, () => Outlined, (bool value) => Outlined = value);
+        if (Outlined)
+            yield return ParameterValue.BindChoice(DetailingParameters.OutlineStyle, () => LineStyles.NameOf(document, OutlineStyle, OutlineCustomStyleId),
+                value => (OutlineStyle, OutlineCustomStyleId) = LineStyles.Named(document, value, OutlineStyle), LineStyles.Names(document));
         yield return ParameterValue.ReadOnly(DetailingParameters.Area, () => Polygon2D.Area(Boundary));
         foreach (var common in GetCommonParameters(document)) yield return common;
     }
@@ -190,6 +202,7 @@ public static class DetailingParameters
     public static readonly ParameterDefinition Length = new("Length", ParameterDataType.Length, ParameterBinding.Instance, ParameterGroup.Dimensions);
     public static readonly ParameterDefinition Pattern = new("Fill Pattern", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
     public static readonly ParameterDefinition Outlined = new("Outline", ParameterDataType.YesNo, ParameterBinding.Instance, ParameterGroup.Graphics);
+    public static readonly ParameterDefinition OutlineStyle = new("Outline Style", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.Graphics);
     public static readonly ParameterDefinition Area = new("Area", ParameterDataType.Area, ParameterBinding.Instance, ParameterGroup.Dimensions);
     public static readonly ParameterDefinition ViewName = new("View Name", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.IdentityData);
     public static readonly ParameterDefinition Sheet = new("Detail / Sheet Number", ParameterDataType.Text, ParameterBinding.Instance, ParameterGroup.IdentityData);

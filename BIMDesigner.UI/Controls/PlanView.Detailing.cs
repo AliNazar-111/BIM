@@ -20,6 +20,9 @@ public partial class PlanView
     /// <summary>The style the Detail Line tool draws in.</summary>
     public DetailLineStyle ActiveDetailLineStyle { get; set; } = DetailLineStyle.Medium;
 
+    /// <summary>A line style of the project's own the Detail Line tool draws in instead, where one is picked.</summary>
+    public Guid? ActiveCustomLineStyleId { get; set; }
+
     /// <summary>The pattern the Filled Region tool fills with.</summary>
     public FillPattern ActiveFillPattern { get; set; } = FillPattern.Diagonal;
 
@@ -56,10 +59,10 @@ public partial class PlanView
 
         if ((at - start).Length < 0.5) return false;
 
-        var line = new DetailLine { LevelId = ActiveLevelId, Start = start, End = at, Style = ActiveDetailLineStyle };
+        var line = new DetailLine { LevelId = ActiveLevelId, Start = start, End = at, Style = ActiveDetailLineStyle, CustomStyleId = LineStyles.Find(Document, ActiveCustomLineStyleId)?.Id };
         Apply(new AddElementCommand(Document, line, "Detail Line"));
         _detailStart = at;
-        HintChanged?.Invoke(this, $"{Detailing.Name(line.Style)} line, {Core.Units.FormatLength(line.Length)}. Click where the next ends; Esc to stop.");
+        HintChanged?.Invoke(this, $"{LineStyles.NameOf(Document, line.Style, line.CustomStyleId)} line, {Core.Units.FormatLength(line.Length)}. Click where the next ends; Esc to stop.");
         ModelChanged?.Invoke(this, EventArgs.Empty);
         InvalidateVisual();
         return true;

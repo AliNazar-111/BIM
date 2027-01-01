@@ -398,6 +398,9 @@ public sealed class BimDocument
     /// <summary>The fill patterns of the project's own - made in it or read from a .pat file - that filled regions can be filled with.</summary>
     public List<Annotation.CustomFillPattern> FillPatterns { get; } = new();
 
+    /// <summary>The line styles of the project's own - a weight, a colour and dashes - that detail lines and region edges can be drawn in.</summary>
+    public List<Annotation.CustomLineStyle> LineStyles { get; } = new();
+
     /// <summary>The clash tests run on the model, each with what it found and how each clash stands.</summary>
     public List<Coordination.ClashTest> ClashTests { get; } = new();
 

@@ -121,6 +121,9 @@ internal sealed class ProjectFileDto
     /// <summary>The project's own fill patterns; null in files from before them.</summary>
     public List<FillPatternDto>? FillPatterns { get; set; }
 
+    /// <summary>The project's own line styles; null in files from before them.</summary>
+    public List<LineStyleDto>? LineStyles { get; set; }
+
     /// <summary>Details repeated along a line, in the views they are drawn in; null in files from before them.</summary>
     public List<RepeatingDetailDto>? RepeatingDetails { get; set; }
 
@@ -3776,6 +3779,9 @@ internal sealed class DetailLineDto
     public double EndX { get; set; }
     public double EndY { get; set; }
     public string? Style { get; set; }
+
+    /// <summary>The project's own line style it is drawn in instead; missing for one of the program's.</summary>
+    public Guid? CustomStyle { get; set; }
     public string Comments { get; set; } = string.Empty;
 }
 
@@ -3838,7 +3844,23 @@ internal sealed class FilledRegionDto
     /// <summary>The project's own pattern it is filled with instead; missing for one of the program's.</summary>
     public Guid? CustomPattern { get; set; }
     public bool Outlined { get; set; } = true;
+
+    /// <summary>The program's line style its edge is drawn in; missing in files from before, medium.</summary>
+    public string? OutlineStyle { get; set; }
+
+    /// <summary>The project's own line style its edge is drawn in instead.</summary>
+    public Guid? OutlineCustomStyle { get; set; }
     public string Comments { get; set; } = string.Empty;
+}
+
+/// <summary>A line style of the project's own: its weight and dashes on the paper, mm, and its colour as #RRGGBB, none for the drawing's ink.</summary>
+internal sealed class LineStyleDto
+{
+    public Guid Id { get; set; }
+    public string? Name { get; set; }
+    public double Weight { get; set; }
+    public string? Colour { get; set; }
+    public List<double>? Dashes { get; set; }
 }
 
 /// <summary>A fill pattern of the project's own: each line family as its .pat line's numbers - angle, origin, shift, spacing, dashes - in mm.</summary>

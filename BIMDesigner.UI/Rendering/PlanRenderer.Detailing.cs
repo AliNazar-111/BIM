@@ -7,7 +7,8 @@ namespace BIMDesigner.UI.Rendering;
 
 /// <summary>
 /// Detail lines and filled regions as the view draws them: each line at its weight on the paper -
-/// thin, medium or wide - dashed or chained as its style asks; each region solid, or hatched with
+/// thin, medium or wide, or a style of the project's own - dashed or chained as its style asks, in
+/// the style's colour where it has one; each region solid, or hatched with
 /// lines kept the same distance apart on the paper whatever the view's scale, cut to its outline
 /// so it prints, plots and goes to a DWG the same; and its edge, where it has one. In the ink the
 /// building is drawn in.
@@ -17,34 +18,45 @@ public sealed partial class PlanRenderer
     /// <summary>Whether a drafting view is being drawn, not a storey's plan: no gridlines, nothing of the model.</summary>
     private bool Drafting => Document?.FindElement(ActiveLevelId) is DraftingView;
 
-    /// <summary>A detail line's weight on the paper, mm.</summary>
-    private static double Weight(DetailLineStyle style) => style switch
+    /// <summary>
+    /// A pen for a line: its weight and its dashes on the paper, mm, in a colour - the dashes named
+    /// for the linetype a DWG draws them in, where they have a name.
+    /// </summary>
+    private Pen LinePen(double weight, Color colour, IReadOnlyList<double> dashes, string? lineType = null)
     {
-        DetailLineStyle.Thin => 0.13,
-        DetailLineStyle.Wide => 0.5,
-        _ => 0.25
-    };
-
-    /// <summary>A pen for a detail line: its weight on the paper, and its dashes in paper millimetres.</summary>
-    private Pen DetailPen(DetailLineStyle style, Color colour)
-    {
-        var width = Math.Max(0.6, Weight(style) * PixelsPerPaperMm);
+        var width = Math.Max(0.6, weight * PixelsPerPaperMm);
         var pen = new Pen(new SolidColorBrush(colour), width) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat, LineJoin = PenLineJoin.Round };
-        double[]? dashes = style switch
+        if (dashes.Count > 0)
         {
-            DetailLineStyle.Hidden => new[] { 2.0, 1.0 },
-            DetailLineStyle.Centre => new[] { 6.0, 1.0, 1.0, 1.0 },
-            DetailLineStyle.Overhead => new[] { 6.0, 2.0 },
-            _ => null
-        };
-        if (dashes is not null) pen.DashStyle = new DashStyle(dashes.Select(length => length * PixelsPerPaperMm / width), 0);
+            pen.DashStyle = new DashStyle(dashes.Select(length => length * PixelsPerPaperMm / width), 0);
+            if (lineType is not null) CadLayers.SetLineType(pen.DashStyle, lineType);
+        }
+
         pen.Freeze();
         return pen;
     }
 
+    /// <summary>A pen for one of the program's line styles, in a colour.</summary>
+    private Pen DetailPen(DetailLineStyle style, Color colour) => LinePen(LineStyles.Weight(style), colour, LineStyles.Dashes(style), style switch
+    {
+        DetailLineStyle.Hidden => "HIDDEN",
+        DetailLineStyle.Centre => "CENTER",
+        DetailLineStyle.Overhead => "OVERHEAD",
+        _ => null
+    });
+
+    /// <summary>
+    /// The pen a line is drawn with in its style: the project's own where it is one - its weight,
+    /// its dashes, and its colour, black being the ink the drawing is drawn in - else the program's.
+    /// </summary>
+    private Pen StylePen(DetailLineStyle style, Guid? custom, Color ink) =>
+        Document is not null && LineStyles.Find(Document, custom) is { } own
+            ? LinePen(own.Weight, own.Colour is { } colour && (colour.R | colour.G | colour.B) != 0 ? Color.FromRgb(colour.R, colour.G, colour.B) : ink, own.Dashes, own.Dashes.Count > 0 ? own.Name : null)
+            : DetailPen(style, ink);
+
     private void DrawDetailLine(DrawingContext dc, DetailLine line)
     {
-        var pen = IsSelected(line) ? _selectedPen : DetailPen(line.Style, _ink.WallOutline);
+        var pen = IsSelected(line) ? _selectedPen : StylePen(line.Style, line.CustomStyleId, _ink.WallOutline);
         dc.DrawLine(pen, ModelToScreen(line.Start), ModelToScreen(line.End));
     }
 
@@ -79,7 +91,7 @@ public sealed partial class PlanRenderer
         }
 
         if (region.Outlined || IsSelected(region))
-            dc.DrawGeometry(null, IsSelected(region) ? _selectedPen : DetailPen(DetailLineStyle.Medium, ink), outline);
+            dc.DrawGeometry(null, IsSelected(region) ? _selectedPen : StylePen(region.OutlineStyle, region.OutlineCustomStyleId, ink), outline);
     }
 
     private static Brush Brush(Color colour)

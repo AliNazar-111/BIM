@@ -29,9 +29,9 @@ public partial class MainWindow
         RepeatingKindPicker.Visibility = repeating ? Visibility.Visible : Visibility.Collapsed;
         RepeatingKindPicker.ItemsSource ??= Detailing.RepeatingKinds;
         RepeatingKindPicker.SelectedItem = Detailing.Name(Plan.ActiveRepeatingKind);
-        DetailStylePicker.ItemsSource ??= Detailing.LineStyles;
+        DetailStylePicker.ItemsSource = LineStyles.Names(_document);
         FillPatternPicker.ItemsSource = Detailing.Patterns.Concat(_document.FillPatterns.Select(pattern => pattern.Name)).ToList();
-        DetailStylePicker.SelectedItem = Detailing.Name(Plan.ActiveDetailLineStyle);
+        DetailStylePicker.SelectedItem = LineStyles.NameOf(_document, Plan.ActiveDetailLineStyle, Plan.ActiveCustomLineStyleId);
         FillPatternPicker.SelectedItem = FillPatterns.Find(_document, Plan.ActiveCustomPatternId)?.Name ?? Detailing.Name(Plan.ActiveFillPattern);
         _loadingOptions = false;
     }
@@ -40,7 +40,7 @@ public partial class MainWindow
     {
         if (_loadingOptions || Plan is null) return;
         if (DetailStylePicker.SelectedItem is string style)
-            Plan.ActiveDetailLineStyle = Enum.GetValues<DetailLineStyle>().FirstOrDefault(each => Detailing.Name(each) == style);
+            (Plan.ActiveDetailLineStyle, Plan.ActiveCustomLineStyleId) = LineStyles.Named(_document, style, Plan.ActiveDetailLineStyle);
         if (RepeatingKindPicker.SelectedItem is string kind)
             Plan.ActiveRepeatingKind = Enum.GetValues<RepeatingKind>().FirstOrDefault(each => Detailing.Name(each) == kind);
         if (FillPatternPicker.SelectedItem is string pattern)
@@ -62,6 +62,27 @@ public partial class MainWindow
         var window = Open(ref _fillPatternsWindow, () => new FillPatternsWindow(this));
         window.Refresh();
         return window;
+    }
+
+    private LineStylesWindow? _lineStylesWindow;
+
+    private void OnLineStyles(object sender, RoutedEventArgs e) => OpenLineStyles();
+
+    /// <summary>The Line Styles window, opened or brought forward.</summary>
+    internal LineStylesWindow OpenLineStyles()
+    {
+        var window = Open(ref _lineStylesWindow, () => new LineStylesWindow(this));
+        window.Refresh();
+        return window;
+    }
+
+    /// <summary>After the project's line styles change: the line tool's list, Properties and the plan follow.</summary>
+    internal void AfterLineStyles()
+    {
+        if (LineStyles.Find(_document, Plan.ActiveCustomLineStyleId) is null) Plan.ActiveCustomLineStyleId = null;
+        if (Plan.ActiveTool == PlanTool.DetailLine) ShowDetailOptions(PlanTool.DetailLine);
+        RefreshProperties();
+        Plan.RefreshModel();
     }
 
     /// <summary>After the project's patterns change: the region tool's list, Properties and the plan follow.</summary>

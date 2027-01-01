@@ -43,7 +43,7 @@ public class ToolWindowsTests : IDisposable
         ["ClashDetectiveWindow"] = "OnClashDetective", ["CompareWindow"] = "OnCompare", ["ComponentLibraryWindow"] = "OnComponentLibrary", ["ConstructionScheduleWindow"] = "OnConstructionProgramme",
         ["CoordinationReviewWindow"] = "OpenCoordinationReview", ["CostPlanWindow"] = "OnCostPlan", ["DaylightWindow"] = "OnDaylight", ["DynamicOverheatingWindow"] = "OpenDynamicOverheating",
         ["EditingRequestsWindow"] = "OnEditingRequests", ["ElectricalWindow"] = "OnElectrical", ["EnergyRatingWindow"] = "OnEnergyRating", ["FillPatternsWindow"] = "OnFillPatterns",
-        ["HandoverWindow"] = "OnHandover", ["HeatLossWindow"] = "OnHeatLoss", ["IssuesWindow"] = "OnIssues", ["ManageLinksWindow"] = "OnManageLinks", ["MaterialsWindow"] = "OnMaterials",
+        ["HandoverWindow"] = "OnHandover", ["HeatLossWindow"] = "OnHeatLoss", ["IssuesWindow"] = "OnIssues", ["LineStylesWindow"] = "OnLineStyles", ["ManageLinksWindow"] = "OnManageLinks", ["MaterialsWindow"] = "OnMaterials",
         ["PlanningWindow"] = "OnPlanningDrawings", ["PlanWindow"] = "OnPlanOwnWindow", ["PurgeWindow"] = "OnPurgeUnused", ["ReadinessWindow"] = "OnReadiness", ["RenderWindow"] = "OnRender",
         ["RoomColoursWindow"] = "OnPlanRoomColours", ["SignedSetWindow"] = "OnExportSignedSet", ["SystemsWindow"] = "OnSystemBrowser", ["WarningsWindow"] = "OnWarnings", ["WorksetsWindow"] = "OnWorksets"
     };

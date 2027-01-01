@@ -128,17 +128,44 @@ public static class CadExport
         private readonly double _unitsPerPaperMm;
         private readonly Dictionary<string, Layer> _layers = new(StringComparer.OrdinalIgnoreCase);
         private readonly TextStyle _style = new("BIM Sans") { Filename = "segoeui.ttf" };
-        private readonly LineType _dashed = new("DASHED") { Description = "Dashed __ __ __" };
+        private readonly Dictionary<string, LineType> _lineTypes = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _lineTypeNames = new(StringComparer.OrdinalIgnoreCase) { "ByLayer", "ByBlock", "Continuous" };
 
         public Writer(CadDocument cad, double flipAt, double unitsPerPaperMm)
         {
             (_cad, _flipAt, _unitsPerPaperMm) = (cad, flipAt, unitsPerPaperMm);
             _cad.TextStyles.Add(_style);
+        }
 
-            // DASHED as CAD packages ship it: a dash of 0.5 and a gap of 0.25, scaled to the pen's own dash.
-            _dashed.AddSegment(new LineType.Segment { Length = 0.5 });
-            _dashed.AddSegment(new LineType.Segment { Length = -0.25 });
-            _cad.LineTypes.Add(_dashed);
+        /// <summary>
+        /// The linetype a pen's dashes are drawn in: its pattern on the paper, mm - so it is drawn at
+        /// the drawing's units to the paper millimetre - named for the line style it is drawn in where
+        /// it has one (HIDDEN, CENTER, a style of the project's own), else DASHED for dashes twice their
+        /// gaps and DASH for any other. None for a pen drawn whole.
+        /// </summary>
+        private LineType? LineTypeOf(Pen pen, double scale)
+        {
+            if (pen.DashStyle?.Dashes is not { Count: > 0 } dashes) return null;
+            var pattern = dashes.Select(dash => Math.Round(Math.Max(dash * pen.Thickness * scale / _unitsPerPaperMm, 0.01), 2)).ToList();
+            // An odd list is taken twice over, what was a dash the second time a gap.
+            if (pattern.Count % 2 == 1) pattern.AddRange(pattern.ToList());
+
+            var named = CadLayers.GetLineType(pen.DashStyle);
+            var key = $"{named}|{string.Join(",", pattern)}";
+            if (_lineTypes.TryGetValue(key, out var known)) return known;
+
+            var name = new string((named ?? (pattern is [var dash, var gap] && Math.Abs(dash - 2 * gap) < 0.02 ? "DASHED" : "DASH")).Trim().ToUpperInvariant()
+                .Select(letter => char.IsLetterOrDigit(letter) || letter is '-' or '_' ? letter : '_').Take(64).ToArray());
+            if (name.Length == 0) name = "DASH";
+            var free = name;
+            for (var i = 2; _lineTypeNames.Contains(free); i++) free = $"{name}{i}";
+            _lineTypeNames.Add(free);
+
+            var type = new LineType(free) { Description = $"{named ?? "Dashed"} {string.Join(" ", pattern.Where((_, i) => i % 2 == 0).Select(length => length > 1.5 ? "__" : "."))}" };
+            for (var i = 0; i < pattern.Count; i++) type.AddSegment(new LineType.Segment { Length = i % 2 == 0 ? pattern[i] : -pattern[i] });
+            _cad.LineTypes.Add(type);
+            _lineTypes[key] = type;
+            return type;
         }
 
         private XY Out(Point point) => new(point.X, _flipAt - point.Y);
@@ -311,9 +338,7 @@ public static class CadExport
 
             var (lineLayer, lineColour) = LayerFor(layerName, stroke);
             var weight = Weight(pen.Thickness * ScaleOf(transform) / _unitsPerPaperMm);
-            var dashes = pen.DashStyle?.Dashes;
-            var dashed = dashes is { Count: > 0 };
-            var dashLength = dashed ? Math.Max(dashes![0] * pen.Thickness * ScaleOf(transform), 1e-3) : 0;
+            var lineType = LineTypeOf(pen, ScaleOf(transform));
 
             foreach (var (points, closed) in figures)
             {
@@ -327,10 +352,10 @@ public static class CadExport
                         LineWeight = weight,
                         IsClosed = clip is null && closed
                     };
-                    if (dashed)
+                    if (lineType is not null)
                     {
-                        polyline.LineType = _dashed;
-                        polyline.LineTypeScale = dashLength / 0.5;
+                        polyline.LineType = lineType;
+                        polyline.LineTypeScale = _unitsPerPaperMm;
                     }
 
                     _cad.Entities.Add(polyline);
