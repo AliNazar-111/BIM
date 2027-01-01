@@ -31,7 +31,7 @@ public class StoreyChecksKeptTests
     /// An office storey 24 m by 10 m: a corridor 2 m wide along its south side with a door out at each end, four offices 6 m by 8 m north of
     /// it each with a door into it, and an opening 2 m square through the floor of the second.
     /// </summary>
-    private static (BimDocument Document, List<Room> Offices, Room Corridor, List<Door> OfficeDoors) Storey()
+    internal static (BimDocument Document, List<Room> Offices, Room Corridor, List<Door> OfficeDoors) Storey()
     {
         var document = BimDocument.CreateDefault();
         document.ProjectInformation.BuildingType = "Office";
@@ -62,7 +62,7 @@ public class StoreyChecksKeptTests
     }
 
     /// <summary>Every answer the storey's checks give, in order: the regulations listed, each room's escape and circulation, each door's way, nib and problems.</summary>
-    private static List<string> Answers(BimDocument document)
+    internal static List<string> Answers(BimDocument document)
     {
         var standard = document.ProjectInformation.ClearanceStandard;
         var answers = Warnings.Regulations(document).Select(warning => $"{warning.Heading}|{warning.Said}").ToList();

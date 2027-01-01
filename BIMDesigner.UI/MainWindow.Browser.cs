@@ -69,10 +69,19 @@ public partial class MainWindow
         return at;
     }
 
-    /// <summary>Puts what the browser is to show in place of what it shows, keeping each entry that is the same one.</summary>
+    /// <summary>The project the browser's entries were last made for.</summary>
+    private Core.Documents.BimDocument? _browsed;
+
+    /// <summary>
+    /// Puts what the browser is to show in place of what it shows, keeping each entry that is the same one - the same project renamed, or
+    /// read again, keeps what was opened in it. Another project's are put in whole: next to none of them are the same, and merging them one
+    /// by one into the last project's took a second on a big one (round 266).
+    /// </summary>
     private void ShowInBrowser(TreeViewItem project)
     {
-        if (ProjectBrowser.Items.Count == 1 && ProjectBrowser.Items[0] is TreeViewItem shown)
+        var same = ReferenceEquals(_browsed, _document);
+        _browsed = _document;
+        if (ProjectBrowser.Items.Count == 1 && ProjectBrowser.Items[0] is TreeViewItem shown && (same || Equals(shown.Header, project.Header)))
         {
             Merge(shown, project);
             return;
@@ -82,6 +91,9 @@ public partial class MainWindow
         Remember(project);
         ProjectBrowser.Items.Add(project);
     }
+
+    /// <summary>What an entry is known by: the thing behind it, or with nothing behind it, its name - as <see cref="SameEntry"/> has it.</summary>
+    private static object KeyOf(TreeViewItem item) => item.Tag ?? (object)("name", item.Header);
 
     /// <summary>Whether two entries are the same one: the same thing behind them, or with nothing behind them, the same name.</summary>
     private static bool SameEntry(TreeViewItem shown, TreeViewItem fresh) =>
@@ -119,6 +131,20 @@ public partial class MainWindow
 
         var incoming = fresh.Items.OfType<TreeViewItem>().ToList();
         fresh.Items.Clear();
+
+        // Those shown that are not among the new ones taken away first, as many of each as there are too many: one gone from the middle
+        // of a long list moved every one after it up one at a time, and a purge of hundreds of types took as many seconds (round 266).
+        var wanted = new Dictionary<object, int>();
+        foreach (var next in incoming) wanted[KeyOf(next)] = wanted.GetValueOrDefault(KeyOf(next)) + 1;
+        var going = new List<int>();
+        for (var j = 0; j < shown.Items.Count; j++)
+        {
+            if (shown.Items[j] is TreeViewItem candidate && wanted.TryGetValue(KeyOf(candidate), out var left) && left > 0) wanted[KeyOf(candidate)] = left - 1;
+            else going.Add(j);
+        }
+
+        for (var g = going.Count - 1; g >= 0; g--) shown.Items.RemoveAt(going[g]);
+
         for (var i = 0; i < incoming.Count; i++)
         {
             var next = incoming[i];

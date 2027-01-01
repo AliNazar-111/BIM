@@ -62,6 +62,18 @@ public partial class PlanView
         return BIMDesigner.Core.Documents.ModelCache.Use(_lasting);
     }
 
+    /// <summary>
+    /// A reckoning of the model as it now is - an edit's, once the window has followed it - taken on as the one the plan goes on drawing
+    /// and showing its selection's Properties from (round 266): not made again, so a big storey's escape walk is not walked a second time
+    /// for the doors' checks after every edit and undo. Let go, as the plan's own is, the next time the model may have changed.
+    /// </summary>
+    public void KeepModel(BIMDesigner.Core.Documents.ModelCache reckoning)
+    {
+        if (ReferenceEquals(_lasting, reckoning)) return;
+        _lasting?.Dispose();
+        _lasting = reckoning;
+    }
+
     /// <summary>What the drawing of the model depends on, besides where the view is panned to and what is picked.</summary>
     private string ContentKey()
     {

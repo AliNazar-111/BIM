@@ -578,15 +578,22 @@ public partial class MainWindow : Window
         _history.Changed += (_, _) =>
         {
             // All that follows read from the model as the step left it, under one cache: the Properties, the clearances and the rest each
-            // walked a big storey again (round 264). An undo or a redo's is kept on for the window's following it. One already in use has
-            // whatever it kept let go: the step changed the model under it.
+            // walked a big storey again (round 264). An undo or a redo's is kept on for the window's following it; an edit's is handed to
+            // the plan to draw from once it has heard of the step (round 266). One already in use has whatever it kept let go: the step
+            // changed the model under it.
             if (_keepingStep)
             {
                 _stepKept?.Dispose();
                 _stepKept = ModelCache.Lasting(_document);
             }
+            else if (_editKept is null || !ReferenceEquals(ModelCache.Of(_document), _editKept))
+            {
+                // A step taken while the last is being followed goes on in that one's reckoning, not one of its own.
+                _editKept?.Dispose();
+                _editKept = ModelCache.Of(_document) is null ? ModelCache.Lasting(_document) : null;
+            }
 
-            using var kept = _keepingStep ? ModelCache.Use(_stepKept!) : ModelCache.Begin(_document);
+            using var kept = ModelCache.Use((_keepingStep ? _stepKept : _editKept) ?? ModelCache.Of(_document)!);
             ModelCache.Of(_document)?.Forget();
 
             // What a step added or took away, refreshed once it is done.
@@ -638,6 +645,15 @@ public partial class MainWindow : Window
         _typesSeen = (document.ElementTypes.Count, document.Materials.Count);
 
         Plan.History = _history;
+
+        // Once the plan has heard of an edit - and let go of what it had worked out of the model - the window's reckoning of the model
+        // as the edit left it is the plan's to draw from (round 266). An undo or a redo's is handed over once the window has followed it.
+        _history.Changed += (_, _) =>
+        {
+            if (_keepingStep || _editKept is not { } reckoning) return;
+            _editKept = null;
+            Plan.KeepModel(reckoning);
+        };
         Plan.Document = document;
 
         if (again is null)
@@ -2590,6 +2606,9 @@ public partial class MainWindow : Window
 
     private bool _keepingStep;
 
+    /// <summary>The reckoning of the model an edit's refreshes were made under, till the plan has heard of the edit and takes it on (round 266).</summary>
+    private ModelCache? _editKept;
+
     private void Stepped(Action step)
     {
         try
@@ -2602,6 +2621,13 @@ public partial class MainWindow : Window
             {
                 _workshare?.Rebaseline();
                 AfterHistoryChange();
+            }
+
+            // The plan draws the model as the step left it from the same reckoning (round 266).
+            if (_stepKept is { } reckoning)
+            {
+                _stepKept = null;
+                Plan.KeepModel(reckoning);
             }
         }
         finally

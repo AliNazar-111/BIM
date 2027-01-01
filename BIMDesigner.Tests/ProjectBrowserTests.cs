@@ -131,6 +131,77 @@ public class ProjectBrowserTests
     }
 
     [Fact]
+    public void APurgeTakesItsTypesOutOfTheBrowserAndMovesNoOtherEntry()
+    {
+        OnUiThread(() =>
+        {
+            // Round 266: those gone are taken out first - one gone from the middle of a long list no longer moves every one after it.
+            var document = ConstructionTests.House();
+            var window = Opened(document);
+            var families = Named(Root(window), "Families");
+            var before = families.Items.OfType<TreeViewItem>().SelectMany(family => family.Items.OfType<TreeViewItem>()).ToList();
+            var changes = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
+            foreach (var family in families.Items.OfType<TreeViewItem>())
+                ((System.Collections.Specialized.INotifyCollectionChanged)family.Items).CollectionChanged += (_, args) => changes.Add(args.Action);
+
+            var tools = (IReadOnlySet<Guid>)typeof(MainWindow).GetMethod("ToolTypes", Hidden)!.Invoke(window, null)!;
+            var unused = Purging.Find(document, tools);
+            Assert.True(unused.Types.Count > 50, $"{unused.Types.Count} types unused");
+            Field<UndoStack>(window, "_history").Execute(Purging.Purge(document, unused.Types, unused.Materials, tools));
+            Refresh(window);
+            Settle();
+
+            // Each type left has the entry it had, in the order it had; the purged have none; nothing was put in or moved, only taken out.
+            var purged = unused.Types.Select(type => type.Id).ToHashSet();
+            var after = families.Items.OfType<TreeViewItem>().SelectMany(family => family.Items.OfType<TreeViewItem>()).ToList();
+            Assert.Equal(before.Where(entry => entry.Tag is not Core.Elements.ElementType type || !purged.Contains(type.Id)), after);
+            Assert.Equal(document.ElementTypes.Count, after.Count);
+            Assert.All(changes, change => Assert.Equal(System.Collections.Specialized.NotifyCollectionChangedAction.Remove, change));
+            Assert.True(changes.Count >= purged.Count - families.Items.Count);
+
+            // Undone: each put back where it belongs, those kept still the same ones.
+            Field<UndoStack>(window, "_history").Undo();
+            Refresh(window);
+            var again = families.Items.OfType<TreeViewItem>().SelectMany(family => family.Items.OfType<TreeViewItem>()).ToList();
+            Assert.Equal(before.Select(entry => entry.Tag), again.Select(entry => entry.Tag));
+            Assert.All(after, entry => Assert.Contains(entry, again));
+        });
+    }
+
+    [Fact]
+    public void AnotherProjectsEntriesArePutInWholeAndTheSameReadAgainKeepsWhatWasOpened()
+    {
+        OnUiThread(() =>
+        {
+            var window = Opened(ConstructionTests.House());
+            var project = Root(window);
+            var materials = Named(project, "Materials");
+            materials.IsExpanded = true;
+            Named(project, "Floor Plans").IsExpanded = false;
+
+            // The same project read again - a new reading of it, under the same name: its entries kept, as opened and closed.
+            var reread = ConstructionTests.House();
+            typeof(MainWindow).GetMethod("LoadDocument", Hidden)!.Invoke(window, new object?[] { reread, null, false });
+            Assert.Same(project, Root(window));
+            Assert.Same(materials, Named(project, "Materials"));
+            Assert.True(materials.IsExpanded);
+            Assert.False(Named(project, "Floor Plans").IsExpanded);
+            Assert.All(Named(project, "Floor Plans").Items.OfType<TreeViewItem>(), entry => Assert.Contains((Level)entry.Tag, reread.Levels));
+
+            // Another project: its own entries, put in whole, as a new browser has them.
+            var other = ConstructionTests.House();
+            other.ProjectInformation.Name = "Harbour Business Park";
+            typeof(MainWindow).GetMethod("LoadDocument", Hidden)!.Invoke(window, new object?[] { other, null, false });
+            var fresh = Root(window);
+            Assert.NotSame(project, fresh);
+            Assert.Equal("Harbour Business Park", fresh.Header);
+            Assert.False(Named(fresh, "Materials").IsExpanded);
+            Assert.True(Named(fresh, "Floor Plans").IsExpanded);
+            Assert.Equal(other.ElementTypes.Count, Named(fresh, "Families").Items.OfType<TreeViewItem>().Sum(family => family.Items.Count));
+        });
+    }
+
+    [Fact]
     public void AnEntryKeptDoesWhatItsNewOneWould()
     {
         OnUiThread(() =>
