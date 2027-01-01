@@ -223,8 +223,6 @@ public sealed partial class PlanRenderer
             ? new HashSet<Guid>()
             : elements.Select(element => element.Id).ToHashSet();
 
-    private bool IsSelected(Element element) => _selected.Count > 0 && _selected.Contains(element.Id);
-
     /// <summary>Which storey is drawn. A plan is a cut through one level.</summary>
     public Guid ActiveLevelId { get; set; }
 
@@ -333,7 +331,7 @@ public sealed partial class PlanRenderer
         // lining storeys up against them is the point of having them. An underlay leaves them
         // to the storey above, which is drawing the same ones.
         if (!underlay)
-            foreach (var grid in Document.All<Grid>().Where(grid => !Drafting && Filter(grid))) CadLayers.Draw(dc, grid, d => DrawGrid(d, grid));
+            foreach (var grid in Document.All<Grid>().Where(grid => !Drafting && Filter(grid))) Layered(dc, grid, d => DrawGrid(d, grid));
 
         // Slabs are construction under everything else; rooms are the space above them. A ceiling plan
         // shows only its ceilings, each with its grid.
@@ -464,34 +462,35 @@ public sealed partial class PlanRenderer
         if (AreaShown is { } scheme) DrawAreas(dc, scheme);
 
         // Drawn in the view and nowhere else: its filled regions, then its lines over them.
-        foreach (var region in OnActiveLevel<FilledRegion>()) CadLayers.Draw(dc, region, d => DrawFilledRegion(d, region));
-        foreach (var repeating in OnActiveLevel<RepeatingDetail>()) CadLayers.Draw(dc, repeating, d => DrawRepeatingDetail(d, repeating));
-        foreach (var detail in OnActiveLevel<DetailLine>()) CadLayers.Draw(dc, detail, d => DrawDetailLine(d, detail));
+        foreach (var region in OnActiveLevel<FilledRegion>()) Layered(dc, region, d => DrawFilledRegion(d, region));
+        foreach (var repeating in OnActiveLevel<RepeatingDetail>()) Layered(dc, repeating, d => DrawRepeatingDetail(d, repeating));
+        foreach (var detail in OnActiveLevel<DetailLine>()) Layered(dc, detail, d => DrawDetailLine(d, detail));
 
         // The property line round it all, and the heights read off it.
         // Each kept on what it was drawn for, so a DWG puts it on its layer.
-        foreach (var line in OnActiveLevel<PropertyLine>()) CadLayers.Draw(dc, line, d => DrawPropertyLine(d, line));
-        foreach (var spot in OnActiveLevel<SpotElevation>()) CadLayers.Draw(dc, spot, d => DrawSpotElevation(d, spot));
+        foreach (var line in OnActiveLevel<PropertyLine>()) Layered(dc, line, d => DrawPropertyLine(d, line));
+        foreach (var spot in OnActiveLevel<SpotElevation>()) Layered(dc, spot, d => DrawSpotElevation(d, spot));
 
+        // Each wall's length its own, as it shows whether the wall is picked.
         if (ShowWallLabels)
-            foreach (var wall in OnActiveLevel<Wall>()) DrawWallLabel(dc, wall);
+            foreach (var wall in OnActiveLevel<Wall>()) OwnDrawing(dc, wall, d => DrawWallLabel(d, wall));
         // A ceiling plan's ceilings each say what they are and how high.
         if (reflected)
-            foreach (var ceiling in OnActiveLevel<Ceiling>()) CadLayers.Draw(dc, ceiling, d => DrawCeilingLabel(d, ceiling));
+            foreach (var ceiling in OnActiveLevel<Ceiling>()) Layered(dc, ceiling, d => DrawCeilingLabel(d, ceiling));
 
         // An area plan says the storey's areas, not the rooms'.
         if (AreaShown is null)
-            foreach (var room in OnActiveLevel<Room>()) CadLayers.Draw(dc, room, d => DrawRoomTag(d, room), CadLayers.RoomTags);
+            foreach (var room in OnActiveLevel<Room>()) Layered(dc, room, d => DrawRoomTag(d, room), CadLayers.RoomTags);
 
-        foreach (var dimension in OnActiveLevel<Dimension>()) CadLayers.Draw(dc, dimension, d => DrawStyledDimension(d, dimension));
-        foreach (var angular in OnActiveLevel<AngularDimension>()) CadLayers.Draw(dc, angular, d => DrawAngularDimension(d, angular));
-        foreach (var radial in OnActiveLevel<RadialDimension>()) CadLayers.Draw(dc, radial, d => DrawRadialDimension(d, radial));
-        foreach (var section in OnActiveLevel<SectionMarker>()) CadLayers.Draw(dc, section, d => DrawSectionMarker(d, section));
+        foreach (var dimension in OnActiveLevel<Dimension>()) Layered(dc, dimension, d => DrawStyledDimension(d, dimension));
+        foreach (var angular in OnActiveLevel<AngularDimension>()) Layered(dc, angular, d => DrawAngularDimension(d, angular));
+        foreach (var radial in OnActiveLevel<RadialDimension>()) Layered(dc, radial, d => DrawRadialDimension(d, radial));
+        foreach (var section in OnActiveLevel<SectionMarker>()) Layered(dc, section, d => DrawSectionMarker(d, section));
         DrawCallouts(dc);
-        foreach (var tag in OnActiveLevel<Tag>()) CadLayers.Draw(dc, tag, d => DrawTag(d, tag));
-        foreach (var note in OnActiveLevel<TextNote>()) CadLayers.Draw(dc, note, d => DrawTextNote(d, note));
-        foreach (var keynote in OnActiveLevel<KeynoteTag>()) CadLayers.Draw(dc, keynote, d => DrawKeynoteTag(d, keynote));
-        foreach (var cloud in OnActiveLevel<RevisionCloud>()) CadLayers.Draw(dc, cloud, d => DrawRevisionCloud(d, cloud));
+        foreach (var tag in OnActiveLevel<Tag>()) Layered(dc, tag, d => DrawTag(d, tag));
+        foreach (var note in OnActiveLevel<TextNote>()) Layered(dc, note, d => DrawTextNote(d, note));
+        foreach (var keynote in OnActiveLevel<KeynoteTag>()) Layered(dc, keynote, d => DrawKeynoteTag(d, keynote));
+        foreach (var cloud in OnActiveLevel<RevisionCloud>()) Layered(dc, cloud, d => DrawRevisionCloud(d, cloud));
     }
 
     // ---- walls -----------------------------------------------------------------
@@ -543,7 +542,7 @@ public sealed partial class PlanRenderer
             if (sweep.Kind == SweepKind.Reveal && !placed) continue;
 
             var fill = MaterialBrush(sweep.MaterialId);
-            var selected = placed && _selected.Contains(elementId);
+            var selected = placed && IsSelected(elementId);
             var pen = selected ? _selectedPen : _wallOutlinePen;
             var shape = sweep.Shape(Document);
 

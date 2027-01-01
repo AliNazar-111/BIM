@@ -18,7 +18,10 @@ public sealed partial class PlanRenderer
     /// <summary>How far a faded element shows: a little under half.</summary>
     private const double HalftoneOpacity = 0.4;
 
-    private void Styled(DrawingContext dc, Element element, Action<DrawingContext> draw)
+    private void Styled(DrawingContext dc, Element element, Action<DrawingContext> draw) =>
+        OwnDrawing(dc, element, d => StyledNow(d, element, draw));
+
+    private void StyledNow(DrawingContext dc, Element element, Action<DrawingContext> draw)
     {
         // Drawn on its own first: one that cannot be drawn is left out - and said so - with
         // whatever it had got as far as, rather than the rest of the plan with it.

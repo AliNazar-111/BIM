@@ -110,13 +110,13 @@ public sealed partial class PlanRenderer
         for (var i = 0; i < areas.Count; i++)
         {
             var (area, index) = (areas[i], i);
-            CadLayers.Draw(dc, area, d => DrawHandArea(d, area, index, scheme));
+            Layered(dc, area, d => DrawHandArea(d, area, index, scheme));
         }
 
         var pen = new Pen(Brush(BoundaryColour), Math.Max(1.4, 0.45 * PixelsPerPaperMm));
         pen.Freeze();
         foreach (var boundary in Areas.Boundaries(Document, ActiveLevelId, scheme))
-            CadLayers.Draw(dc, boundary, d =>
+            Layered(dc, boundary, d =>
             {
                 foreach (var (from, to) in boundary.Pieces()) d.DrawLine(IsSelected(boundary) ? _selectedPen : pen, ModelToScreen(from), ModelToScreen(to));
             });

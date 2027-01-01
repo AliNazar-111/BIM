@@ -1073,13 +1073,25 @@ public sealed class Mesh3D
         return clipped.IsEmpty && clipped._edges.Count == 0 ? null : clipped;
     }
 
-    /// <summary>The smallest box around everything, or null for an empty mesh.</summary>
+    /// <summary>
+    /// The smallest box around everything, or null for an empty mesh. Gone through once, not six times (round 265), each
+    /// least and greatest as LINQ's were: a least is NaN where any is; a greatest passes NaN by, unless all are.
+    /// </summary>
     public (Point3D Min, Point3D Max)? Bounds()
     {
         if (_positions.Count == 0) return null;
 
-        return (
-            new Point3D(_positions.Min(p => p.X), _positions.Min(p => p.Y), _positions.Min(p => p.Z)),
-            new Point3D(_positions.Max(p => p.X), _positions.Max(p => p.Y), _positions.Max(p => p.Z)));
+        var (minX, minY, minZ) = (double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
+        var (maxX, maxY, maxZ) = (double.NaN, double.NaN, double.NaN);
+        foreach (var p in _positions)
+        {
+            (minX, minY, minZ) = (Least(minX, p.X), Least(minY, p.Y), Least(minZ, p.Z));
+            (maxX, maxY, maxZ) = (Greatest(maxX, p.X), Greatest(maxY, p.Y), Greatest(maxZ, p.Z));
+        }
+
+        return (new Point3D(minX, minY, minZ), new Point3D(maxX, maxY, maxZ));
+
+        static double Least(double least, double x) => double.IsNaN(least) || double.IsNaN(x) ? double.NaN : x < least ? x : least;
+        static double Greatest(double greatest, double x) => double.IsNaN(greatest) || x > greatest ? x : greatest;
     }
 }

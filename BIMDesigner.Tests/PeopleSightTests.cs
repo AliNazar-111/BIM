@@ -118,6 +118,53 @@ public class PeopleSightTests
     }
 
     [Fact]
+    public void TheViewOutAndWhatAPersonSeesAreTheSameWorkedOutAloneOrFromTheModelKept()
+    {
+        // Round 265: a room's view out asked again and again while the model is kept - each room picked - takes the model's
+        // meshes and their bounds as kept, not worked out again: what it comes to is what it came to alone.
+        var (document, someone) = House();
+        var level = document.Levels[0].Id;
+        var room = new Room { LevelId = level, Location = new Point2D(4000, 3000), Name = "Living Room", Number = "1" };
+        document.Add(room);
+        var (seated, near, seen) = (ViewOut.OfRoom(document, room), ViewOut.From(document, level, new Point2D(3000, 2000), ViewOut.Seated), Sight.Of(document, someone));
+        Assert.NotNull(seated);
+
+        using var kept = ModelCache.Begin(document);
+        for (var time = 0; time < 2; time++)
+        {
+            Assert.Equal(seated, ViewOut.OfRoom(document, room));
+            Assert.Equal(near, ViewOut.From(document, level, new Point2D(3000, 2000), ViewOut.Seated));
+            var again = Sight.Of(document, someone);
+            Assert.Equal(seen.SquareMetres, again.SquareMetres);
+            Assert.Equal(seen.Area, again.Area);
+            Assert.Equal(seen.Rooms, again.Rooms);
+            Assert.Equal(seen.Openings, again.Openings);
+        }
+    }
+
+    [Fact]
+    public void AMeshsBoundsAreItsLeastAndGreatestAsLinqHadThem()
+    {
+        var mesh = new Mesh3D(Guid.NewGuid(), Guid.Empty, MeshKind.Wall, default, "test");
+        Assert.Null(mesh.Bounds());
+        var random = new Random(265);
+        for (var i = 0; i < 40; i++)
+        {
+            Point3D Any() => new(random.Next(-5000, 5000) + random.NextDouble(), random.Next(-5000, 5000), i % 7 == 0 ? -0.0 : random.Next(0, 3000));
+            mesh.AddTriangle(Any(), Any(), Any());
+            var positions = mesh.Positions;
+            Assert.Equal((new Point3D(positions.Min(p => p.X), positions.Min(p => p.Y), positions.Min(p => p.Z)), new Point3D(positions.Max(p => p.X), positions.Max(p => p.Y), positions.Max(p => p.Z))), mesh.Bounds()!.Value);
+        }
+
+        // A point not a number: the least is NaN, the greatest passes it by - as LINQ's did.
+        mesh.AddTriangle(new Point3D(double.NaN, 0, 0), new Point3D(1, 1, 1), new Point3D(2, 2, 2));
+        var (min, max) = mesh.Bounds()!.Value;
+        Assert.True(double.IsNaN(min.X));
+        Assert.Equal(mesh.Positions.Max(p => p.X), max.X);
+        Assert.Equal(mesh.Positions.Min(p => p.Y), min.Y);
+    }
+
+    [Fact]
     public void ALivingRoomsWindowIsLowEnoughToSeeOutOfSittingDown()
     {
         var (document, _) = House();

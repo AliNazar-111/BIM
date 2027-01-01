@@ -8,16 +8,23 @@ namespace BIMDesigner.UI.Controls;
 /// The drawing of the model kept between repaints. Hovering, picking and panning change nothing
 /// in the model, so the storey below and this one are drawn again only when something that is
 /// drawn has changed: an edit made or undone, an element added or taken away, a refresh asked
-/// for, the zoom, the storey, the selection, how the plan is shown. Panned, the drawing kept is
-/// moved with the view; while something is dragged it is made afresh each time, as it changes.
+/// for, the zoom, the storey, how the plan is shown. Panned, the drawing kept is moved with the
+/// view; while something is dragged it is made afresh each time, as it changes. Something picked
+/// or let go is drawn again alone, in its place in the drawing kept (round 265).
 /// </summary>
 public partial class PlanView
 {
     /// <summary>Counted up whenever the model may have changed, so the drawing kept of it is made again.</summary>
     private int _modelVersion;
 
-    /// <summary>The drawing of the model last made, what it was made for, and where the model's origin was on the screen then.</summary>
-    private (string Key, Point Origin, DrawingGroup Drawing)? _kept;
+    /// <summary>
+    /// The drawing of the model last made, what it was made for, where the model's origin was on the screen then, the
+    /// elements' own drawings in it, and what is drawn picked in it.
+    /// </summary>
+    private (string Key, Point Origin, DrawingGroup Drawing, Rendering.ElementDrawings Pieces, HashSet<Guid> Picked)? _kept;
+
+    /// <summary>How many times the whole drawing of the model has been made: for a test to see a pick draw only what it changed.</summary>
+    private int _drawnWhole;
 
     private UndoStackListener? _historyListener;
 
@@ -55,7 +62,7 @@ public partial class PlanView
         return BIMDesigner.Core.Documents.ModelCache.Use(_lasting);
     }
 
-    /// <summary>What the drawing of the model depends on, besides where the view is panned to.</summary>
+    /// <summary>What the drawing of the model depends on, besides where the view is panned to and what is picked.</summary>
     private string ContentKey()
     {
         var document = Document!;
@@ -63,7 +70,7 @@ public partial class PlanView
         return string.Join("|",
             _modelVersion, document.Elements.Count, document.Levels.Count, ActiveLevelId, view, PixelsPerMm.ToString("R"), EffectiveDetailLevel, ShowUnderlay,
             _renderer.ShowWallLabels, SketchedElement?.Id, VisualTreeHelper.GetDpi(this).PixelsPerDip, document.ViewSettings.Version,
-            document.ProjectInformation.ClearanceStandard, GroundColouring, string.Join(",", _selection.Select(element => element.Id)));
+            document.ProjectInformation.ClearanceStandard, GroundColouring);
     }
 
     /// <summary>
@@ -93,7 +100,8 @@ public partial class PlanView
         }
         (_renderer.Memo, _underlayRenderer.Memo) = (_memo, _memo);
         PrepareRenderer();
-        if (!dragged && _kept is { } kept && kept.Key == key)
+        var picked = _selection.Select(element => element.Id).ToHashSet();
+        if (!dragged && _kept is { } kept && kept.Key == key && DrawnPicked(kept, picked, origin))
         {
             dc.PushTransform(new TranslateTransform(origin.X - kept.Origin.X, origin.Y - kept.Origin.Y));
             dc.DrawDrawing(kept.Drawing);
@@ -101,18 +109,40 @@ public partial class PlanView
             return;
         }
 
+        // Dragged, it is drawn for this once, and nothing of it kept.
+        var pieces = new Rendering.ElementDrawings();
         var drawing = new DrawingGroup();
+        _drawnWhole++;
         using (var context = drawing.Open())
         {
             DrawUnderlay(context);
             PrepareRenderer();
-            _renderer.DrawContent(context);
+            _renderer.Keeping = dragged ? null : pieces;
+            try { _renderer.DrawContent(context); }
+            finally { _renderer.Keeping = null; }
             DrawRemoved(context);
         }
 
-        if (drawing.CanFreeze) drawing.Freeze();
+        pieces.FreezeAround(drawing);
         dc.DrawDrawing(drawing);
-        _kept = dragged ? null : (key, origin, drawing);
+        _kept = dragged ? null : (key, origin, drawing, pieces, picked);
+    }
+
+    /// <summary>
+    /// The drawing kept made to show what is picked now: those picked or let go since, drawn again in their places - true,
+    /// unless one of them shows being picked in another's drawing, or so many changed that drawing the whole is as quick.
+    /// </summary>
+    private bool DrawnPicked((string Key, Point Origin, DrawingGroup Drawing, Rendering.ElementDrawings Pieces, HashSet<Guid> Picked) kept, HashSet<Guid> picked, Point origin)
+    {
+        if (kept.Picked.SetEquals(picked)) return true;
+
+        var changed = new HashSet<Guid>(kept.Picked);
+        changed.SymmetricExceptWith(picked);
+        if (changed.Count > Math.Max(50, kept.Pieces.Count / 4)) return false;
+        if (!_renderer.DrawAgain(kept.Pieces, changed, new Vector(kept.Origin.X - origin.X, kept.Origin.Y - origin.Y))) return false;
+
+        _kept = kept with { Picked = picked };
+        return true;
     }
 
     /// <summary>Listens to an edit history for the model changing through it: done, undone, redone.</summary>

@@ -64,6 +64,19 @@ public static class Sight
     /// <summary>What is not in the way of seeing: glass, and what is stood on.</summary>
     private static readonly HashSet<MeshKind> SeenThrough = new() { MeshKind.Glazing, MeshKind.Terrain };
 
+    /// <summary>Each mesh's bounds, or null for an empty one, in the meshes' order.</summary>
+    public static IReadOnlyList<(Point3D Min, Point3D Max)?> BoundsOf(IReadOnlyList<Mesh3D> meshes) => meshes.Select(mesh => mesh.Bounds()).ToList();
+
+    /// <summary>
+    /// The model as a view out or a person's sight builds it - with the linked models - and each of its meshes' bounds: both kept while
+    /// the model does not change, shared by every room's view out and every person's sight worked out meanwhile.
+    /// </summary>
+    internal static (IReadOnlyList<Mesh3D> Meshes, IReadOnlyList<(Point3D Min, Point3D Max)?> Bounds) WholeModel(BimDocument document, ModelCache cache)
+    {
+        var meshes = cache.Keep("model meshes", document, null, null, () => Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document), fade: false));
+        return (meshes, cache.Keep("model mesh bounds", document, null, null, () => BoundsOf(meshes)));
+    }
+
     /// <summary>
     /// The plan of what stops sight at a height: where every solid is cut by the level plane there
     /// - each a stretch of line, with the element it belongs to.
@@ -225,11 +238,19 @@ public static class Sight
         var walker = type is null ? Walker.For(WalkerKind.Adult, us) : Walker.Of(type, us);
         // The model as the view out builds it - once, kept while the model is drawn - less the person; each mesh's bounds worked out once for all
         // the lines looked along (2026-12-04 audit: built afresh, each mesh's bounds again for every door and window, a person's Properties took 5 s).
-        meshes ??= ModelCache.Of(document) is { } cache
-            ? cache.Keep("model meshes", document, null, null, () => Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document), fade: false))
-            : Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document, element => element.Id != person.Id), fade: false);
-        meshes = meshes.Where(mesh => mesh.ElementId != person.Id && mesh.OwnerId != person.Id).ToList();
-        var bounds = meshes.Select(mesh => mesh.Bounds()).ToList();
+        IReadOnlyList<(Point3D Min, Point3D Max)?> bounds;
+        if (meshes is null && ModelCache.Of(document) is { } cache)
+        {
+            var (whole, around) = WholeModel(document, cache);
+            var kept = Enumerable.Range(0, whole.Count).Where(m => whole[m].ElementId != person.Id && whole[m].OwnerId != person.Id).ToList();
+            (meshes, bounds) = (kept.Select(m => whole[m]).ToList(), kept.Select(m => around[m]).ToList());
+        }
+        else
+        {
+            meshes ??= Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document, element => element.Id != person.Id), fade: false);
+            meshes = meshes.Where(mesh => mesh.ElementId != person.Id && mesh.OwnerId != person.Id).ToList();
+            bounds = BoundsOf(meshes);
+        }
         var feet = type is null ? document.FindLevel(person.LevelId)?.Elevation ?? 0 : ComponentHosting.BaseElevation(document, person, type);
         var eye = feet + walker.EyeHeight;
         var area = VisibleArea(SliceAt(meshes, eye), person.Location);
@@ -339,12 +360,17 @@ public static class ViewOut
         var panes = Panes(document, levelId).Where(pane => walls is null || walls.Contains(pane.Host)).ToList();
         if (panes.Count == 0) return new ViewOutResult(0, 0, false, false, false, 0, ViewLevel.None);
 
-        // Asked alone, only what could be in the way is built; in a schedule of rooms, the whole model once for all of them.
+        // Asked alone, only what could be in the way is built; in a schedule of rooms, the whole model once for all of them,
+        // and each of its meshes' bounds with it - not again for each room picked (round 265).
         // The linked models with it: the building next door is in the way of the view as much as this one.
-        meshes ??= alone
-            ? Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document, element => InSight(document, element, at, panes)), fade: false)
-            : ModelCache.Of(document)!.Keep("model meshes", document, null, null, () => Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document), fade: false));
-        var bounds = meshes.Select(mesh => mesh.Bounds()).ToList();
+        IReadOnlyList<(Point3D Min, Point3D Max)?> bounds;
+        if (meshes is null && !alone)
+            (meshes, bounds) = Sight.WholeModel(document, ModelCache.Of(document)!);
+        else
+        {
+            meshes ??= Coordination.ModelLinks.WithLinks(document, ModelMeshBuilder.Build(document, element => InSight(document, element, at, panes)), fade: false);
+            bounds = Sight.BoundsOf(meshes);
+        }
         var floor = Architecture.FloorSurfaces.FloorUnder(document, levelId, at) is { } slab ? slab.GetTopElevation(document) : document.FindLevel(levelId)?.Elevation ?? 0;
         var eyeZ = floor + eyeHeight;
         var eye = new Point3D(at.X, at.Y, eyeZ);
